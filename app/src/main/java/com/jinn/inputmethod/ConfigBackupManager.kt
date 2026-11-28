@@ -434,7 +434,7 @@ internal object ConfigBackupManager {
             )
         }
 
-        // 精确到毫秒：秒级精度下「同一秒内两次导出」会算出同一个文件名，
+        // 文件名取本地时间、精确到毫秒：秒级精度下「同一秒内两次导出」会算出同一个文件名，
         // 后一次的前置删除会删掉前一次正在复制的包
         val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.US)
             .format(java.time.LocalDateTime.now())

@@ -26,7 +26,7 @@ import org.json.JSONObject
  * `ZipInputStream` 不能跳转，放后面会让每次「扫 manifest」都把前面全部节解压丢弃一遍、
  * 一次导入要扫它两趟 —— 所以这是**生产者的规则**，不是读取端的校验项）。
  *  - `manifest.json`：`format`（固定 `jinn-config`）、`formatVersion`、`appVersionCode`、
- *    `createdAt`、`device`（导入解析时截断到 64 字）、`sections{<节名>:{sha256, bytes}}`
+ *    `createdAt`（epoch 毫秒）、`device`（导入解析时截断到 64 字）、`sections{<节名>:{sha256, bytes}}`
  *  - `prefs.json`：两个 SharedPreferences 文件 → 键 → `{t: 类型标记, v: 值}`
  *  - `user_freq.txt`：明文正文（`词\t权重\t天`；磁盘形式为密文，导出走 [UserFrequency.readTextForBackup]）
  *  - `clipboard.jsonl`（可选）：每行一条 JSON
