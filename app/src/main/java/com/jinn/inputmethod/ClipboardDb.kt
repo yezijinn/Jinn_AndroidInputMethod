@@ -104,6 +104,18 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         db.version = newVersion
     }
 
+    /**
+     * 版本链 v3→v8 的累加式迁移（版本常量与各版说明见 companion 的 [DB_VERSION]）。
+     *
+     * 老库一次升级会**顺序跑完所有**满足 `oldVersion < N` 的分支，不是只跑目标版本那一支。
+     * 由此三条约束，改动前先确认：
+     * ① 分支条件必须保持 `< N` 累加式；改成 `== N-1` 会让跨多版升级漏掉中间分支。
+     * ② v3/v5 的 [rebuildKeepingData] 用新版建表 SQL（已含后续版本的列），
+     *    一路升上来时后续 v6/v7/v8 分支再碰同名对象必须自带幂等门
+     *    （`DROP IF EXISTS` / `IF NOT EXISTS` / [hasColumn]），否则 `duplicate column/index`
+     *    会让整库打不开（各分支内已就地注记）。
+     * ③ 升级终点 schema 必须与 [onCreate] 全新安装一致；新增版本时两处同步改。
+     */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) {
             // v3：移除敏感内容功能。重建表去掉 is_sensitive / expire_at 列，
