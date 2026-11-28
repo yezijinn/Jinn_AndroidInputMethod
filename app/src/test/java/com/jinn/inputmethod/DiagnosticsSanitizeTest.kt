@@ -285,13 +285,14 @@ class DiagnosticsSanitizeTest {
                     File(dir, "jinn-$day-$n.log").readText().contains("M$n"),
                 )
             }
-            // 别的日期与别的前缀都不参与；同日段按编号保大删小
+            // 别的日期、别的前缀、编号溢出的坏段名都不参与；同日段按编号保大删小
             val names = listOf(
                 "jinn-$day-9.log", "jinn-$day-8.log", "jinn-$day.log",
                 "jinn-2026-10-05-9.log", "logcat-crash-1.log",
+                "jinn-$day-99999999999999999999.log",
             )
             assertEquals(
-                "只挑同日滚动段、按编号保大删小（当日文件与别的日期都不在名单里）",
+                "只挑同日滚动段、按编号保大删小；坏段名整段跳过（编号溢出不可 toInt）",
                 listOf("jinn-$day-8.log"),
                 Diagnostics.segmentsToDelete(names, day, 1),
             )

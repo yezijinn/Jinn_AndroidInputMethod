@@ -732,7 +732,7 @@ private const val LOG_SEGMENTS_KEPT = 2
         val head = "$LOG_FILE_PREFIX$day-"
         val re = Regex("^$head(\\d+)\\.log$")
         return names
-            .mapNotNull { name -> re.matchEntire(name)?.groupValues?.get(1)?.toInt()?.let { name to it } }
+            .mapNotNull { name -> re.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()?.let { name to it } }
             .sortedByDescending { it.second }
             .drop(keep)
             .map { it.first }
