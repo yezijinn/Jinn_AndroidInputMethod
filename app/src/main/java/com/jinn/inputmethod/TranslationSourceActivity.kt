@@ -44,7 +44,7 @@ class TranslationSourceActivity : Activity() {
     private lateinit var editMaxBytes: EditText
     private lateinit var textOfficial: TextView
 
-    /** 当前正在编辑的服务方；初值在 [onStart] 里按 `prefs.translateProvider` 定（见那里的说明） */
+    /** 当前正在编辑的服务方；首启在 [onStart] 按 `prefs.translateProvider` 定，重建则在 [onCreate] 由 Bundle 恢复（见两处说明） */
     private var currentId: TranslationProviderId = TranslationProviderId.DEFAULT
 
     /** 用户是否在本页动过服务方下拉：动过就不再按 prefs 复位，否则刚选完就被弹回去 */
@@ -156,7 +156,37 @@ class TranslationSourceActivity : Activity() {
         }
         loading = false
 
+        // 旋屏 / 进程回收：先把服务方选择带回来，否则 [onStart] 会因 providerTouched=false
+        // 把它按 prefs 复位（prefs 里是「当前翻译服务方」，与用户在本页正编辑的那家不是一回事）。
+        savedInstanceState?.restoreState()
         loadValues()
+    }
+
+    /** 从 Bundle 恢复页内临时态，并把下拉位置拨回当前服务方（下拉位置由系统异步恢复，见下） */
+    private fun Bundle.restoreState() {
+        getString(STATE_PROVIDER_ID)?.let { currentId = TranslationProviderId.of(it) }
+        providerTouched = getBoolean(STATE_PROVIDER_TOUCHED, providerTouched)
+        loading = true
+        spinnerProvider.setSelection(TranslationProviderId.entries.indexOf(currentId).coerceAtLeast(0))
+        loading = false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PROVIDER_ID, currentId.id)
+        outState.putBoolean(STATE_PROVIDER_TOUCHED, providerTouched)
+    }
+
+    /**
+     * `AbsSpinner.onRestoreInstanceState` 只记位置、`requestLayout()` 后第一次 layout 才落地，
+     * 会盖掉 [onCreate] 里的 setSelection。这里在 `super` 之后按已恢复的 [currentId] 再拨一次，
+     * 保证下拉显示的与配置读写的那家一致（与 VoiceSettingsActivity 同款处理）。
+     */
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        loading = true
+        spinnerProvider.setSelection(TranslationProviderId.entries.indexOf(currentId).coerceAtLeast(0))
+        loading = false
     }
 
     /**
@@ -252,6 +282,11 @@ class TranslationSourceActivity : Activity() {
 
     private companion object {
         const val TAG = "TranslationSource"
+
+        // 旋屏 / 进程回收要带回的页内临时态：本页从不写 prefs.translateProvider，服务方选择不进
+        // Bundle 就与异步恢复的下拉位置错位，编辑静默落到另一家（见 onRestoreInstanceState）。
+        private const val STATE_PROVIDER_ID = "provider_id"
+        private const val STATE_PROVIDER_TOUCHED = "provider_touched"
 
         const val TEXT_TITLE = "翻译原文范围"
         const val TEXT_DESC = "两件事各自独立保存：①「哪些内容算原文」② 单次翻译的字节上限（超出时" +
