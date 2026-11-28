@@ -30,6 +30,7 @@ English ｜ [中文](README.md)
 - Copies are auto-saved, AES-256-GCM encrypted into a private local DB readable only by this IME
 - Categories All / URL / Number / Images / Favorites; dynamic numbering, tap to paste, long-press to favorite or delete; clearing asks for confirmation and keeps favorites
 - Images: copied images are encrypted and stored like text; browse them as a grid in the "Images" category (favorites first) and tap to insert via `commitContent` (hosts that refuse get the image on the system clipboard plus a paste attempt). Long-press offers Move to gallery folder / Favorite / Delete, with copy and save-to-album (Android 10+) in the preview. The "All" list keeps a numbered placeholder row for images by default; the Clipboard settings page can show them inline instead, and can move a favorited image's plaintext original into the bound gallery folder. Images are excluded from every backup — export them to the album via "Images → Export all images"
+- Capacity (Settings → Clipboard settings; locked read-only until "Unlock parameters", a session-level switch that is never persisted): ten parameters — history count / size (500 entries / 100 MB by default), favorite count / size soft caps, max item size (256 KB), panel page size (50), search result cap (200), image count / size / per-image size (300 / 200 MB / 20 MB); each pool keeps its own accounting and eviction, full ranges in 功能总览.md
 - Top search panel: filters history as you type, tap to paste
 - History manager page (from Clipboard settings): search / category filter / multi-select delete / import a .txt file line by line (duplicates skipped)
 
@@ -47,7 +48,8 @@ English ｜ [中文](README.md)
 - One-tap translate: **with a selection, the selected text is translated and replaced in place**; without one, text around the cursor is used (range configurable) and the translation is appended on the next line. 6th key in the function panel (removable)
 - Six providers: Aliyun / Azure / Baidu / Baidu LLM / DeepL / OpenAI-compatible; the default provider and the "translation source range" (current line before cursor / whole line / everything before cursor / whole field) are set per provider
 - Byte limit per provider, preset to each vendor's own limit; longer text is sent from the front, the tail is dropped
-- Auto swap: when the script detected locally matches the fixed target language, the direction flips to the opposite side (currently Chinese ⇄ English); mixed text, emoji, digits or URLs keep the fixed target
+- Text actions (OpenAI-compatible only): long-press the translate key to open 8 actions — Polish / Formal / Casual / Shorten / Expand / Summary / Proofread / Reply — plus a red Back key at the end; picking one runs it and collapses the row, other providers get a hint toast instead
+- Automatic direction swap (Chinese ⇄ English only for now): the source script is detected before the request; if it equals the fixed target, the direction flips to the other side; mixed text, emoji, digits and URLs keep the configured target
 - Prompt presets (OpenAI-compatible): the "Restore default prompt" button offers four presets — Default / Casual chat / Formal work / Code — which fill the system and user boxes
 - Credentials are encrypted with the Android Keystore; credential pages block screenshots; copied keys are wiped from clipboard history
 
