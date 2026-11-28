@@ -38,7 +38,15 @@ def opt(name):
 store_pass = opt("storepass")
 key_pass = opt("keypass")
 
-bt_dirs = sorted(glob.glob(r"C:\Android\sdk\build-tools\*"))
+# build tools 按版本号数值降序，取最新；与 build_apk.py 的 find_build_tool 同口径。
+# ⚠ 不能裸 sorted（字符串比较）：9.0.0 会排在 37.0.0 之后被选中 ⇒ 旧 apksigner 不认新参数
+# （L-77 的同型，build_apk.py 已修，这里曾漏改）。
+def version_key(p):
+    return tuple(int(chunk) if chunk.isdigit() else -1
+                 for chunk in os.path.basename(p).split("."))
+
+
+bt_dirs = sorted(glob.glob(r"C:\Android\sdk\build-tools\*"), key=version_key)
 if not bt_dirs:
     raise SystemExit("no build-tools found")
 bt = bt_dirs[-1]
