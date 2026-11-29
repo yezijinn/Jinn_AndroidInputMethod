@@ -548,7 +548,8 @@ private const val LOG_SEGMENTS_KEPT = 2
     fun e(tag: String, msg: String, tr: Throwable?) = log('E', tag, msg, tr)
 
     /**
-     * 隐私模式脱敏：手机号 / 邮箱 / 长数字串各留首尾便于对照（纯函数，便于单测）。
+     * 隐私模式脱敏（纯函数，便于单测）：手机号与长数字串留首尾便于对照，
+     * 邮箱只遮本地部分、保留域名，凭据与 URL 令牌则整段替换。
      * 堆栈与正文共用；只改敏感片段，不做长度处理。
      */
     internal fun redactSensitive(body: String): String {
