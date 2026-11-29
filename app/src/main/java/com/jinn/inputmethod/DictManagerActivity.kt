@@ -295,18 +295,14 @@ class DictManagerActivity : Activity() {
      * 自定义词库导入：人写的 `.txt` → [CustomDicts] 校验归一 → 原子写 `dicts/custom_user.txt.xz`，
      * 同时把原文留一份到 `dicts/custom_user.src.txt`（「快捷补充」页回显用）。
      *
-     * 流在主线程取（URI 授权绑本进程，取到流即持有），解析与打包放后台：8MB 文本的逐行
-     * 校验加 xz 压缩放主线程会掉帧。所有失败都落到状态行，不抛给系统。
+     * URI 可能指向远程 DocumentsProvider，openInputStream 是阻塞 Binder 调用：取流、解析、
+     * 校验与 xz 压缩一并放后台，放主线程会掉帧甚至 ANR。URI 授权绑进程，后台取流照常有效。
+     * 所有失败都落到状态行，不抛给系统。
      */
     private fun onCustomImportResult(resultCode: Int, data: Intent?) {
         if (resultCode != Activity.RESULT_OK || data == null) return
         if (blockedByRestart()) return
         val uri = data.data ?: return
-        val input = runCatching { applicationContext.contentResolver.openInputStream(uri) }.getOrNull()
-        if (input == null) {
-            setStatus(TEXT_CUSTOM_READ_FAIL)
-            return
-        }
         importingCustom = true
         setStatus(TEXT_CUSTOM_IMPORTING)
         refreshList()
@@ -316,28 +312,34 @@ class DictManagerActivity : Activity() {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             var restart = false
             val status = try {
-                val text = input.use { CustomDicts.readUtf8Capped(it, CustomDicts.MAX_INPUT_CHARS) }
-                val syllables = CustomDicts.loadSyllables(app)
-                // 解析 → 判闸 → 落盘（源文本归一后**先落、包后落**）走同一个入口，见
-                // CustomDicts.saveHuman 的两条不变量（BUG.md L-851 / L-856）——此前这里先 writePack
-                // 再判闸，导入超 5 万条的现成词表时会把截断版写进磁盘、界面却报失败
-                val report = CustomDicts.saveHuman(dictDir(), text, syllables)
-                when (report.gate) {
-                    CustomDicts.SaveGate.TOO_BIG -> TEXT_CUSTOM_TOO_BIG
-                    CustomDicts.SaveGate.TOO_MANY -> TEXT_CUSTOM_TOO_MANY
-                    CustomDicts.SaveGate.NO_VALID -> String.format(Locale.US, TEXT_CUSTOM_EMPTY, report.skipped)
-                    // 两档写盘失败文案不同（BUG.md L-861）：前者磁盘没变，后者文本已落、只差词库
-                    CustomDicts.SaveGate.WRITE_FAIL_SOURCE -> TEXT_CUSTOM_WRITE_FAIL
-                    CustomDicts.SaveGate.WRITE_FAIL_PACK -> TEXT_CUSTOM_WRITE_FAIL_PACK
-                    CustomDicts.SaveGate.BUSY -> TEXT_CUSTOM_BUSY
-                    CustomDicts.SaveGate.OK -> {
-                        restart = true
-                        Diagnostics.i(
-                            TAG,
-                            "自定义词库导入: ${report.entries} 条 / 跳过 ${report.skipped} 行 / 打不出 ${report.filtered} 条" +
-                                " / 同键挤掉 ${report.dropped} 条",
-                        )
-                        customResultText(report.entries, report.skipped, report.filtered, report.dropped)
+                // 取流是阻塞 Binder 调用，必须在后台做：URI 可能指向远程 DocumentsProvider。
+                val input = runCatching { app.contentResolver.openInputStream(uri) }.getOrNull()
+                if (input == null) {
+                    TEXT_CUSTOM_READ_FAIL
+                } else {
+                    val text = input.use { CustomDicts.readUtf8Capped(it, CustomDicts.MAX_INPUT_CHARS) }
+                    val syllables = CustomDicts.loadSyllables(app)
+                    // 解析 → 判闸 → 落盘（源文本归一后**先落、包后落**）走同一个入口，见
+                    // CustomDicts.saveHuman 的两条不变量（BUG.md L-851 / L-856）——此前这里先 writePack
+                    // 再判闸，导入超 5 万条的现成词表时会把截断版写进磁盘、界面却报失败
+                    val report = CustomDicts.saveHuman(dictDir(), text, syllables)
+                    when (report.gate) {
+                        CustomDicts.SaveGate.TOO_BIG -> TEXT_CUSTOM_TOO_BIG
+                        CustomDicts.SaveGate.TOO_MANY -> TEXT_CUSTOM_TOO_MANY
+                        CustomDicts.SaveGate.NO_VALID -> String.format(Locale.US, TEXT_CUSTOM_EMPTY, report.skipped)
+                        // 两档写盘失败文案不同（BUG.md L-861）：前者磁盘没变，后者文本已落、只差词库
+                        CustomDicts.SaveGate.WRITE_FAIL_SOURCE -> TEXT_CUSTOM_WRITE_FAIL
+                        CustomDicts.SaveGate.WRITE_FAIL_PACK -> TEXT_CUSTOM_WRITE_FAIL_PACK
+                        CustomDicts.SaveGate.BUSY -> TEXT_CUSTOM_BUSY
+                        CustomDicts.SaveGate.OK -> {
+                            restart = true
+                            Diagnostics.i(
+                                TAG,
+                                "自定义词库导入: ${report.entries} 条 / 跳过 ${report.skipped} 行 / 打不出 ${report.filtered} 条" +
+                                    " / 同键挤掉 ${report.dropped} 条",
+                            )
+                            customResultText(report.entries, report.skipped, report.filtered, report.dropped)
+                        }
                     }
                 }
             } catch (t: Throwable) {
