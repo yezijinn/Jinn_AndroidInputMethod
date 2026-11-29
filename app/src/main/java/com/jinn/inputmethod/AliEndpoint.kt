@@ -44,6 +44,9 @@ internal object AliEndpoint {
         val raw = url.trim()
         if (raw.isEmpty()) return failed(TEXT_EMPTY)
         if (raw.any { it.isWhitespace() }) return failed(TEXT_BLANK)
+        // scheme 判定只看 ASCII：`wss://` / `ws://` 无 i 字符，任何 Locale 下折叠结果一致
+        // （tr-TR 只把 I→ı，不影响这里的纯 ASCII token）；且 `rest` 取自 `raw` 而非
+        // `lower`，故无需锁 Locale。
         val lower = raw.lowercase()
         val secure = lower.startsWith(WSS_PREFIX)
         if (!secure && !lower.startsWith(WS_PREFIX)) return failed(TEXT_NO_SCHEME)

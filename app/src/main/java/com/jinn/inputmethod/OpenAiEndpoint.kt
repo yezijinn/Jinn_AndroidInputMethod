@@ -51,6 +51,10 @@ internal object OpenAiEndpoint {
         val raw = base.trim()
         if (raw.isEmpty()) return failed(TEXT_EMPTY)
         if (raw.any { it.isWhitespace() }) return failed(TEXT_BLANK)
+        // scheme 判定只看 ASCII：`https://` / `http://` 无 i 字符，任何 Locale 下折叠结果一致
+        // （tr-TR 只把 I→ı，不影响这里的纯 ASCII token）；且 `rest` 取自 `raw` 而非 `lower`。
+        // 主机判据 `isLocalHost` 内部同样只用 `lowercase()`；其比对串（`localhost` /
+        // `.local` / 数字段）都不含 `i`，所以 tr-TR 下也一致。
         val lower = raw.lowercase()
         val https = lower.startsWith(HTTPS_PREFIX)
         if (!https && !lower.startsWith(HTTP_PREFIX)) return failed(TEXT_NO_SCHEME)
