@@ -1274,6 +1274,16 @@ class JinnIme : InputMethodService() {
             return
         }
         val clip = android.content.ClipData.newPlainText("jinn_selection", sel)
+        // 密码框 / 声明「不要个性化学习」的框：照常复制，但给剪贴板打敏感标记 ——
+        // 否则口令明文进系统剪贴板预览，并被 ClipboardController 的监听落进历史。
+        // 按复制这一刻的 EditorInfo 现跑（会话缓存可能滞后，口径同 startTranslate）。
+        val field = currentInputEditorInfo
+        val sensitive = InputFieldPrivacy.marksCopySensitive(field?.inputType, field?.imeOptions ?: 0)
+        if (sensitive) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(InputFieldPrivacy.CLIP_EXTRA_IS_SENSITIVE, true)
+            }
+        }
         runCatching { clipboardManager.setPrimaryClip(clip) }
             .onFailure {
                 Diagnostics.w(TAG, "复制失败: ${it.javaClass.simpleName}")
@@ -1285,7 +1295,7 @@ class JinnIme : InputMethodService() {
         // 由它统一保存。此前这里也写一次库，导致同一条内容 upsert 两次，
         // 且手动传入的 sourceAppName（「本输入法」）会被监听路径按包名推断的值覆盖。
         // 统一入口后，分类逻辑只存在于 ClipboardStore.save 一处。
-        Diagnostics.i(TAG, "复制: 选中 ${sel.length} 字（保持选区与拖选模式）")
+        Diagnostics.i(TAG, "复制: 选中 ${sel.length} 字 敏感=$sensitive（保持选区与拖选模式）")
     }
 
     /**
@@ -1585,6 +1595,10 @@ class JinnIme : InputMethodService() {
         if (item.image == null) return false
         // 宿主能力只在主线程读一次：原先放在后台线程读，换框时的写入会与之撞上
         val types = hostImageMimeTypes
+        // 发起时刻锁定目标输入框（口径同 pasteClipboard / flushPendingGalleryImage）：解密 + 落盘是
+        // 长活，回投时 currentInputConnection 可能已指向别的框 —— 图落进收到即发的宿主等于替用户发了出去。
+        // 上面的 types 也只对这个框成立，换了框它就是旧声明。
+        val fieldKey = GalleryInsert.galleryFieldKeyOf(currentInputEditorInfo)
         BackgroundIo.runLong {
             val bytes = ClipboardImageExport.readOriginal(this, item)
             if (bytes == null) {
@@ -1600,8 +1614,17 @@ class JinnIme : InputMethodService() {
             val capable =
                 GalleryInsert.canHostAccept(types) && GalleryInsert.acceptsMime(types, mime)
             if (!capable) {
-                // 回退：宿主不支持 commitContent（纯文本 / 部分 WebView）或不收本类型 ⇒ 走剪贴板兜底通道
-                fallbackToClipboard(item, bytes)
+                // 回退：宿主不支持 commitContent（纯文本 / 部分 WebView）或不收本类型 ⇒ 走剪贴板兜底通道。
+                // 先回主线程比对输入框再进兜底：兜底在入口取「投递时的框」，原先从这里（后台线程）直接调，
+                // 取到的已是解密之后的框 —— 期间换了框，图照样会被代粘贴进新框。
+                ui.post {
+                    if (galleryFieldChanged(fieldKey)) {
+                        Diagnostics.w(TAG, "粘贴图片: 输入框已切换，不走剪贴板兜底")
+                        toast(TEXT_GALLERY_FIELD_CHANGED)
+                        return@post
+                    }
+                    fallbackToClipboard(item, bytes)
+                }
                 return@runLong
             }
             val file = GalleryInsert.stageForInsert(this, bytes, mime) ?: run {
@@ -1609,6 +1632,13 @@ class JinnIme : InputMethodService() {
                 return@runLong
             }
             ui.post {
+                if (galleryFieldChanged(fieldKey)) {
+                    Diagnostics.w(TAG, "粘贴图片: 输入框已切换，丢弃本次提交")
+                    // 从未交给宿主：不留明文暂存件
+                    file.delete()
+                    toast(TEXT_GALLERY_FIELD_CHANGED)
+                    return@post
+                }
                 when (GalleryInsert.commit(this, file, mime)) {
                     GalleryInsert.InsertResult.Submitted -> Diagnostics.i(TAG, "粘贴图片: 已提交")
                     GalleryInsert.InsertResult.FileMissing -> toast(TEXT_IMAGE_UNAVAILABLE)
@@ -1631,6 +1661,10 @@ class JinnIme : InputMethodService() {
         }
         return true
     }
+
+    /** 发起时锁定的输入框（[GalleryInsert.galleryFieldKeyOf]）此刻是否已换掉；主线程调用 */
+    private fun galleryFieldChanged(origin: String?): Boolean =
+        !GalleryInsert.sameField(origin, GalleryInsert.galleryFieldKeyOf(currentInputEditorInfo))
 
     /**
      * 图片上屏的兜底通道：写系统剪贴板，并替宿主触发一次粘贴动作。
@@ -4372,6 +4406,19 @@ class JinnIme : InputMethodService() {
             Diagnostics.w(TAG, "startRecording: 已在录音中 mode=$mode，忽略")
             return
         }
+        // 密码类输入框不录音：这里是所有录音入口的唯一收口（语音面板麦克风的短按 / 长按都只走这里，
+        // 原先只有空格长按在 onVoiceHoldStart 里拦过）。音频出设备、正文直接落进口令框，
+        // 判据与提示同那一支：[InputFieldPrivacy.blocksTranslation]，按这一刻的 EditorInfo 现跑。
+        val field = currentInputEditorInfo
+        if (InputFieldPrivacy.blocksTranslation(field?.inputType, field?.imeOptions ?: 0)) {
+            Diagnostics.w(
+                TAG,
+                "startRecording: 输入框被拒绝（inputType=0x${Integer.toHexString(field?.inputType ?: 0)}" +
+                    " imeOptions=0x${Integer.toHexString(field?.imeOptions ?: 0)}）",
+            )
+            toast(TEXT_VOICE_PRIVATE_FIELD)
+            return
+        }
         // 反向互斥（2026-10-03）：翻译在途时开录音，语音的非终态回显
         // （`setComposingText`）会改动光标前文本 ⇒ 翻译提交时的逐字快照校验必然失配 ⇒
         // 用户已付费的译文被丢弃，只留一句「输入已变化」—— 花钱却什么都没得到。
@@ -4604,6 +4651,27 @@ class JinnIme : InputMethodService() {
             ui.removeCallbacks(recognizeTimeout)
             Diagnostics.w(TAG, "handleResult: 输入框已切到其他应用（$origin -> $current），丢弃本次识别结果")
             setHint(getString(R.string.hint_cancelled))
+            return
+        }
+        // 落字前复查敏感框（口径同 appendTranslation 的 ⓪）：起录时查过一次，但结果要等 1~3 秒，
+        // 同一应用里焦点可能已切到密码框（包名不变，上面的归属校验拦不住），预编辑回显同样会落进去。
+        val field = currentInputEditorInfo
+        if (InputFieldPrivacy.blocksTranslation(field?.inputType, field?.imeOptions ?: 0)) {
+            Diagnostics.w(TAG, "handleResult: 输入框已变为敏感框，丢弃本次识别结果 final=${message.isFinal}")
+            // 作废之前已排进主线程队列的几条回包还会再走到这里：只在本段仍有效时提示一次，别刷屏
+            val active = mode != Mode.NONE || awaitingResult || voiceResultPackage != null
+            if (mode != Mode.NONE) {
+                // 还在录：停录并作废任务，音频不再继续外发（会顺带撤掉已回显的预编辑）
+                stopRecording(commit = false)
+            } else {
+                // 已松手在等结果：关掉采纳闸门，晚到的 final 不再回来落字
+                asr?.cancelTask()
+                awaitingResult = false
+                voiceResultPackage = null
+                ui.removeCallbacks(recognizeTimeout)
+                setHint(getString(R.string.hint_cancelled))
+            }
+            if (active) toast(TEXT_VOICE_PRIVATE_FIELD)
             return
         }
         val connection = currentInputConnection
