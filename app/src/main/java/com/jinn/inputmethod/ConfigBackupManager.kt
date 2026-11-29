@@ -1967,5 +1967,12 @@ internal object ConfigBackupManager {
     private fun deviceLabel(): String =
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android ${android.os.Build.VERSION.RELEASE}"
 
+    /**
+     * 备份词频合并用的当天 tick。
+     *
+     * 口径必须与 [UserFrequency.today] 完全一致（都是 epoch 天计数，非本地日历日）：
+     * 结果作为 `nowDay` 传入 [UserFrequency.mergeForBackup]，与运行期学习写入的 tick 同一坐标系。
+     * 两处若一个改成本地时区、另一个仍是 epoch，衰减的 `dayDiff` 会整体错位一天，备份往返后权重漂移。
+     */
     private fun nowDay(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
 }

@@ -1271,15 +1271,9 @@ class ClipboardHistoryActivity : ComponentActivity() {
             runOnUiThread {
                 if (iv.tag != hash) return@runOnUiThread
                 if (bmp == null) {
-                    // 原图不在：最常见的原因是「收藏时移到了图库目录」——那是正常状态，
-                    // 要说清去哪看，不能留一个空白框让用户以为坏了
-                    message(
-                        if (ClipboardImageFiles.isMovedOut(this@ClipboardHistoryActivity, hash)) {
-                            TEXT_IMAGE_MOVED_OUT
-                        } else {
-                            TEXT_IMAGE_UNAVAILABLE
-                        },
-                    )
+                    // 原图读不出即报「不可用」：真移出成功时行会被删、根本不走这里；
+                    // 命中这里的「密文缺 + 缩略图在」是半删损坏态，不能说成「已移出」
+                    message(TEXT_IMAGE_UNAVAILABLE)
                 }
                 iv.setImageBitmap(bmp)
             }
@@ -1390,9 +1384,8 @@ class ClipboardHistoryActivity : ComponentActivity() {
         BackgroundIo.runLong {
             val bytes = ClipboardImageExport.readOriginal(this, item)
             if (bytes == null) {
-                // 「已移出到图库目录」是正常状态，与「损坏」分开说（ClipboardImageFiles.isMovedOut）
-                val movedOut = ClipboardImageFiles.isMovedOut(this, item.contentHash)
-                runOnUiThread { message(if (movedOut) TEXT_IMAGE_MOVED_OUT else TEXT_IMAGE_UNAVAILABLE) }
+                // 原图读不出即报「不可用」：移出成功时行已删，到不了这里
+                runOnUiThread { message(TEXT_IMAGE_UNAVAILABLE) }
                 return@runLong
             }
             var refresh = false
@@ -2045,8 +2038,6 @@ class ClipboardHistoryActivity : ComponentActivity() {
         const val TEXT_IMAGE_GO_BIND = "去绑定"
         const val TEXT_LATER = "稍后"
 
-        /** 原图已被移到图库目录（不是损坏）：动作读不到图时给准确说法 */
-        const val TEXT_IMAGE_MOVED_OUT = "原图已移到图库目录（相册里可看）"
         const val TEXT_IMAGE_MOVE_FAILED = ClipboardImageExport.TEXT_ACTION_MOVE_FAILED
 
         /** 目录只有读授权（BUG.md L-1322）：给出可完成的动作，别让用户反复重试 */
