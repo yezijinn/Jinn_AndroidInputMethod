@@ -51,12 +51,17 @@ internal enum class TranslationLanguage(
 /**
  * 源语言脚本的薄判定：按计字数把文本归到「中/英/日/韩」之一，无法判定（丢字节少、混写、
  * URL/数字为主）则返回 null。只用于互译开关的「要不要翻向」这一步，不传给任何 provider。
+ *
+ * 出现假名就不许判成中文：汉字多、假名少的日文（「東京に行く」只有 2 个假名）原先落进 CHINESE，
+ * 目标为中文时被对调成「译成英文」。1～2 个假名不足以断定是日文（中文里也有「の」这类借用），
+ * 故返回 null（照目标语言发，不对调也不拦）。`・`（U+30FB）是中文外文人名的间隔号，不算假名。
  */
 internal fun guessSourceScript(text: String): TranslationLanguage? {
     var cjk = 0; var kana = 0; var hangul = 0; var latin = 0
     for (ch in text) {
         when {
             ch in '\u4e00'..'\u9fff' -> cjk++
+            ch == '\u30fb' -> Unit
             ch in '\u30a0'..'\u30ff' || ch in '\u3040'..'\u309f' -> kana++
             ch in '\uac00'..'\ud7af' -> hangul++
             ch in 'A'..'Z' || ch in 'a'..'z' -> latin++
@@ -65,7 +70,7 @@ internal fun guessSourceScript(text: String): TranslationLanguage? {
     return when {
         kana >= 3 -> TranslationLanguage.JAPANESE
         hangul >= 3 -> TranslationLanguage.KOREAN
-        cjk >= 2 && cjk * 2 >= latin -> TranslationLanguage.CHINESE
+        cjk >= 2 && kana == 0 && cjk * 2 >= latin -> TranslationLanguage.CHINESE
         latin >= 2 && cjk == 0 && kana == 0 && hangul == 0 -> TranslationLanguage.ENGLISH
         else -> null
     }

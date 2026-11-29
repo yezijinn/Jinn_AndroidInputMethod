@@ -416,9 +416,19 @@ object SelectionLedger {
         FAILED,
     }
 
-    /** 首个非空行是否逐字等于 [LEGACY_HEADER]（旧版明文的唯一判据；无头一律不兼容） */
-    internal fun looksLegacyPlain(text: String): Boolean =
-        text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() == LEGACY_HEADER
+    /**
+     * 是否旧版明文：首个非空行逐字等于 [LEGACY_HEADER]，或整份没有密文行且含制表符。
+     *
+     * 后者兼容升级前没写过头的旧文件（首次读取时照常迁移）；只要出现一行
+     * `1:` 记录就按密文处理 —— 头损坏的密文不按明文读，避免把乱码当词条写回。
+     */
+    internal fun looksLegacyPlain(text: String): Boolean {
+        val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
+        if (lines.isEmpty()) return false
+        if (lines.first().trim() == LEGACY_HEADER) return true
+        if (lines.any { it.trimStart('\uFEFF').startsWith(LedgerCrypto.RECORD_PREFIX) }) return false
+        return text.contains('\t')
+    }
 
     /**
      * 旧版明文台账就地迁移成加密台账（数据一条不丢，次序不变）；缺首行标识的密文台账只补首行。

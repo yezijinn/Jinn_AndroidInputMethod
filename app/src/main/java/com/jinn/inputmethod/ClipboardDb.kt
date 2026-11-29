@@ -44,7 +44,8 @@ internal fun trimOverflow(nonFavoriteCount: Int, maxItems: Int): Int =
  * 它和「密钥失配」在界面上同形，排查时先看这里。
  * 容量裁剪见 [TRIM_PRIORITY]：条数与体积只动非收藏记录；
  * 收藏自身软上限是唯一例外 —— [trimFavorites] 按用户显式设置的
- * [ClipboardPrefs.favoriteMaxItems] / `favoriteMaxBytes` 淘汰最旧收藏（2026-10-26 确认）。
+ * [ClipboardPrefs.favoriteMaxItems] / `favoriteMaxBytes` 淘汰最旧收藏（2026-10-26 确认）；
+ * 字节口径文本 / 图片分账：`favoriteMaxBytes` 只管文本收藏，收藏图片按图片体积上限另算。
  * 不因内容性质（敏感与否）做任何判断或删除（v3 起已移除敏感字段）。
  *
  * 搜索：按需解密（查询所有条目 → 逐条解密过滤），不建明文全文索引，
@@ -971,6 +972,7 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         if (ids.isEmpty()) {
             // 收藏自身越过图片字节预算：可删条目已尽 ⇒ 库会长期停在预算之上。
             // 与文本侧 trimByByteBudget 同口径留痕，否则「图片一直删不掉」既看不到现象也看不到原因。
+            // 收藏图片的字节已由前一步 trimFavorites 按同一预算压过，这里多半只剩并发取消/收藏的瞬态。
             val favBytes = rows.filter { it.favorite }.sumOf { it.bytes }
             if (prefs.imageMaxBytes > 0 && favBytes > prefs.imageMaxBytes) {
                 Diagnostics.w(
@@ -990,6 +992,11 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
     /**
      * 收藏软上限：条数 / 字节任一超限即淘汰**最旧**收藏（用户可调，见 [ClipboardPrefs]）。
      *
+     * 字节分两本账（见 [favoriteOverflowIds]）：文本收藏对 [ClipboardPrefs.favoriteMaxBytes]，
+     * 收藏图片对 [ClipboardPrefs.imageMaxBytes]。早先两类合算一个文本预算 ⇒ 收藏几张照片
+     * （单张可达 20MB，默认收藏体积 25MB）后随便复制一条文本，就按最旧顺序把全部文本收藏删光 ——
+     * 文本行每条只释放几百字节，删到最后也落不回预算，而 README 承诺图片与文本容量各自独立。
+     *
      * ⚠ 删除必须走含收藏的删除入口，**不能**用普通裁剪入口 [deleteNonFavoriteByIds]：
      * 后者的 SQL 固定带 `is_favorite = 0`，用它删收藏一行都删不掉，而日志却按候选集报
      * 「删除最旧收藏 N 条」⇒ 功能静默失效 + 日志谎报（2026-10-06 由守卫钉住）。
@@ -1002,24 +1009,29 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         val prefs = ClipboardPrefs.of(appContext)
         val maxItems = prefs.favoriteMaxItems
         val maxBytes = prefs.favoriteMaxBytes
+        val maxImageBytes = prefs.imageMaxBytes
         // 入库热路径：先聚合判超限，未超限直接短路，省收藏行回传与 ClipboardRowSize 分配。
-        // 判据与 favoriteOverflowIds 同源：COUNT 对齐行数，SUM(CASE) 对齐逐行字节和。
+        // 判据与 favoriteOverflowIds 同源：COUNT 对齐行数，两条 SUM(CASE) 分别对齐文本 / 图片字节和。
         readableDatabase.rawQuery(
-            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN content_type = ? THEN image_bytes " +
-                "ELSE LENGTH(encrypted_content) END), 0) FROM $TABLE_ITEMS WHERE is_favorite = 1",
-            arrayOf(CONTENT_TYPE_IMAGE),
+            "SELECT COUNT(*), " +
+                "COALESCE(SUM(CASE WHEN content_type = ? THEN 0 ELSE LENGTH(encrypted_content) END), 0), " +
+                "COALESCE(SUM(CASE WHEN content_type = ? THEN image_bytes ELSE 0 END), 0) " +
+                "FROM $TABLE_ITEMS WHERE is_favorite = 1",
+            arrayOf(CONTENT_TYPE_IMAGE, CONTENT_TYPE_IMAGE),
         ).use { c ->
             if (!c.moveToFirst()) return 0
             val favCount = c.getLong(0)
-            val favBytes = c.getLong(1)
+            val textBytes = c.getLong(1)
+            val imageBytes = c.getLong(2)
             val itemCap = if (maxItems > 0) maxItems.toLong() else favCount
-            val byteCap = if (maxBytes > 0) maxBytes else Long.MAX_VALUE
-            if (favCount <= itemCap && favBytes <= byteCap) return 0
+            val textCap = if (maxBytes > 0) maxBytes else Long.MAX_VALUE
+            val imageCap = if (maxImageBytes > 0) maxImageBytes else Long.MAX_VALUE
+            if (favCount <= itemCap && textBytes <= textCap && imageBytes <= imageCap) return 0
         }
         val favRows = ArrayList<ClipboardRowSize>()
         // 字节口径：图片行按真实体积（image_bytes）算，文本行按密文长度 —— 否则一张收藏图
-        // 只占 ~百字节（占位密文），收藏字节上限对图片形同虚设。收藏行只有几条~千条量级，CASE 无性能顾虑。
-        // content_type 一并取回：删完之后就查不到「哪些候选是图片行」了（下面的实删记账要用）
+        // 只占 ~百字节（占位密文），图片那本账形同虚设。收藏行只有几条~千条量级，CASE 无性能顾虑。
+        // content_type 一并取回：纯函数据此分账，删完之后也就查不到「哪些候选是图片行」了（实删记账要用）
         readableDatabase.rawQuery(
             "SELECT id, CASE WHEN content_type = ? THEN image_bytes " +
                 "ELSE LENGTH(encrypted_content) END, content_type FROM $TABLE_ITEMS WHERE is_favorite = 1 " +
@@ -1035,7 +1047,7 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
                 )
             }
         }
-        val ids = favoriteOverflowIds(favRows, maxItems, maxBytes)
+        val ids = favoriteOverflowIds(favRows, maxItems, maxBytes, maxImageBytes)
         if (ids.isEmpty()) return 0
         // 按**实际删除行数**记账：候选集是快照，这几毫秒里用户可能已取消收藏或删除该行
         val (deleted, imagesDeleted) = deleteAnyCountingImages(ids, favRows)
@@ -1875,49 +1887,50 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
          * 收藏软上限的淘汰候选（纯函数）。
          *
          * 与 [overflowIdsForByteBudget] 的分工：这里收藏**参与**淘汰（软上限就是为它设的，
-         * 见 [ClipboardPrefs.favoriteMaxItems]）；那边则「收藏计入总量但不参与淘汰」
-         * （收藏永不因总预算被删）。
+         * 见 [ClipboardPrefs.favoriteMaxItems]），条数 / 字节任一超限即从最旧开始删；
+         * 那边则「收藏计入总量但不参与淘汰」（收藏永不因总预算被删）。
          *
-         * 分两段，顺序不能换：
-         *  - 条数超限：仍按最旧的先删（收藏的「先来先留」语义，不因内容类型而变）；
-         *  - 字节超限：先删图片收藏（单条几十 MB），同类里最旧优先，文本收藏留到最后 ——
-         *    否则一张收藏图能把若干较早的文本收藏整批挤掉。
+         * 条数一本账（文本、图片合计，口径不变）；字节**两本账**：文本收藏对 [maxBytes]，
+         * 收藏图片对 [maxImageBytes]。逐行从最旧扫，只删「能让某个超限维度回落」的行 ——
+         * 条数超限时任一行都算；只有文本字节超限时跳过图片行，反之亦然。
+         * 合成一本账时，几张收藏照片（单张可达 20MB）就能让文本字节常年超限，而文本行每条只
+         * 释放几百字节 ⇒ 一次复制把全部文本收藏按最旧顺序删光。
          *
-         * @param rows 必须按最旧在前传入（查询侧即 `ORDER BY created_at ASC`）
+         * 收藏图片不受 [imageOverflowIds] 约束（那里收藏不参与淘汰），所以它们的字节上界只能在这里给：
+         * 取图片体积上限 —— 收藏图片自身最多再占一份图片预算，不再侵占文本收藏的额度。
+         *
+         * @param rows 必须按最旧在前传入（查询侧即 `ORDER BY created_at ASC`）；`image` 标出图片行
          * @param maxItems 条数上限；`<= 0` 视为不限制
-         * @param maxBytes 字节上限；`<= 0` 视为不限制
+         * @param maxBytes 文本收藏字节上限；`<= 0` 视为不限制
+         * @param maxImageBytes 收藏图片字节上限；`<= 0` 视为不限制（只为纯文本用例保留默认值，
+         *        `trimFavorites` 必须显式传 [ClipboardPrefs.imageMaxBytes]）
          * @return 应删除的 id（**含收藏**；调用方必须走含收藏的删除入口 —— `trimFavorites` 用
          *         [deleteAnyCountingImages] 边删边记账，管理页用 [deleteAnyByIds]）
          */
-        fun favoriteOverflowIds(rows: List<ClipboardRowSize>, maxItems: Int, maxBytes: Long): List<Long> {
+        fun favoriteOverflowIds(
+            rows: List<ClipboardRowSize>,
+            maxItems: Int,
+            maxBytes: Long,
+            maxImageBytes: Long = 0L,
+        ): List<Long> {
             if (rows.isEmpty()) return emptyList()
             val itemCap = if (maxItems > 0) maxItems else rows.size
-            val byteCap = if (maxBytes > 0) maxBytes else Long.MAX_VALUE
+            val textCap = if (maxBytes > 0) maxBytes else Long.MAX_VALUE
+            val imageCap = if (maxImageBytes > 0) maxImageBytes else Long.MAX_VALUE
             var kept = rows.size
-            var bytes = rows.sumOf { it.bytes }
-            if (kept <= itemCap && bytes <= byteCap) return emptyList()
+            var textBytes = rows.filter { !it.image }.sumOf { it.bytes }
+            var imageBytes = rows.filter { it.image }.sumOf { it.bytes }
+            fun within() = kept <= itemCap && textBytes <= textCap && imageBytes <= imageCap
+            if (within()) return emptyList()
             val out = ArrayList<Long>()
-            // ① 条数：仍按最旧优先 —— 这条口径不因类型而变（收藏的「先来先留」语义）。
-            if (kept > itemCap) {
-                for (row in rows) {
-                    if (kept <= itemCap) break
-                    out.add(row.id)
-                    kept--
-                    bytes -= row.bytes
-                }
-            }
-            // ② 字节：只在仍超限时动手，且先牺牲图片收藏（它单条就占几十 MB），
-            //    同类里仍最旧优先；文本收藏留到最后，避免「同一条数口径下图片挤掉纯文本收藏」。
-            if (bytes > byteCap) {
-                val removed = out.toHashSet()
-                val candidates = rows.filter { it.id !in removed }
-                    .sortedByDescending { if (it.image) 1 else 0 }
-                for (row in candidates) {
-                    if (bytes <= byteCap) break
-                    out.add(row.id)
-                    kept--
-                    bytes -= row.bytes
-                }
+            for (row in rows) {
+                if (within()) break
+                val helps = kept > itemCap ||
+                    (if (row.image) imageBytes > imageCap else textBytes > textCap)
+                if (!helps) continue
+                out.add(row.id)
+                kept--
+                if (row.image) imageBytes -= row.bytes else textBytes -= row.bytes
             }
             return out
         }

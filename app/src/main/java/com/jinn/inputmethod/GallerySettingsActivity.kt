@@ -84,6 +84,11 @@ class GallerySettingsActivity : ComponentActivity() {
      */
     private fun releaseTreePermission(raw: String) {
         if (raw.isEmpty()) return
+        // 导出目录选了同一棵树：持久授权不计引用数，这里还掉会连导出那边一起撤（见 Prefs.shouldReleaseTree）
+        if (!Prefs.shouldReleaseTree(raw, "", Prefs(this).clipExportTreeUri)) {
+            Diagnostics.i(TAG, "目录: 导出目录仍用同一棵树，保留授权")
+            return
+        }
         val uri = android.net.Uri.parse(raw)
         // 释放同样按读 + 写两位来：老绑定只有读位，整体释放会抛异常 ⇒ 回落单读位
         val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

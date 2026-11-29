@@ -821,7 +821,7 @@ class ClipboardCustomizeActivity : Activity() {
         const val TEXT_FAV_TITLE = "收藏软上限（超限淘汰最旧收藏）"
         const val TEXT_FAV_ITEMS = "收藏条数上限"
         const val TEXT_FAV_BYTES = "收藏体积上限"
-        const val TEXT_FAV_HINT = "收藏体积上限不超过历史体积上限的 1/4"
+        const val TEXT_FAV_HINT = "收藏体积上限只算文本收藏，不超过历史体积上限的 1/4；收藏的图片计入图片体积上限"
         /** 收藏体积的生效值说明：原值留着，动态上限只压缩**生效**的那一份（BUG.md L-982 / L-988） */
         const val TEXT_FAV_EFFECTIVE_PREFIX = "实际生效："
         const val TEXT_FAV_EFFECTIVE_SUFFIX = " MB"
