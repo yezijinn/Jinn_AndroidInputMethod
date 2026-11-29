@@ -268,6 +268,12 @@ class XfIatClient(
         return true
     }
 
+    /**
+     * `@Synchronized`：与 [releaseAndPreconnect] 里的「判 state → connect」同一个监视器。
+     * 否则 IO 线程判完 `state != IDLE` 后、主线程整段 close() 插进来，随后的 connect 会建出
+     * 一条空闲窗口已被撤掉的孤儿连接。
+     */
+    @Synchronized
     override fun close() {
         cancelIdleClose()
         cancelPump()
@@ -298,8 +304,11 @@ class XfIatClient(
         // 已经在连（用户恰好此刻按了空格）就不重复握手：`socket = http.newWebSocket(...)`
         // 会把上一条覆盖成孤儿。**已被主动关闭**（页面销毁 / `close()`）同样不许再建 ——
         // 那条新连接的空闲窗口刚被 close() 撤掉，建出来就是一条没有任何计时器的连接。
-        if (socket != null || state == LinkState.CONNECTING || state == LinkState.IDLE) return
-        connect(force = false, userInitiated = false)
+        // 判定与建连在同一把锁里（[close] 也持这把锁）：两步之间插进一次 close() 就会建出孤儿连接
+        synchronized(this) {
+            if (socket != null || state == LinkState.CONNECTING || state == LinkState.IDLE) return
+            connect(force = false, userInitiated = false)
+        }
         Diagnostics.i(
             TAG,
             "一段结束：旧连接已断并预连下一条（${SpeechClient.DEFAULT_IDLE_CLOSE_MS}ms 内无人用则关）",
@@ -429,6 +438,16 @@ class XfIatClient(
             socket = null
             clearTask()
             updateState(LinkState.OFFLINE, describe(t, response?.code))
+        }
+
+        /**
+         * 对端先发 close 帧：OkHttp 4 只回调这里，本端不回 close 就**不会再有** onClosed / onFailure ——
+         * [socket] 留着、state 停在 ONLINE，预连的空闲连接看着在线其实已死，下一次按键整段丢。
+         * 回一个 close 帧并就地按 [onClosed] 收尾；随后真到的 onClosed 因 `webSocket !== socket` 直接返回。
+         */
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            runCatching { webSocket.close(NORMAL_CLOSURE, null) }
+            onClosed(webSocket, code, reason)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

@@ -323,8 +323,17 @@ class XfTextAccumulator {
     /** 已定稿的**前几句**（`vgap` 断句后不再参与 `rg` 替换） */
     private val sentences = StringBuilder()
 
-    /** 当前句的片段，下标 0 对应服务端的 1 号片段（`rg` 是 1 基） */
-    private val pieces = mutableListOf<String>()
+    /** 片段：服务端序号 `sn` + 文本。`rg` 指的是 `sn`，不是列表下标 */
+    private class Piece(val sn: Int, val text: String)
+
+    /**
+     * 当前句的片段，按显示顺序排列。
+     *
+     * `rg` 是 **`sn` 的区间**（官方 demo 用 `resultText[sn]` 存）：一次 `rpl` 之后列表长度就不再等于 `sn`，
+     * 若把 `rg` 当下标，后续只改局部的 `rpl` 会落空成追加 —— 例：sn1 今天 / sn2 天气 /
+     * sn3 rpl[2,2] 天气很 / sn4 好 / sn5 rpl[4,4] 好啊，按下标得「今天天气很好好啊」。
+     */
+    private val pieces = mutableListOf<Piece>()
 
     /** 整段最终文本（非 wpgs 形态）；非空时优先于 [sentences] + [pieces] */
     private var finalText: String? = null
@@ -334,7 +343,7 @@ class XfTextAccumulator {
 
     /** 整段累积文本（永远是「从头到现在」的全部内容） */
     val text: String
-        get() = finalText ?: (sentences.toString() + pieces.joinToString(""))
+        get() = finalText ?: (sentences.toString() + pieces.joinToString("") { it.text })
 
     /**
      * 吃一条回包，返回累积后的整段文本。
@@ -350,7 +359,7 @@ class XfTextAccumulator {
 
         when (result.pgs) {
             "apd" -> {
-                pieces.add(result.text)
+                appendPiece(result)
                 finalText = null
             }
 
@@ -362,13 +371,13 @@ class XfTextAccumulator {
             else -> {
                 if (!result.ls) {
                     // 没有 `pgs` 又未收尾：当普通增量处理（个别版本会这么回）
-                    pieces.add(result.text)
+                    appendPiece(result)
                 } else if (result.text.startsWith(text)) {
                     // 这一片包含前面全部内容 ⇒ 非 `wpgs` 形态的「整段最终文本」（先前为空也算）
                     finalText = result.text
                 } else {
                     // `wpgs` 的最后一片：只补末尾，不能覆盖前文
-                    pieces.add(result.text)
+                    appendPiece(result)
                 }
             }
         }
@@ -380,22 +389,37 @@ class XfTextAccumulator {
         finalText?.let { sentences.append(it) }
         finalText = null
         if (pieces.isEmpty()) return
-        pieces.forEach { sentences.append(it) }
+        pieces.forEach { sentences.append(it.text) }
         pieces.clear()
     }
 
     /**
-     * `rpl`：把 `rg=[start, end]`（1 基、含端点）这几片整体换成本次文本。
+     * 本片的 `sn`；取不到（解析给 0）时顺延当前最大值，等同按到达顺序追加。
+     */
+    private fun keyOf(result: XfIatProtocol.XfResult): Int =
+        if (result.sn > 0) result.sn else (pieces.maxOfOrNull { it.sn } ?: 0) + 1
+
+    /** `apd`：追加一片；同一 `sn` 重复到达（重传）就原地改写，不重复拼接 */
+    private fun appendPiece(result: XfIatProtocol.XfResult) {
+        val key = keyOf(result)
+        val same = pieces.indexOfFirst { it.sn == key }
+        if (same >= 0) pieces[same] = Piece(key, result.text) else pieces.add(Piece(key, result.text))
+    }
+
+    /**
+     * `rpl`：清掉 `sn` 落在 `rg=[start, end]`（1 基、含端点）里的片段，本次文本以**本片 `sn`** 存入，
+     * 放在被清掉的第一片的位置（真实会话里 `rg` 总延伸到末尾，与官方 demo 按 `sn` 排序拼接一致）。
      *
-     * 区间越界一律夹到已有片段范围：服务端在丢包重传时给过 `rg` 上界大于本地下标的包，
-     * 越界写会直接抛 `IndexOutOfBoundsException` 打到 OkHttp 的 IO 线程上。
+     * 区间越界 / 倒置 / 一片都没命中时只是不清任何片段、把本次文本追加到末尾：服务端在丢包重传时
+     * 给过 `rg` 上界大于本地已有 `sn` 的包，这里不做下标运算，不会抛异常打到 OkHttp 的 IO 线程上。
      */
     private fun replaceRange(result: XfIatProtocol.XfResult) {
-        val start = result.rg.getOrNull(0) ?: 1
+        val key = keyOf(result)
+        val start = result.rg.getOrNull(0) ?: key
         val end = result.rg.getOrNull(1) ?: start
-        val from = (start - 1).coerceIn(0, pieces.size)
-        val to = end.coerceIn(from, pieces.size) // 1 基闭区间的末尾 = 0 基的排他末尾
-        repeat(to - from) { pieces.removeAt(from) }
-        pieces.add(from, result.text)
+        val hit: (Piece) -> Boolean = { it.sn in start..end || it.sn == key }
+        val first = pieces.indexOfFirst(hit)
+        pieces.removeAll(hit)
+        pieces.add(if (first >= 0) first else pieces.size, Piece(key, result.text))
     }
 }

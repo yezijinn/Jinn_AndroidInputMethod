@@ -435,6 +435,16 @@ class AsrClient(
             }
         }
 
+        /**
+         * 对端先发 close 帧：OkHttp 4 只回调这里，本端不回 close 就**不会再有** onClosed / onFailure ——
+         * [socket] 留着、state 停在 ONLINE，也不会排重连。回一个 close 帧并就地按 [onClosed] 收尾；
+         * 随后真到的 onClosed 因 `webSocket !== socket` 直接返回，不会重复排重连。
+         */
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            runCatching { webSocket.close(NORMAL_CLOSURE, null) }
+            onClosed(webSocket, code, reason)
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (webSocket !== socket) return
             Diagnostics.i(TAG, "onClosed: code=$code reason=$reason")
