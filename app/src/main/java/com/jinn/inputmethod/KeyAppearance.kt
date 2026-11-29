@@ -71,13 +71,6 @@ object KeyAppearance {
 
     // ── 按键高度（dp）──
 
-    /**
-     * 三行字母键的**单行高度**（26 键区 28 个键同高：10 + 9 + 9）。
-     *
-     * 语义就一条：它是 `keyboard_pinyin.xml` 里三个行容器的 `layout_height`。
-     * 键自己都是 `match_parent`，所以行高定全行；三行同时套同一个值，键盘不会出现「行高参差」。
-     */
-
     /** 高度下界：再矮就放不下「字母 + 韵母提示」两行字，触控目标也低于常用基线 */
     const val MIN_KEY_HEIGHT_DP = 40f
 
@@ -98,6 +91,7 @@ object KeyAppearance {
      * 与 `keyboard_pinyin.xml` 里三行的 66dp **刻意取同一个数**：默认值即「用户没动过滑杆时的原始观感」，
      * 两者一旦分叉，从没打开过外观页的用户会在首次 `configure()` 后看到键盘莫名变高或变矮。
      * 这条不变式由 `CandidateRowsTest` 直接对拍 XML（数字改了这里也要改，别只改注释）。
+     * 三行容器的键都是 `match_parent`，行高定全行；三行套同一个值，键盘不会出现「行高参差」。
      */
     const val DEFAULT_KEY_HEIGHT_DP = 66f
 

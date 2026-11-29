@@ -2438,14 +2438,6 @@ class Prefs(private val appContext: Context) {
     }
 
     /**
-     * 字符串取值 + **长度闸**（2026-09-30）。
-     *
-     * 导入包的单节上限是 16MB：被改坏的包能把 `openai_base_url` 写成十几 MB 字符串，此后每次
-     * `translationProvider()` / `joinUrl`（都在主线程）都要复制它，且每次 `sp.edit{}` 都会重写整份
-     * prefs XML —— 卡顿与 GC 压力是**持久**的。这里统一挡在 64KB（所有正常取值都远小于它；
-     * `favorite_symbols` 另有更严的 32KB 闸，不受影响），超限按「类型不符」计入忽略数。
-     */
-    /**
      * 写入侧的长度闸（2026-10-02，L-375）：超限即**截尾**并留痕（只记键名与长度，不记内容）。
      *
      * 为什么截断而不是拒绝：这三个字段的合理用法远小于 64 KB（几行 Header / 几百字节 JSON /
@@ -2512,6 +2504,14 @@ class Prefs(private val appContext: Context) {
         sp.edit { putString(floatingGeometryKey(portrait), value) }
     }
 
+    /**
+     * 字符串取值 + **长度闸**（2026-09-30）。
+     *
+     * 导入包的单节上限是 16MB：被改坏的包能把 `openai_base_url` 写成十几 MB 字符串，此后每次
+     * `translationProvider()` / `joinUrl`（都在主线程）都要复制它，且每次 `sp.edit{}` 都会重写整份
+     * prefs XML —— 卡顿与 GC 压力是**持久**的。这里统一挡在 64KB（所有正常取值都远小于它；
+     * `favorite_symbols` 另有更严的 32KB 闸，不受影响），超限按「类型不符」计入忽略数。
+     */
     private fun asString(v: ConfigBackup.BackupValue): String? =
         (v.value as? String)?.takeIf { it.length <= MAX_BACKUP_STRING_CHARS }
     private fun asInt(v: ConfigBackup.BackupValue): Int? = v.value as? Int
