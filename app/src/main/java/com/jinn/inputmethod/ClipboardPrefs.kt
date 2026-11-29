@@ -109,6 +109,9 @@ class ClipboardPrefs(context: Context) {
     /**
      * 收藏体积软上限（MB）的存储值；**默认**取到当前动态上限（总量上限的四分之一）。
      *
+     * 只约束**文本**收藏：收藏图片按 [imageMaxTotalMb] 另算一本账（见 `ClipboardDb.favoriteOverflowIds`），
+     * 否则几张收藏照片就会把文本收藏按最旧顺序全部挤掉。
+     *
      * 与条数上限同一理由（BUG.md L-980）：默认值不能比历史行为更紧，否则老库的收藏会被静默淘汰。
      */
     var favoriteMaxBytesMb: Int

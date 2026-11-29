@@ -193,6 +193,8 @@ class PinyinKeyTest {
             "keyPaint", "textPaint", "subPaint", "glyphFm", "subFm",
             "colorKey", "colorKeyPressed", "colorText", "colorCorner",
             "faceRect", "strokePaint", "rect",
+            // 构造期取的系统常量：抬手命中判定的外扩量
+            "touchSlop",
         )
         val nonVisual = mapOf(
             "visual" to "applySkin",

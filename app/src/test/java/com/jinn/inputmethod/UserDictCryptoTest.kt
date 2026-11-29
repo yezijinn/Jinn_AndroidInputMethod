@@ -127,25 +127,27 @@ class UserDictCryptoTest {
     }
 
     /**
-     * 无旧版明文头的台账不再按明文读（L-1559）：
-     * 它可能是首行标识被删、又不像逐行密文的损坏件，按明文 parse 只会读出一堆乱码词。
+     * 无旧版明文头、又带逐行密文记录的台账按不可读处理（L-1559）：
+     * 首行标识被删的密文若按明文 parse，只会读出一堆乱码词。
      */
     @Test
-    fun `无头台账按不可读处理且不改写原件`() {
+    fun `无头密文按不可读处理且不改写原件`() {
         val dir = tmp.newFolder()
         val f = File(dir, SelectionLedger.FILE_NAME)
-        f.writeText("五湖\twu hu\n四海\tsi hai\n", Charsets.UTF_8)
-        val before = f.readBytes()
+        f.writeText(LedgerCrypto.RECORD_PREFIX + "A".repeat(40) + "\n", Charsets.UTF_8)
         SelectionLedger.setKeyForTest(key)
         try {
             assertTrue(
-                "无旧版明文头 ⇒ 必须是 Unavailable（不能报 0 条、也不能按明文 parse）",
+                "无头密文 ⇒ 必须是 Unavailable（不能报 0 条、也不能按明文 parse）",
                 SelectionLedger.readAllIn(dir) is SelectionLedger.LedgerRead.Unavailable,
             )
         } finally {
             SelectionLedger.setKeyForTest(null)
         }
-        assertTrue("内容不得被改写", before.contentEquals(f.readBytes()))
+        assertTrue(
+            "密文记录不得被当成明文丢掉",
+            "1:" + "A".repeat(40) in f.readText(Charsets.UTF_8),
+        )
     }
 
     @Test

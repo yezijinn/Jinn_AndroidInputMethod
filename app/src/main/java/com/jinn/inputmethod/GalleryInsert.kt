@@ -182,6 +182,15 @@ internal object GalleryInsert {
         return "$pkg#${i.fieldId}#${i.inputType}#${i.imeOptions}"
     }
 
+    /**
+     * 发起时与提交时是否仍是同一个输入框（两侧都是 [galleryFieldKeyOf] 的结果）。
+     *
+     * 口径与粘贴键 / 图库快贴一致：两侧都取到且不相等才判「换了框」；任一侧取不到时放行，
+     * 不因缺信息丢掉用户的一次点击。
+     */
+    internal fun sameField(origin: String?, current: String?): Boolean =
+        origin == null || current == null || origin == current
+
     /** 待插入张数（锁内取）：裁剪时要按它把队内文件计入保护位，见 [trimCache] 的 `extraProtect` */
     private fun pendingSize(): Int = synchronized(pendingLock) { pending.size }
 

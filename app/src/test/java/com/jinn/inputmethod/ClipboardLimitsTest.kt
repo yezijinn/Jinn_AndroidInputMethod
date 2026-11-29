@@ -114,7 +114,7 @@ class ClipboardLimitsTest {
     }
 
     @Test
-    fun 收藏字节超限先淘汰图片且条数口径仍最旧优先() {
+    fun 收藏淘汰按文本与图片两本账且条数仍最旧优先() {
         // 1 文本（最旧）、2 图片、3 文本、4 图片；两张图各 10,000 字节
         val rows = listOf(
             ClipboardRowSize(1, 100, favorite = true, image = false),
@@ -122,9 +122,15 @@ class ClipboardLimitsTest {
             ClipboardRowSize(3, 100, favorite = true, image = false),
             ClipboardRowSize(4, 10_000, favorite = true, image = true),
         )
-        // 字节超 10,000：只删一张图即可落回预算，文本收藏一条不动
-        assertEquals("字节超限先牺牲图片收藏", listOf(2L), ClipboardDb.favoriteOverflowIds(rows, 4, 10_200))
-        // 条数超限（不超字节）：仍按最旧先删，不因类型偏向
+        // 图片那本账超限：只淘汰最旧的一张图，文本收藏一条不动
+        assertEquals(
+            "图片超图片预算只淘汰最旧图片",
+            listOf(2L),
+            ClipboardDb.favoriteOverflowIds(rows, 4, 10_200, maxImageBytes = 10_000),
+        )
+        // 文本那本账超限：只淘汰最旧文本
+        assertEquals("文本超文本预算只淘汰最旧文本", listOf(1L), ClipboardDb.favoriteOverflowIds(rows, 4, 150))
+        // 条数超限（两本账都不超）：仍按最旧先删，不因类型偏向
         assertEquals("条数超限仍最旧优先", listOf(1L, 2L), ClipboardDb.favoriteOverflowIds(rows, 2, 0))
     }
 

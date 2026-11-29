@@ -60,10 +60,9 @@ class KeyboardStressTest {
             if (scheme == ShuangpinScheme.QUANPIN) composing.toString()
             else Shuangpin.toQuanpin(composing.toString(), scheme)
 
-        /** 按键位对应的 composing 裁剪量（双拼两键一音节） */
+        /** 按键位对应的 composing 裁剪量：与生产侧 consumePinyin 同一换算（双拼按两键分组映射回键数） */
         private fun keysFor(used: PinyinEngine.Consumption): Int =
-            if (scheme == ShuangpinScheme.QUANPIN) used.quanpinChars
-            else (used.syllables * 2).coerceAtMost(composing.length)
+            Shuangpin.keysForQuanpinChars(composing.toString(), scheme, used.quanpinChars)
 
         fun pressLetter(c: Char): Int {
             composing.append(c)

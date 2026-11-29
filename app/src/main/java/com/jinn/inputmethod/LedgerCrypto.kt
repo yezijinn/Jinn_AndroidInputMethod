@@ -105,6 +105,14 @@ internal object LedgerCrypto {
     )
 
     /**
+     * 上表各文件加密形态的首行标识（[looksLikeCipherFile] 的判据之一）。
+     *
+     * 旧版明文的首行**不在**这里：词频是 `# jinn user_freq v1`（`#` 后有空格），台账没有首行；
+     * 自造词表生来就是密文，没有明文版本。增删 [PROTECTED_FILES] 时同步这张表。
+     */
+    private val CIPHER_HEADERS = setOf(HEADER, UserFrequency.ENC_HEADER, UserPhrases.HEADER)
+
+    /**
      * Keystore 别名：**必须**与 `ClipboardCrypto` / `CredentialCrypto` 的别名不同。
      *
      * 密钥轮换 / 失效是按别名发生的：共用别名时清一次剪贴板密钥会连带让台账（以及反之）全部解不开。
@@ -371,6 +379,12 @@ internal object LedgerCrypto {
      * `moved == true` 时返回 true，一旦改名失败（目录建不出来 / 只读 / 改名被拒）就返回 false ⇒
      * 调用方往下走「没有数据 ⇒ 生成新 DEK」，随后把新密钥的记录追加进那份解不开的旧文件，
      * 一份文件两种密钥 —— 正是本函数要防的那种数据损坏。改名不是前提，**数据还在**才是。
+     *
+     * 只搬**密文**（[looksLikeCipherFile]）：旧版明文不是「用丢掉的密钥加密的数据」，新建 DEK 后
+     * 由各自的迁移路径（`UserFrequency.readPlainOrMigrate` / `SelectionLedger.migrateIfNeeded`）
+     * 就地加密。早先非空即搬：台账默认关闭，升级用户的常态正是「明文 user_freq.txt、没有密钥件」，
+     * 首次取密钥就把它搬进孤儿目录 ⇒ 迁移路径永远走不到，词频只活在内存里（进程一杀就丢），
+     * 而一份明文副本永久留在 `ledger_orphan/`。
      */
     internal fun orphanExistingData(dir: File): Boolean {
         var moved = false
@@ -378,8 +392,7 @@ internal object LedgerCrypto {
         for (name in PROTECTED_FILES) {
             val f = File(dir, name)
             if (!f.isFile || f.length() == 0L) continue
-            // 旧版明文不属于「解不开的密文」：留在原地，由各读取侧按旧头迁移；搬走只会让词表永久失读
-            if (isLegacyPlainFile(f)) continue
+            if (!looksLikeCipherFile(f)) continue
             val dest = orphanTarget(dir, f)
             val ok = runCatching { java.nio.file.Files.move(f.toPath(), dest.toPath()) }.isSuccess
             if (ok) {
@@ -401,31 +414,38 @@ internal object LedgerCrypto {
         return moved || blocked
     }
 
-    /** 有过明文年代的两种文件头：台账 / 词频（自造词组表从一开始就是密文） */
-    private val LEGACY_HEADERS = listOf(SelectionLedger.LEGACY_HEADER, UserFrequency.HEADER)
-
     /**
-     * 旧版明文：首个非空行等于旧头，且正文不是密文行。
+     * 文件里有没有本密钥加密过的内容（[orphanExistingData] 的判据）。
      *
-     * 只看头会把「头还在、正文已加密」的坏件误判为明文，那类必须进孤儿目录。
+     * 判据从宽：任一行是 [CIPHER_HEADERS] 里的首行标识、或任一行是密文记录形态（[RECORD_SHAPE]），
+     * 就算密文 —— 误判的代价只是把文件原样挪进孤儿目录（即旧行为），漏判却是新 DEK 往解不开的
+     * 文件里追加。明文词条是候选词，长不成 `1:` + 20 位以上 base64。
+     * 读不出（IO 异常）同样按密文处理：内容未知时不许新建 DEK。
+     *
+     * 逐行流式读、命中即停：明文台账可能有几 MB，而密钥不可用时每个冷却窗口都会再走一次这里。
      */
-    internal fun isLegacyPlainFile(f: File): Boolean = runCatching {
-        val text = f.readText(Charsets.UTF_8)
-        val first = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
-        first != null && first in LEGACY_HEADERS && !looksLikeRecords(text)
-    }.getOrDefault(false)
+    internal fun looksLikeCipherFile(f: File): Boolean = runCatching {
+        f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.any { raw ->
+                val line = raw.trim().trimStart('\uFEFF')
+                line in CIPHER_HEADERS || RECORD_SHAPE.matches(line)
+            }
+        }
+    }.getOrDefault(true)
 
     /**
-     * 清掉孤儿目录里的**旧明文副本**。
+     * 清掉 [ORPHAN_DIR] 里仍是旧明文的副本：旧版本「非空即搬」把明文搬进去过，
+     * 明文不是「用丢掉的密钥加密的数据」，留在孤儿目录只会被当成需要人工抢救的密文。
      *
-     * 旧版本把无密钥的旧明文也搬进 [ORPHAN_DIR]；明文不属于「解不开的原样保留」，
-     * 留着只是把词表平铺在文件系统里。读取侧每次解析密钥前顺手清一次。
+     * 反向判据 [looksLikeCipherFile]：读不出（IO 异常）按密文处理，宁可留着不删。
      */
     internal fun pruneOrphanedPlaintext(dir: File) {
-        val files = File(dir, ORPHAN_DIR).listFiles() ?: return
-        for (f in files) {
-            if (!f.isFile || !isLegacyPlainFile(f)) continue
-            if (f.delete()) Diagnostics.w(TAG, "删除孤儿目录里的旧明文副本: ${f.name}")
+        val box = File(dir, ORPHAN_DIR)
+        for (f in box.listFiles() ?: return) {
+            if (!f.isFile || looksLikeCipherFile(f)) continue
+            if (runCatching { f.delete() }.getOrDefault(false)) {
+                Diagnostics.w(TAG, "孤儿目录里的旧明文副本已删除: ${f.name}")
+            }
         }
     }
 

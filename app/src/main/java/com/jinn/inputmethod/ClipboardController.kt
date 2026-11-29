@@ -1,9 +1,9 @@
 package com.jinn.inputmethod
 
+import android.annotation.SuppressLint
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
@@ -26,18 +26,6 @@ private object ReclassifyGuard {
      */
     val running = java.util.concurrent.atomic.AtomicBoolean(false)
 }
-
-/**
- * 本输入法自己写进系统剪贴板的「敏感来源」标记（`ClipData.description.extras` 上的布尔）。
- *
- * 系统级的 `ClipDescription.EXTRA_IS_SENSITIVE` 只有 Android 13+ 才写，低版本密码框里
- * 按「复制」仍会把口令留进历史；该标记由 [JinnIme.copySelection] 在判定为敏感框时打上，
- * 采集端据此跳过入库（系统剪贴板本身照常可粘贴）。只由本应用写入，不影响第三方来源。
- */
-internal const val EXTRA_JINN_SENSITIVE = "jinn_sensitive"
-
-/** [ClipDescription.EXTRA_IS_SENSITIVE] 的键名（低版本没有该常量，按键名读）。 */
-private const val EXTRA_SYSTEM_SENSITIVE_LEGACY = "android.content.extra.IS_SENSITIVE"
 
 /**
  * 剪贴板控制器。
@@ -229,27 +217,23 @@ class ClipboardController(context: Context) {
      * 正常与重试两条路径都走这里，算法一致。0 条目守卫也集中在这里（`getItemAt(0)` 越界会抛异常），
      * 总开关同样在这里再查一次 —— 重试路径可以比入口晚 250ms 才跑，其间用户可能已关掉开关。
      */
+    @SuppressLint("InlinedApi") // EXTRA_IS_SENSITIVE 是内联字符串常量，旧系统上读 extras 安全（见方法内注释）
     private fun extractAndSave(clip: android.content.ClipData) {
         // 总开关在这条采集入口上再查一次（BUG.md L-1468）：入口 `onClipboardChanged`
         // 是采集的第一刻查的，而首次读不到时它安排了一次 250ms 重试 —— 用户在这段窗口里关掉开关，
         // 重试仍会把系统剪贴板的内容落库一条。图片路径早就在入口自查（见下 imageCaptureEnabled）。
         if (!ClipboardPrefs.of(appContext).enabled) return
         if (clip.itemCount == 0) return
-        // Android 13+ 系统会为「密码框复制 / 安全来源」的剪贴板内容打敏感标记（BUG.md L-95）：
+        // 「密码框复制 / 安全来源」的剪贴板内容带敏感标记（BUG.md L-95）：
         // 这类内容不入库 —— 加密存储也不能例外，面板可列、搜索可命中、一键粘贴，等于把口令留在历史里。
-        // 与输入框侧已实现的 InputFieldPrivacy（密码框不学词频）同一口径。系统从 API 33 起才写该标记，
-        // 低版本不预设它存在，但第三方应用自带时照样认；本应用自己的 [EXTRA_JINN_SENSITIVE]
-        // 覆盖密码框「复制」（见 JinnIme.copySelection）。
-        val extras = clip.description.extras
-        // 系统常量从 API 33 起才有；低版本按同一个键名读，第三方应用自带时照样认。
-        val systemMarked = if (Build.VERSION.SDK_INT >= 33) {
-            extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
-        } else {
-            extras?.getBoolean(EXTRA_SYSTEM_SENSITIVE_LEGACY) == true
-        }
-        if (extras?.getBoolean(EXTRA_JINN_SENSITIVE) == true || systemMarked) {
+        // 与输入框侧已实现的 InputFieldPrivacy（密码框不学词频）同一口径。
+        // 不按系统版本设门：该常量是编译期内联的字符串（"android.content.extra.IS_SENSITIVE"），
+        // `ClipDescription.getExtras()` 自 API 24 即有（minSdk 26）；系统 13+ 才**主动**打标，
+        // 但密码管理器在各版本上都会自行写这个 extra —— 早先只在 API 33+ 才读，12 及以下照单全收。
+        // extras 为空（多数来源不设）按非敏感处理。
+        if (clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) {
             // 只记事件、不记正文（日志禁出正文）
-            Diagnostics.i(TAG, "跳过敏感剪贴板条目（系统标记或本应用敏感来源）")
+            Diagnostics.i(TAG, "跳过系统标记的敏感剪贴板条目")
             return
         }
         // 图片条目走独立分支（文本链路一行不动）。判定用 item0 的 URI + getType：

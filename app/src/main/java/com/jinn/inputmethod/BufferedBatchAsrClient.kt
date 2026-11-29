@@ -85,6 +85,13 @@ abstract class BufferedBatchAsrClient(
     @Volatile
     private var call: Call? = null
 
+    /**
+     * 当前上传线程在为哪个任务干活（[submitUpload] 设、[exchange] 读）。
+     *
+     * 线程池是进程级共享的，旧任务的上传可能与新任务的并存，[call] 只记最近一条 —— 归属只能跟着线程走。
+     */
+    private val uploadOwner = ThreadLocal<String?>()
+
     /** 日志 TAG（子类各自一个：排障时要能看出是哪家后端） */
     protected abstract val tag: String
 
@@ -184,15 +191,17 @@ abstract class BufferedBatchAsrClient(
 
     override fun cancelTask(): Boolean {
         val id = taskId
-        val inFlight = call
         // `acceptingTask` 也算「有活可取消」：`endTask` 已经把 taskId 交出去、上传还在排队或
         // 在飞时若在这里退回 false，下面那道采纳闸门就不会关，晚到的结果照常落字 ——
         // 与 [cancelTask] 的语义（不上传、不发结果）相反。
-        if (id == null && inFlight == null && acceptingTask == null) return false
+        if (id == null && call == null && acceptingTask == null) return false
         // 先关采纳闸门再 cancel：回包与 cancel 之间存在竞态，闸门是唯一可靠的判据
         taskId = null
         acceptingTask = null
         synchronized(pcm) { pcm.reset() }
+        // 关闸**之后**才取 call：[exchange] 是「先登记 call 再复核闸门」，两边顺序相反（都 @Volatile），
+        // 于是要么这里取到刚登记的 call，要么那边看到闸门已关 —— 不会两头都落空
+        val inFlight = call
         runCatching { inFlight?.cancel() }
             .onFailure { Diagnostics.w(tag, "cancelTask: 取消失败 ${it.javaClass.simpleName}") }
         Diagnostics.i(tag, "cancelTask: taskId=$id 缓冲已丢弃，在飞请求已取消")
@@ -248,6 +257,11 @@ abstract class BufferedBatchAsrClient(
     protected fun exchange(request: Request): HttpReply {
         val current = http.newCall(request)
         call = current
+        // 登记后再复核一次归属：cancelTask / close 若落在「闸门检查 → 登记 call」之间，
+        // 它们取到的 call 还是 null，这条请求就会照常发出、白花一次配额。此处 cancel 后
+        // execute 立即抛 IOException，由 [submitUpload] 的 runCatching 收口、按作废丢弃
+        val owner = uploadOwner.get()
+        if (owner != null && acceptingTask != owner) current.cancel()
         try {
             return current.execute().use { response ->
                 HttpReply(response.code, response.body?.string())
@@ -266,12 +280,17 @@ abstract class BufferedBatchAsrClient(
                 return@execute
             }
             // 组 WAV 与建请求都会抛（OOM / 端口非法 / 地址里有 HttpUrl 不认的字符）：必须与网络失败走
-            // 同一条出口。闸门关闭到子类发出请求之间也有窗口，那道闸在 [exchange] 登记后由
-            // cancelTask 的 `cancel()` 兜住。
-            val outcome = runCatching {
-                val wav = WavWriter.wrap(pcm16)
-                recognize(wav, pcm16)
-            }.getOrElse { t -> BatchOutcome.Fail(describe(t)) }
+            // 同一条出口。上面的闸门检查到子类发出请求之间也有窗口：cancelTask / close 落在
+            // 登记 call 之前时取到的是 null、cancel 不到 —— 由 [exchange] 登记后按 [uploadOwner] 复核兜住。
+            uploadOwner.set(id)
+            val outcome = try {
+                runCatching {
+                    val wav = WavWriter.wrap(pcm16)
+                    recognize(wav, pcm16)
+                }.getOrElse { t -> BatchOutcome.Fail(describe(t)) }
+            } finally {
+                uploadOwner.remove()
+            }
             if (acceptingTask != id) {
                 // 已取消 / 已关闭：结果丢弃，状态也不动（否则会把刚复位的状态条又推成 OFFLINE）
                 Diagnostics.i(tag, "上传完成但任务已作废 taskId=$id")

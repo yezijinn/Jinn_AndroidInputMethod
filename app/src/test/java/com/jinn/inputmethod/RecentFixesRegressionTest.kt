@@ -1937,7 +1937,8 @@ class RecentFixesRegressionTest {
     /**
      * 系统标记为敏感的剪贴板内容不得入库（BUG.md L-95）。
      *
-     * Android 13+ 对「密码框复制 / 安全来源」的内容打 `EXTRA_IS_SENSITIVE`；
+     * 系统与密码管理器对「密码框复制 / 安全来源」的内容打 `EXTRA_IS_SENSITIVE`（键名编译期内联，
+     * 低版本上密码管理器同样会写，读取不能再限 API 33+）；
      * 入库 = 面板可列、搜索可命中、一键粘贴（加密存储也不改变这个结论）。
      * 与输入框侧已实现的 `InputFieldPrivacy`（密码框不学词频）同一口径。
      */
@@ -1946,8 +1947,8 @@ class RecentFixesRegressionTest {
         val code = codeOf("ClipboardController.kt")
         val body = blockAfter(code, "private fun extractAndSave(")
         assertTrue("extractAndSave 必须读系统敏感标记", "EXTRA_IS_SENSITIVE" in body)
-        assertTrue(
-            "敏感标记的读取必须在 API 33+ 守卫内（常量编译期可用，该标记运行时才存在）",
+        assertFalse(
+            "敏感标记的读取不能限 API 33+（低版本上密码管理器同样会写这个键）",
             "SDK_INT >= 33" in body || "SDK_INT >= Build.VERSION_CODES.TIRAMISU" in body,
         )
         val skipAt = body.indexOf("EXTRA_IS_SENSITIVE")
@@ -1958,18 +1959,18 @@ class RecentFixesRegressionTest {
     /**
      * 密码框里点「复制」：口令可进系统剪贴板（用户主动按的），但不得留进本输入法历史。
      *
-     * 系统敏感标记只有 Android 13+ 才写，低版本靠本应用自己打的 `jinn_sensitive`。
-     * 顺序要求：标记必须在 `setPrimaryClip` 之前写进 ClipData。
+     * 判据是 `InputFieldPrivacy.marksCopySensitive`（按复制这一刻的 EditorInfo 现跑），
+     * 命中后往 ClipData 打系统敏感标记；采集端不带版本闸地读同一个键。
      */
     @Test
     fun `敏感框复制只进系统剪贴板不入历史`() {
         val imeBody = blockAfter(codeOf("JinnIme.kt"), "private fun copySelection()")
-        assertTrue("复制前必须判敏感框", "InputFieldPrivacy.blocksTranslation" in imeBody)
-        val markAt = imeBody.indexOf("EXTRA_JINN_SENSITIVE")
+        assertTrue("复制前必须判敏感框", "InputFieldPrivacy.marksCopySensitive" in imeBody)
+        val markAt = imeBody.indexOf("CLIP_EXTRA_IS_SENSITIVE")
         val clipAt = imeBody.indexOf("setPrimaryClip")
         assertTrue("敏感标记必须在写剪贴板之前打上", markAt >= 0 && clipAt > markAt)
         val collectBody = blockAfter(codeOf("ClipboardController.kt"), "private fun extractAndSave(")
-        assertTrue("采集端必须认本应用的敏感标记", "EXTRA_JINN_SENSITIVE" in collectBody)
+        assertTrue("采集端必须读系统敏感标记", "EXTRA_IS_SENSITIVE" in collectBody)
     }
 
     /**
@@ -1981,7 +1982,7 @@ class RecentFixesRegressionTest {
     @Test
     fun `双拼残码按全拼字符数反推键数`() {
         val body = blockAfter(codeOf("PinyinKeyboardView.kt"), "private fun consumePinyin(")
-        assertTrue("必须走按键数与全拼字符数对齐的换算", "keysForQuanpin(" in body)
+        assertTrue("必须走按键数与全拼字符数对齐的换算", "keysForQuanpinChars(" in body)
         assertFalse("不得再按音节数 × 2 删键", "syllables * 2" in body)
     }
 

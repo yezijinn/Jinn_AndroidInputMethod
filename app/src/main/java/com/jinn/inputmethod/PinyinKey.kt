@@ -278,17 +278,31 @@ import kotlin.math.min
             invalidate()
         }
 
+        /** 抬手命中判定的外扩量：与系统按钮同口径（scaledTouchSlop），贴边抖动不丢点击 */
+        private val touchSlop: Float =
+            android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            // 触摸按下/抬起用于视觉反馈，抬手时通过 performClick 触发 OnClickListener
+            // 触摸按下/抬起用于视觉反馈，抬手时通过 performClick 触发 OnClickListener。
+            // ⚠ 抬手点必须仍在键内（外扩 touchSlop）才算点击：数字行与皮肤预览键走的就是这条默认路径，
+            //   旧写法 UP 无条件 performClick ⇒ 按住「1」滑出键外松手仍上屏。字母键 / 分号键在外层
+            //   监听里早有同款判定（isInsideKey），这里与它们对齐；滑出键外时按压态也随之熄灭。
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     pressed = true
                     invalidate()
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    val inside = touchInside(event)
+                    if (pressed != inside) {
+                        pressed = inside
+                        invalidate()
+                    }
+                }
                 MotionEvent.ACTION_UP -> {
                     pressed = false
                     invalidate()
-                    performClick()
+                    if (touchInside(event)) performClick()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     pressed = false
@@ -297,6 +311,10 @@ import kotlin.math.min
             }
             return true // 消费事件，保证 performClick 正常分发
         }
+
+        /** 事件点（本视图坐标）是否落在键内；几何判定与字母键共用 [isInsideKeyBounds] */
+        private fun touchInside(event: MotionEvent): Boolean =
+            isInsideKeyBounds(event.x, event.y, 0, 0, width, height, touchSlop)
 
         /**
          * 触摸路径的点击入口（ACTION_UP 时由触摸监听调用）。
