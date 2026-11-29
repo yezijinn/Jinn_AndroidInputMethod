@@ -147,6 +147,24 @@ class ExplicitSaveTest {
         }
     }
 
+    /**
+     * 显式保存是同步写盘 + 回读，重复点击会并发落盘并互相覆盖状态行。
+     * 与语音页同款：入口先判禁用、再冻结，所有出口都要恢复，否则用户卡在禁用态。
+     */
+    @Test
+    fun `翻译设置保存按钮必须防连点且失败可重试`() {
+        val save = bodyOf(TestSources.codeSource("TranslationSettingsActivity.kt"), "private fun saveAndNotify()")
+        val guard = save.indexOf("if (!btnSave.isEnabled) return")
+        val disable = save.indexOf("btnSave.isEnabled = false")
+        assertTrue("必须先判按钮是否已禁用（第二次点击直接返回）", guard >= 0)
+        assertTrue("禁用必须早于任何写入（否则第二次点击已重写一遍配置）", disable > guard)
+        // 恢复必须被 try/finally 兜住：早退、正常结束、异常三条出口都不许留在禁用态
+        val restore = save.indexOf("btnSave.isEnabled = true")
+        val finallyAt = save.indexOf("} finally {")
+        assertTrue("必须有 finally 兜住恢复（早退与异常都不留在禁用态）", finallyAt > disable)
+        assertTrue("恢复按钮要在 finally 里", restore > finallyAt)
+    }
+
     @Test
     fun `保存提示文案两页一致`() {
         val translate = TestSources.codeSource("TranslationSettingsActivity.kt")

@@ -116,4 +116,56 @@ class SimpTradWordBackTest {
         assertFalse("工程约定 仍写着旧的覆盖度 1,744", "1,744" in agents)
         assertTrue("工程约定 缺少当前覆盖度 1,843", "1,843" in agents)
     }
+
+    /**
+     * 覆盖度 **1,843** 的独立复算。
+     *
+     * 旧判据只比对 AGENTS.md 的字面量，没有从资产算过。这里按加载器口径实测：
+     * 词级表繁体字去重 3,087 个；仅靠字级正向表反推有 2,011 个折不动；并入 simplify.txt
+     * 的 2,965 项后仍有 1,843 个折不动（髮 / 乾 / 淨 / 鬚…）。口径与
+     * PinyinEngine.setSimpTradText / setSimplifyText 一致（都要求单字且首尾不同）。
+     */
+    @Test
+    fun 覆盖度必须从资产独立复算() {
+        fun readPairs(name: String, singleCharOnly: Boolean): List<Pair<String, String>> {
+            val file = listOf("src/main/assets", "app/src/main/assets")
+                .map { File("$it/$name") }
+                .firstOrNull { it.isFile } ?: error("未找到 $name")
+            val text = XZInputStream(file.inputStream()).use { String(it.readBytes(), Charsets.UTF_8) }
+            val out = ArrayList<Pair<String, String>>()
+            for (line in text.lineSequence()) {
+                val t = line.trim()
+                if (t.isEmpty() || t.startsWith("#") || t.count { it == '\t' } != 1) continue
+                val (a, b) = t.split("\t")
+                // 字级表按加载器口径只收单字；词级表一行是多字词，不能按单字过滤
+                if (singleCharOnly && (a.length != 1 || b.length != 1)) continue
+                if (singleCharOnly && a == b) continue
+                out.add(a to b)
+            }
+            return out
+        }
+
+        // 字级正向表（简→繁）反推：繁→简，2,700 项
+        val toSimp = HashMap<Char, Char>()
+        for ((j, f) in readPairs("simp_trad.txt.xz", true)) toSimp[f[0]] = j[0]
+        assertEquals("字级反推表覆盖的繁体字数变了", 2_700, toSimp.size)
+
+        // 词级表里的繁体字（去重，加载器口径只收 BMP 单字）
+        val fanChars = HashSet<Char>()
+        for ((_, f) in readPairs("simp_trad_words.txt.xz", false)) {
+            for (ch in f) if (ch.code <= 0xFFFF) fanChars.add(ch)
+        }
+        assertEquals("词级表繁体字去重数变了", 3_087, fanChars.size)
+
+        val notReverse = fanChars.count { it !in toSimp }
+        assertEquals("仅靠字级反推折不动的字数变了", 2_011, notReverse)
+
+        // 并入 simplify.txt（繁→简，2,965 项）后重算
+        val merged = HashMap<Char, Char>(toSimp)
+        for ((f, j) in readPairs("simplify.txt.xz", true)) merged[f[0]] = j[0]
+        assertEquals("合并后反查表覆盖的繁体字数变了", 2_969, merged.size)
+
+        val stillBlind = fanChars.count { it !in merged }
+        assertEquals("反查覆盖度真值（折不动的繁体字数）变了", 1_843, stillBlind)
+    }
 }

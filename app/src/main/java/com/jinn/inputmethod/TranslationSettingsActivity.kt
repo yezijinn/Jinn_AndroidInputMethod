@@ -525,47 +525,54 @@ class TranslationSettingsActivity : Activity() {
 
     /** 执行同步落盘并回读校验，展示确认状态 */
     private fun saveAndNotify() {
-        // 导入在途时界面还是旧值，全字段写回会盖掉刚导入的配置（L-976 下半，与 OpenAI 页同款）
-        if (ConfigBackupManager.importing) {
-            Diagnostics.w(TAG, "保存: 导入进行中，已跳过（避免覆盖导入结果）")
-            textSaveHint.text = TEXT_SAVE_BLOCKED_IMPORTING
-            return
-        }
-        val pickedProvider = TranslationProviderId.entries.getOrNull(spinnerProvider.selectedItemPosition)
-        if (pickedProvider != null) prefs.translateProvider = pickedProvider.id
-        val pickedTarget = TranslationLanguage.entries.getOrNull(spinnerTarget.selectedItemPosition)
-        if (pickedTarget != null && pickedProvider != TranslationProviderId.OPENAI) {
-            prefs.translateTarget = pickedTarget.name
-        }
-        // 显式保存：由本函数按三态统一出文案（未落盘 / 回读不符 / 已保存），
-        // 所以 saveCredentials 不再自己弹 —— 否则两处 toast 互相打脸（L-717）
-        saveCredentials(notify = false)
-        val flushed = prefs.flush()
-        val failed = mismatchedCredentials()
-        val unpersisted = prefs.unpersistedCredentialKeys()
+        // 防连点：写盘与回读期间冻结按钮，重复点击会并发落盘并互相覆盖提示
+        if (!btnSave.isEnabled) return
+        btnSave.isEnabled = false
+        try {
+            // 导入在途时界面还是旧值，全字段写回会盖掉刚导入的配置（L-976 下半，与 OpenAI 页同款）
+            if (ConfigBackupManager.importing) {
+                Diagnostics.w(TAG, "保存: 导入进行中，已跳过（避免覆盖导入结果）")
+                textSaveHint.text = TEXT_SAVE_BLOCKED_IMPORTING
+                return
+            }
+            val pickedProvider = TranslationProviderId.entries.getOrNull(spinnerProvider.selectedItemPosition)
+            if (pickedProvider != null) prefs.translateProvider = pickedProvider.id
+            val pickedTarget = TranslationLanguage.entries.getOrNull(spinnerTarget.selectedItemPosition)
+            if (pickedTarget != null && pickedProvider != TranslationProviderId.OPENAI) {
+                prefs.translateTarget = pickedTarget.name
+            }
+            // 显式保存：由本函数按三态统一出文案（未落盘 / 回读不符 / 已保存），
+            // 所以 saveCredentials 不再自己弹 —— 否则两处 toast 互相打脸（L-717）
+            saveCredentials(notify = false)
+            val flushed = prefs.flush()
+            val failed = mismatchedCredentials()
+            val unpersisted = prefs.unpersistedCredentialKeys()
 
-        // 重新载入持久化后的值刷新界面
-        loadValues()
-        refreshState()
-        val ok = failed.isEmpty() && flushed && unpersisted.isEmpty()
+            // 重新载入持久化后的值刷新界面
+            loadValues()
+            refreshState()
+            val ok = failed.isEmpty() && flushed && unpersisted.isEmpty()
 
-        textSaveHint.text = when {
-            !flushed -> TEXT_SAVE_DISK_FAILED
-            unpersisted.isNotEmpty() -> TEXT_SAVE_NOT_PERSISTED
-            failed.isNotEmpty() -> TEXT_SAVE_MISMATCH + failed.joinToString("、")
-            // 凭据不完整也要说清（2026-10-03，L-515）：写盘没失败，但同一屏上不能一边
-            // 「已保存到本机」一边「未配置：还没填凭据」—— 用户会以为保存没生效而反复粘贴。
-            // ⚠ 判据取**本页选中的那家**（2026-10-03，L-546）：全局 getter 在键未写入时会逐家
-            // 推导，已配好 DeepL 的用户来编辑「阿里云」时会被判成「已配置」，收不到这条提示 ——
-            // 而这条提示描述的是「你刚编辑的那家」，就该用选中的那家判。
-            pickedProvider != null && prefs.translationProvider(pickedProvider) == null -> TEXT_SAVE_INCOMPLETE
-            else -> TEXT_SAVED
-        }
-        if (ok) {
-            toast(TEXT_SAVED)
-        } else {
-            Diagnostics.w(TAG, "显式保存未完成: flushed=$flushed 未落盘=${unpersisted.size} 不一致字段=$failed")
-            toast(TEXT_SAVE_FAILED)
+            textSaveHint.text = when {
+                !flushed -> TEXT_SAVE_DISK_FAILED
+                unpersisted.isNotEmpty() -> TEXT_SAVE_NOT_PERSISTED
+                failed.isNotEmpty() -> TEXT_SAVE_MISMATCH + failed.joinToString("、")
+                // 凭据不完整也要说清（2026-10-03，L-515）：写盘没失败，但同一屏上不能一边
+                // 「已保存到本机」一边「未配置：还没填凭据」—— 用户会以为保存没生效而反复粘贴。
+                // ⚠ 判据取**本页选中的那家**（2026-10-03，L-546）：全局 getter 在键未写入时会逐家
+                // 推导，已配好 DeepL 的用户来编辑「阿里云」时会被判成「已配置」，收不到这条提示 ——
+                // 而这条提示描述的是「你刚编辑的那家」，就该用选中的那家判。
+                pickedProvider != null && prefs.translationProvider(pickedProvider) == null -> TEXT_SAVE_INCOMPLETE
+                else -> TEXT_SAVED
+            }
+            if (ok) {
+                toast(TEXT_SAVED)
+            } else {
+                Diagnostics.w(TAG, "显式保存未完成: flushed=$flushed 未落盘=${unpersisted.size} 不一致字段=$failed")
+                toast(TEXT_SAVE_FAILED)
+            }
+        } finally {
+            btnSave.isEnabled = true
         }
     }
 

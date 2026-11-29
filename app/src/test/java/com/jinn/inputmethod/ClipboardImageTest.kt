@@ -573,16 +573,19 @@ class ClipboardImageTest {
                 "favoriteImageMoveOut(item)" in panelSrc)
         assertTrue("未绑定要引导去绑定（历史页有弹框、去向是图库设置页）",
             "TEXT_IMAGE_FAV_NEED_BIND" in histSrc && "GallerySettingsActivity::class.java" in histSrc)
-        // 「已移出」与「损坏」必须分开说：前者是正常状态，提示不能报「已损坏」
-        // 钉**判据**（密文不在 + 缩略图在），不钉函数签名（AI2 A-375）：签名一改（加参数 / 改返回类型）
-        // 旧断言就红，而这条契约一个字都没变。
+        // 原图读不出一律报「不可用」（BUG.md L-1363 / L-1532）：真移出成功时行会被删，
+        // 存活行只可能是半删损坏态；历史页两处读图失败提示都必须走 TEXT_IMAGE_UNAVAILABLE。
         val movedOutSrc = TestSources.codeSource("ClipboardImageFiles.kt")
-        assertTrue(
-            "已移出的判据必须是「原图密文不在、缩略图还在」",
-            "!encFile(context, hash).isFile && thumbFile(context, hash).isFile" in movedOutSrc,
-        )
-        assertTrue("历史页对已移出的图片给准确提示",
-            "TEXT_IMAGE_MOVED_OUT" in histSrc && "isMovedOut" in histSrc)
+        assertFalse("损坏态不得再冒充已移出（isMovedOut 判据必须移除）",
+            "fun isMovedOut" in movedOutSrc)
+        assertFalse("历史页不得再出现「已移出」死分支常量",
+            "TEXT_IMAGE_MOVED_OUT" in histSrc)
+        assertTrue("历史页读图失败必须报不可用",
+            "message(TEXT_IMAGE_UNAVAILABLE)" in histSrc)
+        // 只钉「至少一处」不够：三处失败出口任一改回「已移出」语义（哪怕换成新常量名）仍会绿。
+        // 钉死三处全走不可用，旧判据以任何名字复活都会让计数掉到 2 而红。
+        assertEquals("历史页三处读图失败出口必须全报不可用（含收藏移出失败）",
+            3, Regex("message\\(TEXT_IMAGE_UNAVAILABLE\\)").findAll(histSrc).count())
         // BUG.md L-1261：条带随布局重排（同一屏两个网格同源）
         assertTrue("条带随布局重排", "favImageGrid.rerender()" in
             TestSources.codeSource("ClipboardHistoryActivity.kt"))
