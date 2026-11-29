@@ -437,8 +437,10 @@ class Prefs(private val appContext: Context) {
             // 替换前先还旧授权（BUG.md L-1056）：写这个键原先有三条路径（设置页换目录 / 清除绑定 /
             // 配置导入），释放授权只写在设置页那两条上 —— 导入一份带目录的配置会直接覆盖字段，
             // 旧目录的持久授权永久挂着，而用户以为早就不读它了。收敛到 setter 后三条路径自动一致。
+            // 另一项（导出目录）仍指向同一棵树时不还：持久授权按 URI 记、不计引用数，
+            // 还掉就连那一项一起撤（判据见 [shouldReleaseTree]）。
             val old = strOr(KEY_GALLERY_TREE_URI, "").orEmpty()
-            if (old.isNotEmpty() && old != value) releaseTreePermission(old)
+            if (shouldReleaseTree(old, value, clipExportTreeUri)) releaseTreePermission(old)
             sp.edit { putString(KEY_GALLERY_TREE_URI, value) }
         }
 
@@ -454,9 +456,10 @@ class Prefs(private val appContext: Context) {
     var clipExportTreeUri: String
         get() = strOr(KEY_CLIP_EXPORT_TREE_URI, "").orEmpty()
         set(value) {
-            // 与 [galleryTreeUri] 同款：替换前先还旧授权，否则旧目录的持久授权永久挂着
+            // 与 [galleryTreeUri] 同款：替换前先还旧授权，否则旧目录的持久授权永久挂着；
+            // 图库目录仍指向同一棵树时不还（「第一张写不进 ⇒ 清导出目录」那条路径也走这里）
             val old = strOr(KEY_CLIP_EXPORT_TREE_URI, "").orEmpty()
-            if (old.isNotEmpty() && old != value) releaseTreePermission(old)
+            if (shouldReleaseTree(old, value, galleryTreeUri)) releaseTreePermission(old)
             sp.edit { putString(KEY_CLIP_EXPORT_TREE_URI, value) }
         }
 
@@ -2520,6 +2523,16 @@ class Prefs(private val appContext: Context) {
     private fun asBool(v: ConfigBackup.BackupValue): Boolean? = v.value as? Boolean
 
     companion object {
+        /**
+         * 换 / 清一项目录设置时，旧目录的持久授权该不该还（纯函数，JVM 可直测）。
+         *
+         * 系统的持久授权按 URI 记、**不计引用数**：图库目录与导出目录选了同一棵树时只有一条授权，
+         * 改其中一项就还掉，另一项随之失去访问（图库面板读不到 / 导出第一张就写不进）。
+         * 所以三个条件同时成立才还：旧值非空、确实换了、另一项不再引用它。
+         */
+        internal fun shouldReleaseTree(old: String, new: String, other: String): Boolean =
+            old.isNotEmpty() && old != new && old != other
+
         /**
          * 凭据解密的**进程级**缓存：`存储键 → 明文`。
          *
