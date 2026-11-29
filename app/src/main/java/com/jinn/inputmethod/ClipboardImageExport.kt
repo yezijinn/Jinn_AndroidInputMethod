@@ -40,8 +40,9 @@ internal object ClipboardImageExport {
         object NeedBinding : MoveResult
 
         /**
-         * 有读授权但没有**写**授权（BUG.md L-1322）：目录是在「只 take 读位」的年代绑的
-         * （或 provider 只给读位）。与 [Failed] 分开 —— 用户要的动作是重绑目录，不是「重试」。
+         * 写授权缺失或已失效（BUG.md L-1322）：目录是在「只 take 读位」的年代绑的、
+         * provider 只给读位，或授权已被系统回收（写路径抛 `SecurityException`）。
+         * 与 [Failed] 分开 —— 用户要的动作是重绑目录，不是「重试」。
          */
         object Denied : MoveResult
 
@@ -155,7 +156,8 @@ internal object ClipboardImageExport {
             val out = runCatching { context.contentResolver.openOutputStream(doc) }.getOrElse {
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }
                 Diagnostics.w(TAG, "目录树打开输出流失败，已删空文档: ${it.javaClass.simpleName}")
-                return MoveResult.Failed
+                // 授权被回收时 `openOutputStream` 也抛 `SecurityException`，同样归 `Denied`（见类注释）
+                return if (it is SecurityException) MoveResult.Denied else MoveResult.Failed
             }
             if (out == null) {
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc) }

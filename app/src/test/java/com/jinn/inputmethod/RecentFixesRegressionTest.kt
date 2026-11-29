@@ -6013,6 +6013,13 @@ class RecentFixesRegressionTest {
         assertTrue("绑定申请写位", "FLAG_GRANT_WRITE_URI_PERMISSION" in codeOf("GallerySettingsActivity.kt"))
         assertTrue("释放也按读写位", "FLAG_GRANT_WRITE_URI_PERMISSION" in codeOf("Prefs.kt"))
         assertTrue("缺写授权单独归因", "MoveResult.Denied" in codeOf("ClipboardImageExport.kt"))
+        // 写授权被回收（SecurityException）时 openOutputStream 也抛，内层同样归 Denied
+        val imgOut = TestSources.window(
+            codeOf("ClipboardImageExport.kt"),
+            "val out = runCatching { context.contentResolver.openOutputStream(doc) }.getOrElse {",
+            "if (out == null) {",
+        )
+        assertTrue("内层打开失败按授权归因", "it is SecurityException" in imgOut && "MoveResult.Denied" in imgOut)
         assertTrue("缺写授权有文案", "TEXT_IMAGE_MOVE_DENIED" in histSrc)
         // L-1323：页号钳位必须排在适配器刷新之前（刷新时越界 ⇒ getCount()==0 被记住，页面空白）
         assertTrue(
