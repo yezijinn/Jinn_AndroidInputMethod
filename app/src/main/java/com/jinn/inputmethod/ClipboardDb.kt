@@ -1875,8 +1875,13 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
          * 收藏软上限的淘汰候选（纯函数）。
          *
          * 与 [overflowIdsForByteBudget] 的分工：这里收藏**参与**淘汰（软上限就是为它设的，
-         * 见 [ClipboardPrefs.favoriteMaxItems]），条数 / 字节任一超限即从最旧开始删；
-         * 那边则「收藏计入总量但不参与淘汰」（收藏永不因总预算被删）。
+         * 见 [ClipboardPrefs.favoriteMaxItems]）；那边则「收藏计入总量但不参与淘汰」
+         * （收藏永不因总预算被删）。
+         *
+         * 分两段，顺序不能换：
+         *  - 条数超限：仍按最旧的先删（收藏的「先来先留」语义，不因内容类型而变）；
+         *  - 字节超限：先删图片收藏（单条几十 MB），同类里最旧优先，文本收藏留到最后 ——
+         *    否则一张收藏图能把若干较早的文本收藏整批挤掉。
          *
          * @param rows 必须按最旧在前传入（查询侧即 `ORDER BY created_at ASC`）
          * @param maxItems 条数上限；`<= 0` 视为不限制
@@ -1892,11 +1897,27 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
             var bytes = rows.sumOf { it.bytes }
             if (kept <= itemCap && bytes <= byteCap) return emptyList()
             val out = ArrayList<Long>()
-            for (row in rows) {
-                if (kept <= itemCap && bytes <= byteCap) break
-                out.add(row.id)
-                kept--
-                bytes -= row.bytes
+            // ① 条数：仍按最旧优先 —— 这条口径不因类型而变（收藏的「先来先留」语义）。
+            if (kept > itemCap) {
+                for (row in rows) {
+                    if (kept <= itemCap) break
+                    out.add(row.id)
+                    kept--
+                    bytes -= row.bytes
+                }
+            }
+            // ② 字节：只在仍超限时动手，且先牺牲图片收藏（它单条就占几十 MB），
+            //    同类里仍最旧优先；文本收藏留到最后，避免「同一条数口径下图片挤掉纯文本收藏」。
+            if (bytes > byteCap) {
+                val removed = out.toHashSet()
+                val candidates = rows.filter { it.id !in removed }
+                    .sortedByDescending { if (it.image) 1 else 0 }
+                for (row in candidates) {
+                    if (bytes <= byteCap) break
+                    out.add(row.id)
+                    kept--
+                    bytes -= row.bytes
+                }
             }
             return out
         }

@@ -1274,6 +1274,18 @@ class JinnIme : InputMethodService() {
             return
         }
         val clip = android.content.ClipData.newPlainText("jinn_selection", sel)
+        // 密码框 / 宿主声明「不要个性化学习」的输入框：口令可以进系统剪贴板（用户主动按了复制），
+        // 但不该留进本输入法的历史 —— 加密存储也一样会被面板列出、搜索命中、一键粘贴。
+        // 系统敏感标记只有 Android 13+ 才写，故这里补一个自己认的标记，由采集端跳过入库。
+        val sensitive = InputFieldPrivacy.blocksTranslation(
+            currentInputEditorInfo?.inputType,
+            currentInputEditorInfo?.imeOptions ?: 0,
+        )
+        if (sensitive) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(EXTRA_JINN_SENSITIVE, true)
+            }
+        }
         runCatching { clipboardManager.setPrimaryClip(clip) }
             .onFailure {
                 Diagnostics.w(TAG, "复制失败: ${it.javaClass.simpleName}")

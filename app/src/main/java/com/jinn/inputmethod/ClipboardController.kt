@@ -28,6 +28,15 @@ private object ReclassifyGuard {
 }
 
 /**
+ * 本输入法自己写进系统剪贴板的「敏感来源」标记（`ClipData.description.extras` 上的布尔）。
+ *
+ * 系统级的 `ClipDescription.EXTRA_IS_SENSITIVE` 只有 Android 13+ 才写，低版本密码框里
+ * 按「复制」仍会把口令留进历史；该标记由 [JinnIme.copySelection] 在判定为敏感框时打上，
+ * 采集端据此跳过入库（系统剪贴板本身照常可粘贴）。只由本应用写入，不影响第三方来源。
+ */
+internal const val EXTRA_JINN_SENSITIVE = "jinn_sensitive"
+
+/**
  * 剪贴板控制器。
  *
  * 职责：
@@ -225,12 +234,14 @@ class ClipboardController(context: Context) {
         if (clip.itemCount == 0) return
         // Android 13+ 系统会为「密码框复制 / 安全来源」的剪贴板内容打敏感标记（BUG.md L-95）：
         // 这类内容不入库 —— 加密存储也不能例外，面板可列、搜索可命中、一键粘贴，等于把口令留在历史里。
-        // 与输入框侧已实现的 InputFieldPrivacy（密码框不学词频）同一口径；API 33 以下系统不设该标记，行为不变。
-        if (Build.VERSION.SDK_INT >= 33 &&
-            clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        // 与输入框侧已实现的 InputFieldPrivacy（密码框不学词频）同一口径；API 33 以下系统不设该标记，
+        // 由本应用自己的 [EXTRA_JINN_SENSITIVE] 补上（见 JinnIme.copySelection）。
+        if (clip.description.extras?.getBoolean(EXTRA_JINN_SENSITIVE) == true ||
+            (Build.VERSION.SDK_INT >= 33 &&
+                clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
         ) {
             // 只记事件、不记正文（日志禁出正文）
-            Diagnostics.i(TAG, "跳过系统标记的敏感剪贴板条目")
+            Diagnostics.i(TAG, "跳过敏感剪贴板条目（系统标记或本应用敏感来源）")
             return
         }
         // 图片条目走独立分支（文本链路一行不动）。判定用 item0 的 URI + getType：

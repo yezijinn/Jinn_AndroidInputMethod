@@ -50,8 +50,18 @@ internal object UserPhrases {
         entries.clear()
         loadBlocked = false
         if (!f.isFile) return@synchronized
-        val raw = runCatching { f.readText() }.getOrNull() ?: return@synchronized
-        if (!raw.startsWith(HEADER)) return@synchronized
+        // 读不出来 / 格式对不上：按空表处理，同时**关掉写入闸门**（与下面「密钥不可用」「解不开」
+        // 同一口径）。只置空表不置闸门时，下一次 offer 会把这一条当成全表写回，整张自造词组被覆盖。
+        val raw = runCatching { f.readText() }.getOrNull() ?: run {
+            loadBlocked = true
+            Diagnostics.w("UserPhrases", "自造词组读失败，按空表处理且不覆盖")
+            return@synchronized
+        }
+        if (!raw.startsWith(HEADER)) {
+            loadBlocked = true
+            Diagnostics.w("UserPhrases", "自造词组表格式不符，按空表处理且不覆盖")
+            return@synchronized
+        }
         val body = raw.substringAfter('\n', "").trim()
         val key = keyForTest ?: LedgerCrypto.dataKey(f.parentFile)
         if (key == null) {

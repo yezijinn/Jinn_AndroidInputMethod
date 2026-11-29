@@ -3297,6 +3297,36 @@ object Shuangpin {
     }
 
     /**
+     * 覆盖前 [targetQuanpinChars] 个全拼字符所需的双拼按键数（分组规则与 [toQuanpin] 同源）。
+     *
+     * 不能写成「音节数 × 2」：两个双拼音节能合成一个全拼音节（`ti` + `aj` → `tian`）；
+     * 也不能只试偶数前缀：零声母与坏码处一次只吃一键（`aa` → `a`、`i` → `ch`），
+     * 达标边界可能落在奇数键上。逐键累计才与转换结果对齐。
+     *
+     * 目标超过整串产出时返回整串长度（调用方据此删光残码）。
+     */
+    fun keysForQuanpin(input: String, scheme: ShuangpinScheme, targetQuanpinChars: Int): Int {
+        if (targetQuanpinChars <= 0) return 0
+        val table = scheme.table ?: return targetQuanpinChars.coerceAtMost(input.length)
+        val raw = input.lowercase(Locale.ROOT)
+        var i = 0
+        var produced = 0
+        while (i < raw.length && produced < targetQuanpinChars) {
+            if (i + 1 < raw.length) {
+                val syllable = table.codeOf(raw[i], raw[i + 1])
+                if (syllable != null) {
+                    produced += syllable.length
+                    i += 2
+                    continue
+                }
+            }
+            produced += table.initialOf(raw[i])?.length ?: if (raw[i] in 'a'..'z') 1 else 0
+            i += 1
+        }
+        return i
+    }
+
+    /**
      * 单键展开（查询语义）：声母键给声母，字母原样保留，非字母键丢弃。
      *
      * 与 [displayQuanpin] 的差别只有非字母键 —— 显示串要留着让用户看到响应（分号键），查询串里则无意义。
