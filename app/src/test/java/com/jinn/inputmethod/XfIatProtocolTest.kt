@@ -218,7 +218,7 @@ class XfIatProtocolTest {
     }
 
     @Test
-    fun `累积器 rg 为 1 1 时整段替换首段`() {
+    fun `累积器 rg 按 sn 替换首段`() {
         val acc = XfTextAccumulator()
         acc.accept(checkNotNull(XfIatProtocol.parseResponse(responseOf(listOf("你好"), sn = 1, pgs = "apd"))))
         // 只有一段时 rg=[1,1] 就是「全替换」
@@ -229,11 +229,12 @@ class XfIatProtocolTest {
         )
         assertEquals("您好", text)
 
-        // 多段时 [1,1] 只动首段，其余保留
+        // 多段时只动首段，其余保留。rg 是 sn 区间而非列表下标：首段此时是 sn2 那片（sn1 已被它替换），
+        // 所以要改首段得给 rg=[2,2]
         acc.accept(checkNotNull(XfIatProtocol.parseResponse(responseOf(listOf("世界"), sn = 3, pgs = "apd"))))
         val two = acc.accept(
             checkNotNull(
-                XfIatProtocol.parseResponse(responseOf(listOf("大家好"), sn = 4, pgs = "rpl", rg = listOf(1, 1))),
+                XfIatProtocol.parseResponse(responseOf(listOf("大家好"), sn = 4, pgs = "rpl", rg = listOf(2, 2))),
             ),
         )
         assertEquals("大家好世界", two)
