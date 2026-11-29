@@ -117,6 +117,13 @@ class JinnIme : InputMethodService() {
     private var pendingSymbolLayoutRebuild = false
 
     /**
+     * 换肤请求被录音延后：录音中重建视图会整只换掉 MicButton 与其上的长按态，
+     * 这一段录音随之丢失（新视图不知道有手指按着）。等本段录音收尾再补重建。
+     * 见 [applyThemeIfNeeded] 与 [stopRecording]；[recreateKeyboardView] 会清掉它。
+     */
+    private var pendingThemeWhileRecording = false
+
+    /**
      * 本次会话的「敏感输入框不学习」判定（由 [onStartInput] 与 [onStartInputView]
      * 各按 EditorInfo 算一次）。
      *
@@ -3596,6 +3603,13 @@ class JinnIme : InputMethodService() {
     private fun applyThemeIfNeeded() {
         val wantDark = ThemeManager.isDark(this, prefs)
         if (appliedThemeDark != null && appliedThemeDark != wantDark) {
+            // 录音中进行时不能重建：视图重建会整只换掉 MicButton 与其长按态，
+            // 这一段录音随之丢失。记下待应用，等 stopRecording 收尾后补重建。
+            if (mode != Mode.NONE) {
+                pendingThemeWhileRecording = true
+                Diagnostics.i(TAG, "主题变更: 录音中，延后到本段语音结束换肤")
+                return
+            }
             // 视图上有用户正在进行的状态（未上屏拼音/预测、剪贴板 / 搜索 / 方向面板、密码模式、
             // 手指按住的键）时不动视图：重建会把它们静默丢弃/关闭（宿主输入框毫无变化）。
             // 延后到下次弹出 ，onStartInputView 会再判一次。密码模式的复原三元组只活在旧视图上 ⇒
@@ -3620,6 +3634,7 @@ class JinnIme : InputMethodService() {
      */
     private fun recreateKeyboardView() {
         pendingSymbolLayoutRebuild = false
+        pendingThemeWhileRecording = false
         // 旧视图连同它的三个面板一起被换掉：面板的后台扫描靠各自的刷新令牌判停，而重建不走
         // 面板的「打开 / 收起」入口（令牌不会自己失效）⇒ 先明确收工，否则旧面板会把任务跑完、
         // 把结果 post 到已脱离视图树的列表上，还占着单线程的 BackgroundIo（BUG.md L-17）。
@@ -4506,6 +4521,12 @@ class JinnIme : InputMethodService() {
         abandonAudioFocus()
         micButton?.recording = false
         micButton?.cancelArmed = false
+
+        // 录音已停、本段语音的识别结果已交给 asr 处理：此时重建视图不再丢录音，
+        // 把录音期间记下的换肤请求补上（视图可能被系统收起，仅窗口仍显示时才重建）。
+        if (pendingThemeWhileRecording && window?.isShowing == true) {
+            applyThemeIfNeeded()
+        }
 
         if (commit) {
             // 收尾包没送出去（断线 / 队列满）时服务端不会给最终结果：直接提示未连接、不挂等待态。

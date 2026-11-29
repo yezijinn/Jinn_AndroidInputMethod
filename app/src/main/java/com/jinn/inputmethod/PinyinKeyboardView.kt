@@ -941,6 +941,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var candidateRenderArgs: CandidateRenderArgs? = null
 
     /**
+     * 展开态分页重建在途：重建与滚动位复原本身会发出滚动回调，
+     * 不屏蔽就会被当成「又滑到末尾」而反复重建。
+     */
+    private var appendRebuilding = false
+
+    /**
      * 复位候选渲染指纹（2026-10-03 修复 L-809 / L-818）：下一次 [renderCandidateItems] 必须重建整棵树。
      *
      * 两条路径需要它：① 换肤 / 改字距（外观变了）；② 本容器被**非候选形态**占用过
@@ -979,6 +985,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 指纹复位本身不能省：L-809 的形态就是「清了容器却留着指纹」。
      */
     private fun resetCandidateForm() {
+        // 分页重建在途标志只能活在一次追加里：容器被旁路接管时那次的收尾 post 可能永远不会跑，
+        // 不复位就会让后续所有追加入口永久失效（表现为候选再也翻不到下一页）。
+        appendRebuilding = false
         resetCandidateRender()
         candidateRenderArgs = null
         candidateRenderSource = emptyList()
@@ -1179,15 +1188,19 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 而候选栏滑到末尾的那一刻正好触发追加渲染 —— 用户看到的「文字回弹 / 回退」正是它。
         // 候选栏本就 `scrollbars=none`、不靠光晕反馈，这里统一禁掉最干净，追加衔接即无感。
         candidateScroll.overScrollMode = View.OVER_SCROLL_NEVER
-        // 分页渲染：横滑到末尾追加更多候选。只要「向右」的滚动（scrollX 增大）——
-        // 换候选时容器重建会把 scrollX 夹小并发出一次回调，方向判据把那种情况挡在外面。
+        // 分页渲染：横滑到末尾追加更多候选。只有「继续向前」（scrollX 增大）才判追加；
+        // 换候选时容器重建会把 scrollX 夹小并发出回调，方向判据把那种情况挡在外面。
         candidateScroll.setOnScrollChangeListener { _, scrollX, _, oldScrollX, _ ->
-            if (scrollX > oldScrollX) maybeAppendMoreCandidates()
+            if (scrollX > oldScrollX && !candidatesExpanded && !appendRebuilding) {
+                maybeAppendMoreCandidates()
+            }
         }
         // 展开态的追加靠**纵向**触底：横向那一层此时只负责换列，纵向滚到底才是「看到末尾」。
         // 未展开时本层不滚动（内容高度 = 视口），监听不会触发，无副作用。
         candidateRowsScroll.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            if (scrollY > oldScrollY) maybeAppendMoreCandidates()
+            if (scrollY > oldScrollY && candidatesExpanded && !appendRebuilding) {
+                maybeAppendMoreCandidates()
+            }
         }
         pinyinBar = root.findViewById(R.id.pinyin_bar)
         btnClearCandidates = root.findViewById(R.id.btn_clear_candidates)
@@ -3634,10 +3647,15 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 故展开态整栏重建（只重排几十个 TextView，且不在逐键热路径上），并保住纵向滚动位。
         if (candidatesExpanded) {
             val keepY = candidateRowsScroll.scrollY
+            appendRebuilding = true
             candidateRenderLimit = to
             candidateRenderKey = null
             refreshCandidateBar()
-            candidateRowsScroll.post { candidateRowsScroll.scrollTo(0, keepY) }
+            // 复原滚动位本身会发一次纵向回调；屏蔽到复原完成，避免被当成「又滑到末尾」重复重建。
+            candidateRowsScroll.post {
+                candidateRowsScroll.scrollTo(0, keepY)
+                appendRebuilding = false
+            }
             Diagnostics.i(TAG, "候选分页(展开态): 重建至 $to/${args.items.size} 条")
             if (to < args.items.size && filledBefore) {
                 candidateRowsScroll.post { maybeAppendMoreCandidates(force = true) }

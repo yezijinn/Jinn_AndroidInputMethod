@@ -56,6 +56,10 @@ import androidx.activity.result.contract.ActivityResultContracts
  * 本页有凭据明文输入 ⇒ 全程 `FLAG_SECURE`（防截屏 / 录屏 / 最近任务预览）。
  * 界面文案主要在本类的 `TEXT_*` 常量里；麦克风授权态与地址 / 端口校验等少数串走 `values/strings.xml`。
  */
+/** 凭据落在软件密钥上时的提示（Keystore 不可用，安全性低一档）；语音页与翻译页共用 */
+internal const val TEXT_CRED_SOFTWARE_KEY =
+    "凭据目前由软件密钥加密（安全性低于系统密钥）；设置锁屏后重新保存凭据才会换用系统密钥。"
+
 class VoiceSettingsActivity : ComponentActivity() {
 
     private lateinit var prefs: Prefs
@@ -269,7 +273,8 @@ class VoiceSettingsActivity : ComponentActivity() {
         Diagnostics.i(TAG, "onCreate: 语音设置页启动")
 
         findViewById<TextView>(R.id.text_voice_title).text = TEXT_TITLE
-        findViewById<TextView>(R.id.text_voice_desc).text = TEXT_DESC
+        findViewById<TextView>(R.id.text_voice_desc).text = TEXT_DESC +
+            softwareKeyHint()
         findViewById<Button>(R.id.btn_voice_close).apply {
             text = PageChrome.CLOSE
             contentDescription = PageChrome.CLOSE_DESC
@@ -1749,6 +1754,13 @@ class VoiceSettingsActivity : ComponentActivity() {
         recomputeDirty()
         updateSaveHint()
     }
+
+    /**
+     * 软件密钥兜底提示：本机 Keystore 不可用时凭据改由本地密钥文件加密，安全级别低一档。
+     * 判据是「当前是否还有凭据以 v2: 落盘」，不是密钥件是否存在 —— 密钥件从不删除。
+     */
+    private fun softwareKeyHint(): String =
+        if (prefs.hasLocalEncryptedCredential()) TEXT_CRED_SOFTWARE_KEY else ""
 
     /** 状态行：脏 → [TEXT_DIRTY]，干净 → [TEXT_SAVE_HINT_IDLE]（文案没变不重写，见下） */
     private fun updateSaveHint() {

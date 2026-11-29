@@ -9194,4 +9194,15 @@ class RecentFixesRegressionTest {
         assertTrue("符号同步必须早于摘要拼装（防止被挪出成功分支）", idx[3] < body.indexOf("val parts = ArrayList<String>()"))
     }
 
+    /** 录音中换肤必须延后到本段语音结束，重建视图不许丢掉在途录音。 */
+    @Test
+    fun `录音中换肤必须延后到语音结束`() {
+        val ime = codeOf("JinnIme.kt")
+        val apply = blockAfter(ime, "private fun applyThemeIfNeeded")
+        assertTrue("录音中必须记下待换肤并早退", "pendingThemeWhileRecording = true" in apply && "mode != Mode.NONE" in apply)
+        val stop = blockAfter(ime, "private fun stopRecording")
+        assertTrue("语音结束后必须补换肤且仅窗口仍显示时重建", "pendingThemeWhileRecording && window?.isShowing == true" in stop)
+        assertTrue("重建后必须清掉待换肤标记", "pendingThemeWhileRecording = false" in blockAfter(ime, "private fun recreateKeyboardView"))
+    }
+
 }

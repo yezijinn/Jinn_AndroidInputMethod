@@ -93,7 +93,8 @@ class TranslationSettingsActivity : Activity() {
         setContentView(R.layout.activity_translation_settings)
 
         findViewById<TextView>(R.id.text_translate_settings_title).text = TEXT_TITLE
-        findViewById<TextView>(R.id.text_translate_settings_desc).text = TEXT_DESC
+        findViewById<TextView>(R.id.text_translate_settings_desc).text = TEXT_DESC +
+            if (prefs.hasLocalEncryptedCredential()) TEXT_CRED_SOFTWARE_KEY else ""
         findViewById<TextView>(R.id.label_translate_provider).text = TEXT_PROVIDER
         findViewById<TextView>(R.id.label_aliyun_key_id).text = TEXT_ALIYUN_KEY_ID
         findViewById<TextView>(R.id.label_aliyun_key_secret).text = TEXT_ALIYUN_KEY_SECRET
