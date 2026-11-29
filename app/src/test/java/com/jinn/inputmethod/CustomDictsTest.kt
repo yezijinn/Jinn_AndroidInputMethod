@@ -318,7 +318,7 @@ class CustomDictsTest {
 
     @Test
     fun `土耳其语 Locale 下大写拼音仍须归一`() {
-        // 裸 lowercase() 在 tr-TR 下把 "NI" 折成 "nı"（无点 i）⇒ 整行被跳过（BUG.md L-847）
+        // 归一显式锁 Locale：若退化成默认 Locale 形态，tr-TR 下 "NI" → "nı"（无点 i）⇒ 整行被跳过（BUG.md L-847）
         val old = java.util.Locale.getDefault()
         try {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
