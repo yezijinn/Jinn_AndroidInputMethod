@@ -105,6 +105,14 @@ internal object LedgerCrypto {
     )
 
     /**
+     * 上表各文件加密形态的首行标识（[looksLikeCipherFile] 的判据之一）。
+     *
+     * 旧版明文的首行**不在**这里：词频是 `# jinn user_freq v1`（`#` 后有空格），台账没有首行；
+     * 自造词表生来就是密文，没有明文版本。增删 [PROTECTED_FILES] 时同步这张表。
+     */
+    private val CIPHER_HEADERS = setOf(HEADER, UserFrequency.ENC_HEADER, UserPhrases.HEADER)
+
+    /**
      * Keystore 别名：**必须**与 `ClipboardCrypto` / `CredentialCrypto` 的别名不同。
      *
      * 密钥轮换 / 失效是按别名发生的：共用别名时清一次剪贴板密钥会连带让台账（以及反之）全部解不开。
@@ -370,6 +378,12 @@ internal object LedgerCrypto {
      * `moved == true` 时返回 true，一旦改名失败（目录建不出来 / 只读 / 改名被拒）就返回 false ⇒
      * 调用方往下走「没有数据 ⇒ 生成新 DEK」，随后把新密钥的记录追加进那份解不开的旧文件，
      * 一份文件两种密钥 —— 正是本函数要防的那种数据损坏。改名不是前提，**数据还在**才是。
+     *
+     * 只搬**密文**（[looksLikeCipherFile]）：旧版明文不是「用丢掉的密钥加密的数据」，新建 DEK 后
+     * 由各自的迁移路径（`UserFrequency.readPlainOrMigrate` / `SelectionLedger.migrateIfNeeded`）
+     * 就地加密。早先非空即搬：台账默认关闭，升级用户的常态正是「明文 user_freq.txt、没有密钥件」，
+     * 首次取密钥就把它搬进孤儿目录 ⇒ 迁移路径永远走不到，词频只活在内存里（进程一杀就丢），
+     * 而一份明文副本永久留在 `ledger_orphan/`。
      */
     private fun orphanExistingData(dir: File): Boolean {
         var moved = false
@@ -377,6 +391,7 @@ internal object LedgerCrypto {
         for (name in PROTECTED_FILES) {
             val f = File(dir, name)
             if (!f.isFile || f.length() == 0L) continue
+            if (!looksLikeCipherFile(f)) continue
             val dest = orphanTarget(dir, f)
             val ok = runCatching { java.nio.file.Files.move(f.toPath(), dest.toPath()) }.isSuccess
             if (ok) {
@@ -397,6 +412,25 @@ internal object LedgerCrypto {
         if (moved) orphaned = true
         return moved || blocked
     }
+
+    /**
+     * 文件里有没有本密钥加密过的内容（[orphanExistingData] 的判据）。
+     *
+     * 判据从宽：任一行是 [CIPHER_HEADERS] 里的首行标识、或任一行是密文记录形态（[RECORD_SHAPE]），
+     * 就算密文 —— 误判的代价只是把文件原样挪进孤儿目录（即旧行为），漏判却是新 DEK 往解不开的
+     * 文件里追加。明文词条是候选词，长不成 `1:` + 20 位以上 base64。
+     * 读不出（IO 异常）同样按密文处理：内容未知时不许新建 DEK。
+     *
+     * 逐行流式读、命中即停：明文台账可能有几 MB，而密钥不可用时每个冷却窗口都会再走一次这里。
+     */
+    internal fun looksLikeCipherFile(f: File): Boolean = runCatching {
+        f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.any { raw ->
+                val line = raw.trim().trimStart('\uFEFF')
+                line in CIPHER_HEADERS || RECORD_SHAPE.matches(line)
+            }
+        }
+    }.getOrDefault(true)
 
     private fun orphanTarget(dir: File, src: File): File {
         // 见 [ORPHAN_DIR]：必须落在固定目录里，备份规则才排得掉（根目录下的毫秒后缀名排不掉）
