@@ -96,7 +96,10 @@ class ReviewFixClipboardTest {
             "淘汰必须带上图片预算（漏传 = 收藏图片无字节上界）",
             "favoriteOverflowIds(favRows, maxItems, maxBytes, maxImageBytes)" in body,
         )
-        assertTrue("图片预算取图片体积上限", "val maxImageBytes = prefs.imageMaxBytes" in body)
+        assertTrue(
+            "图片预算取图片体积上限与收藏总量/4 的较小者",
+            "val maxImageBytes = minOf(prefs.imageMaxBytes, prefs.favoriteMaxBytes)" in body,
+        )
         assertTrue(
             "聚合快筛的文本字节不得再含图片体积",
             "SUM(CASE WHEN content_type = ? THEN 0 ELSE LENGTH(encrypted_content) END)" in body,
