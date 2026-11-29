@@ -6046,6 +6046,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /**
      * 构建单个方向键：深色圆角，居中文字。
      * [selectionKey] 为中心拖选开关（●/◉ 双状态），由 [setSelectionActive] 驱动。
+     * 无障碍名称（contentDescription）只在 [setSelectionActive] 里设；面板打开时经
+     * onSelectionModeChanged(false) 回调回到该方法才会补上。新增不经该回调的创建路径
+     * 须显式补设，否则读屏只念到 ●/◉ 符号，与视觉状态不同源。
      */
     private fun directionKey(
         label: String,
