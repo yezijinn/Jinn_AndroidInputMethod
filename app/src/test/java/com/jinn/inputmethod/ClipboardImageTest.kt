@@ -463,7 +463,7 @@ class ClipboardImageTest {
             "TEXT_EMPTY_TEXT_ONLY" in TestSources.codeSource("ClipboardHistoryActivity.kt"))
         assertTrue("面板空态要区分只有图片的情形",
             "TEXT_EMPTY_TEXT_ONLY" in TestSources.codeSource("ClipboardPanelView.kt"))
-        // 「是否有图」必须与列表同一次取数：放网格的异步回调里更新，空态会先读到上一轮的旧值
+        // 「是否有图」必须与列表同一次取数：放网格的异步回调里更新，空态会先读到上一次的旧值
         assertTrue("历史页的图片有无与列表同源",
             "val stripImages = when (category)" in TestSources.codeSource("ClipboardHistoryActivity.kt"))
         // 「是否有图」必须与列表同一次取数；且面板侧这两次 count 落在列表 runCatching 之外，
@@ -601,7 +601,7 @@ class ClipboardImageTest {
         // BUG.md L-1267：「只看收藏」筛选态要随实例状态一起存
         assertTrue("筛选态随实例保存", "outState.putBoolean(STATE_IMAGE_FAV, imageFavOnly)" in
             TestSources.codeSource("ClipboardHistoryActivity.kt"))
-        // AI2 A-657：stopWork 作废在飞任务时必须一并放开「正在取数」的闸。
+        // stopWork 作废在飞任务时，必须一并放开「正在取数」的闸。
         // 在飞的取数回调判到代际过期就 return（那条纪律不能破），不复位的话这个实例在下次
         // show() 之前一直停在 loading=true，滚动续取与 fillViewport 全被挡住 ——
         // 「下次 show() 会复位」是隐式依赖，show() 一旦加早退就变成「后面的图够不着」
