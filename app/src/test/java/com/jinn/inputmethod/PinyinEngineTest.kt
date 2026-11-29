@@ -362,6 +362,30 @@ class PinyinEngineTest {
         assertEquals("deshenme", "shuodeshenme".substring(c.quanpinChars))
     }
 
+    /**
+     * 模糊变体归属先出现的音节。
+     *
+     * zangzhang + z/zh 模糊时，「张」经变体挂在第一音节，展示序也在那一组；
+     * 旧实现先扫完全部精确音节，把消费钉到第二音节（9 字符），残码被一起清掉。
+     */
+    @Test
+    fun 消费区间_模糊变体的字只消费先出现的音节() {
+        PinyinEngine.resetForTest()
+        PinyinEngine.loadFromTexts(
+            chars = "zhang\t张\nzang\t脏\n",
+            phrases = "",
+            syllables = "zang\nzhang",
+        )
+        PinyinEngine.setFuzzyMask(FuzzyPinyin.MASK_ALL)
+        try {
+            val c = PinyinEngine.consumption("zangzhang", "张")
+            assertEquals("只消费第一音节 zang", 4, c.quanpinChars)
+            assertEquals(1, c.syllables)
+        } finally {
+            PinyinEngine.setFuzzyMask(FuzzyPinyin.NONE)
+            PinyinEngine.resetForTest()
+        }
+    }
     @Test
     fun 消费区间_补全候选消费全部输入() {
         // nim → 补全出 你们(nimen)：词拼音以输入为前缀，消费全部 3 字符

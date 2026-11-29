@@ -25,7 +25,7 @@ import java.io.File
 internal object UserPhrases {
 
     const val FILE_NAME = "user_phrases.txt"
-    private const val HEADER = "#jinn-phrase1"
+    internal const val HEADER = "#jinn-phrase1"
     private const val MAX_PHRASES = 1000
     private const val MAX_PHRASE_CHARS = 8
 
