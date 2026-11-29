@@ -126,6 +126,28 @@ class UserDictCryptoTest {
         assertFalse("迁移后磁盘上不得再有明文", "五湖" in f.readText(Charsets.UTF_8))
     }
 
+    /**
+     * 无旧版明文头的台账不再按明文读（L-1559）：
+     * 它可能是首行标识被删、又不像逐行密文的损坏件，按明文 parse 只会读出一堆乱码词。
+     */
+    @Test
+    fun `无头台账按不可读处理且不改写原件`() {
+        val dir = tmp.newFolder()
+        val f = File(dir, SelectionLedger.FILE_NAME)
+        f.writeText("五湖\twu hu\n四海\tsi hai\n", Charsets.UTF_8)
+        val before = f.readBytes()
+        SelectionLedger.setKeyForTest(key)
+        try {
+            assertTrue(
+                "无旧版明文头 ⇒ 必须是 Unavailable（不能报 0 条、也不能按明文 parse）",
+                SelectionLedger.readAllIn(dir) is SelectionLedger.LedgerRead.Unavailable,
+            )
+        } finally {
+            SelectionLedger.setKeyForTest(null)
+        }
+        assertTrue("内容不得被改写", before.contentEquals(f.readBytes()))
+    }
+
     @Test
     fun `迁移是幂等的_已是加密格式时不再改写`() {
         val f = ledgerFile()

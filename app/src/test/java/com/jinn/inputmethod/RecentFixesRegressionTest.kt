@@ -1986,6 +1986,21 @@ class RecentFixesRegressionTest {
     }
 
     /**
+     * 密码框里短按麦克风：与长按语音同一判据，必须在 `startRecording` 入口早退（L-1558）。
+     *
+     * 短按走 `onMicTouch → startRecording(Mode.TOGGLE)`，不经过 `onVoiceHoldStart`；
+     * 拦在入口只读 `EditorInfo`，不进建连与录音链路。
+     */
+    @Test
+    fun `密码框短按语音也在入口拦下`() {
+        val body = blockAfter(codeOf("JinnIme.kt"), "private fun startRecording(")
+        assertTrue("入口必须按敏感框判据早退", "InputFieldPrivacy.blocksTranslation" in body)
+        val guardAt = body.indexOf("blocksTranslation")
+        val beginAt = body.indexOf("beginTask()")
+        assertTrue("早退必须在建连之前", guardAt >= 0 && beginAt > guardAt)
+    }
+
+    /**
      * 视图重建后必须重放「敏感框不学习」抑制（BUG.md L-96）。
      *
      * `PinyinKeyboardView.suppressLearning` 是**视图上的字段**（默认 false），写入点只有

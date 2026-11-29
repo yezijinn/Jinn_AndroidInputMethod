@@ -4384,6 +4384,14 @@ class JinnIme : InputMethodService() {
             Diagnostics.w(TAG, "startRecording: 已在录音中 mode=$mode，忽略")
             return
         }
+        // 密码框 / 敏感框：与长按语音同一判据（L-1558）。短按麦克风也从这里进，拦在入口即可，
+        // 不进 AsrClient 与录音链路
+        val field = currentInputEditorInfo
+        if (InputFieldPrivacy.blocksTranslation(field?.inputType, field?.imeOptions ?: 0)) {
+            Diagnostics.w(TAG, "startRecording: 敏感输入框，拒绝录音")
+            toast(TEXT_VOICE_PRIVATE_FIELD)
+            return
+        }
         // 反向互斥（2026-10-03）：翻译在途时开录音，语音的非终态回显
         // （`setComposingText`）会改动光标前文本 ⇒ 翻译提交时的逐字快照校验必然失配 ⇒
         // 用户已付费的译文被丢弃，只留一句「输入已变化」—— 花钱却什么都没得到。

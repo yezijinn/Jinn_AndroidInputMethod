@@ -99,6 +99,12 @@ object SelectionLedger {
     private const val NL_BYTE = '\n'.code.toByte()
 
     /**
+     * 旧版明文台账的首行标识。**只有带它的文件**才允许按明文迁移（L-1559）：
+     * 无头内容可能是首行标识被删、又不像逐行密文的损坏件，按明文 parse 会读成乱码并用密文覆盖原件。
+     */
+    internal const val LEGACY_HEADER = "# jinn picks v1"
+
+    /**
      * 明文 → 加密的就地迁移锁。
      *
      * 读（页面加载，`io` 线程）与写（台账写线程）都会先走到迁移：没有这把锁时两条线程可能同时
@@ -410,6 +416,10 @@ object SelectionLedger {
         FAILED,
     }
 
+    /** 首个非空行是否逐字等于 [LEGACY_HEADER]（旧版明文的唯一判据；无头一律不兼容） */
+    internal fun looksLegacyPlain(text: String): Boolean =
+        text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() == LEGACY_HEADER
+
     /**
      * 旧版明文台账就地迁移成加密台账（数据一条不丢，次序不变）；缺首行标识的密文台账只补首行。
      *
@@ -424,8 +434,14 @@ object SelectionLedger {
         if (LedgerCrypto.looksEncrypted(text) || LedgerCrypto.looksLikeRecords(text)) {
             return if (reheader(file, text)) MigrateOutcome.REWRITTEN else MigrateOutcome.FAILED
         }
-        // ② 首行在、只是不在偏移 0（前导空行 / BOM）：`looksEncrypted` 认「首个非空行」，
-        //    所以这里也归到补首行；不处理它会让 `needsMigration` 恒 true ⇒ 每次按键都整份读一次
+        // ② 既非加密格式、也没有旧版明文头 ⇒ **拒绝迁移**（L-1559）：损坏 / 被改的密文进 `parse`
+        //    会被当成「没有读音的词」，随后用加密乱码覆盖原件 —— 台账与导出件一起变成 base64。
+        if (text.isNotEmpty() && !looksLegacyPlain(text)) {
+            Diagnostics.w(TAG, "台账既非加密格式也无旧版明文头，拒绝迁移（保留原文）")
+            return MigrateOutcome.FAILED
+        }
+        // ③ 首行在、只是不在偏移 0（前导空行 / BOM）或其后直接是记录行：按旧格式逐行重写；
+        //    不处理它会让 `needsMigration` 恒 true ⇒ 每次按键都整份读一次
         val pairs = parse(text)
         val sb = StringBuilder(pairs.size * 64 + 32)
         sb.append(LedgerCrypto.HEADER).append('\n')
@@ -627,7 +643,8 @@ object SelectionLedger {
      * 读整份流水（文件不存在返回空表）；解析口径与 [parse] 一致。
      *
      * 读不出时返回 [LedgerRead.Unavailable] 并留痕：**不能**把「解不开」当成「没有数据」
-     * 写进统计；密钥就绪但迁移未完成（磁盘满 / 无权限）时文件仍是旧明文，按明文读以保数据可见。
+     * 写进统计；密钥就绪但迁移未完成（磁盘满 / 无权限）且文件带 [LEGACY_HEADER] 时按明文读以保数据可见。
+     * 无旧版明文头的内容一律判「不可读」——损坏密文按明文 parse 只会显示乱码词（L-1559）。
      */
     fun readAll(context: Context): LedgerRead = readAllIn(context.filesDir)
 
@@ -635,7 +652,8 @@ object SelectionLedger {
     internal fun readAllIn(dir: File): LedgerRead {
         val f = File(dir, FILE_NAME)
         if (!f.isFile) return LedgerRead.Ok(emptyList())
-        val key = LedgerCrypto.dataKey(dir)
+        // 与写侧同口径：JVM 单测用注入密钥覆盖全部格式与判据（生产恒为 null）
+        val key = keyForTest ?: LedgerCrypto.dataKey(dir)
         if (key == null) {
             Diagnostics.w(TAG, "台账读取跳过：数据密钥不可用")
             return LedgerRead.Unavailable
@@ -652,10 +670,15 @@ object SelectionLedger {
             // 绝不给明文 parse 出口 —— 那把 `1:…` 读成 base64 乱码词，用户视角就是台账全毁（N3）
             if (LedgerCrypto.looksEncrypted(text) || LedgerCrypto.looksLikeRecords(text)) {
                 encryptedReadVerdict(text, decodeRecords(text, key))
-            } else {
+            } else if (looksLegacyPlain(text)) {
                 // 迁移失败（磁盘满 / 无权限）时仍按旧格式读，数据至少可见
-                Diagnostics.w(TAG, "台账仍是明文格式（迁移未完成），按明文读取")
+                Diagnostics.w(TAG, "台账仍是旧版明文（迁移未完成），按明文读取")
                 LedgerRead.Ok(parse(text))
+            } else {
+                // 无标识、非逐行密文、又无旧版明文头 ⇒ 内容不可判读（L-1559）：
+                // 给明文 parse 出口会显示乱码词，报 0 条又会让用户顺手删掉真数据
+                Diagnostics.w(TAG, "台账内容无法判读（无首行标识、非密文形态、无旧版明文头）")
+                LedgerRead.Unavailable
             }
         }.onFailure {
             Diagnostics.w(TAG, "台账读取失败: ${it.javaClass.simpleName}")
