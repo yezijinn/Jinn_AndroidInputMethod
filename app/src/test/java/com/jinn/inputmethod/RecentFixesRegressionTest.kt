@@ -8319,11 +8319,11 @@ class RecentFixesRegressionTest {
     }
 
     /**
-     * 判据里的 `lowercase()` / `uppercase()` 必须锁 Locale（BUG.md L-1469 / A-298）。
+     * 判据里的 `lowercase()` / `uppercase()` 显式锁 Locale（BUG.md L-1469 / A-298）。
      *
-     * 无参 `lowercase()` 走默认 Locale：土耳其语 / 阿塞拜疆语下 `I` → `ı`，而两处判据词表
-     * （HTTP 错误码、响应体顶层键名）都含 `i` —— 用户把系统语言改成 tr/az 就会**静默失效**
-     * （限流被报成服务异常、请求护栏被整片绕过）。第 22 轮只覆盖了部分调用点。
+     * Kotlin 无参 lowercase() 虽按不变规则折叠，这里仍强制显式 Locale.ROOT 作防御：
+     * 两处判据词表（HTTP 错误码、响应体顶层键名）都含 `i` —— 一旦退化成默认 Locale 形态，
+     * tr/az 下 `I` → `ı` 会让判据**静默失效**（限流被报成服务异常、请求护栏被整片绕过）。
      */
     @Test
     fun `判据小写化必须锁 Locale`() {

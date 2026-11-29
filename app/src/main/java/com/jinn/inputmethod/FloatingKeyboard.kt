@@ -177,6 +177,9 @@ object FloatingKeyboard {
      * 已勾选的保持 [apps] 里的原顺序整体挪到前面（它们是用户关心的少数几个，置顶后一眼可见，
      * 不跟着字母顺序被打散）；其余应用按显示名（不区分大小写）排，方便在长列表里找。
      * 这里只决定顺序，不改集合内容 —— 页面仍对每个应用照 `packageName in bound` 判勾选态。
+     *
+     * 排序键用 `lowercase()`，即 Locale.ROOT 的不变规则：折叠不随系统语言漂移
+     * （土耳其语等 I/i 特例不会改变顺序）；标签文本本身仍是本地化的。
      */
     fun <T> orderBindingApps(apps: List<T>, bound: Set<String>, packageOf: (T) -> String, labelOf: (T) -> String): List<T> {
         val pinned = ArrayList<T>()
