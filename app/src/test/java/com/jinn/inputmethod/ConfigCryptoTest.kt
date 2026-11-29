@@ -9,6 +9,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.text.Normalizer
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * 备份包加密（`ConfigCrypto`）：密码规则、往返一致性，以及「改一个字节就解不开」。
@@ -260,6 +267,96 @@ class ConfigCryptoTest {
         val restored = File(tmp.newFolder(), "low.bin")
         assertFalse(ConfigCrypto.decrypt(dest, restored, goodPassword))
         assertFalse(restored.exists())
+    }
+
+    @Test
+    fun `加密解密全程流式 不得整包读进内存`() {
+        // 备份包可达数百 MB；整包 readBytes/readAllBytes 会 OOM。
+        // 正向钉：既有 64KB 分块的 update/doFinal；反向钉：不得出现整包读取 API。
+        val cc = TestSources.codeSource("ConfigCrypto.kt")
+        assertTrue("加密用分块 update", "cipher.update(buf, 0, n, out)" in cc)
+        assertTrue("解密用分块 update", "cipher.update(buf, 0, n, plain)" in cc)
+        assertFalse("不得整包读取", "readBytes()" in cc)
+        assertFalse("不得整包读取", "readAllBytes()" in cc)
+    }
+
+    @Test
+    fun `归一形密码往返 兼容写法与标准写法得到同一密钥`() {
+        // U+F900 兼容汉字，NFKC 后变成 U+8C48；两者都是 HAN
+        val raw = "\uF900乙丙丁戊".toCharArray()
+        val normalized = Normalizer.normalize(String(raw), Normalizer.Form.NFKC).toCharArray()
+        assertTrue("需要一个会变的兼容字符", !raw.contentEquals(normalized))
+        assertEquals(ConfigCrypto.PasswordCheck.Ok, ConfigCrypto.validatePassword(String(raw)))
+        assertEquals(ConfigCrypto.PasswordCheck.Ok, ConfigCrypto.validatePassword(String(normalized)))
+
+        val payload = "归一往返".toByteArray(Charsets.UTF_8) + ByteArray(2048) { it.toByte() }
+        val src = plainFile(payload)
+        val dest = encFile()
+        // 用兼容写法加密：密钥派生走归一形
+        assertTrue(ConfigCrypto.encrypt(src, dest, raw, FAST_ITERATIONS))
+        val byNormalized = File(tmp.newFolder(), "by-normalized.bin")
+        assertTrue(ConfigCrypto.decrypt(dest, byNormalized, normalized))
+        assertTrue(payload.contentEquals(byNormalized.readBytes()))
+        // 原样写法解密也归一到同一形，同样能开
+        val byRaw = File(tmp.newFolder(), "by-raw.bin")
+        assertTrue(ConfigCrypto.decrypt(dest, byRaw, raw))
+        assertTrue(payload.contentEquals(byRaw.readBytes()))
+    }
+
+    @Test
+    fun `旧包用原文派生密钥 归一后仍可解开`() {
+        // 模拟归一之前导出的包：密钥直接由原文派生，未经 NFKC
+        val raw = "\uF900乙丙丁戊".toCharArray()
+        val normalized = Normalizer.normalize(String(raw), Normalizer.Form.NFKC).toCharArray()
+        // F900→8C48 必须真变，否则归一形与原文同密钥，回退分支不会执行
+        assertTrue("需要一个会变的兼容字符，否则回退分支不会被触发", !raw.contentEquals(normalized))
+        val payload = "旧包内容".toByteArray(Charsets.UTF_8) + ByteArray(1024) { (it * 7).toByte() }
+        val src = plainFile(payload)
+        val dest = encFile()
+        assertTrue(legacyEncryptRaw(src, dest, raw, FAST_ITERATIONS))
+
+        // 归一形先失败，回退到原文才解开：兼容旧包
+        val restored = File(tmp.newFolder(), "legacy.bin")
+        assertTrue(ConfigCrypto.decrypt(dest, restored, raw))
+        assertTrue(payload.contentEquals(restored.readBytes()))
+    }
+
+    /** 复刻归一之前的加密：密钥直接由原文派生，供旧包兼容用例构造样本。 */
+    private fun legacyEncryptRaw(src: File, dest: File, password: CharArray, iterations: Int): Boolean {
+        val salt = ByteArray(ConfigCrypto.SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(ConfigCrypto.IV_BYTES).also { SecureRandom().nextBytes(it) }
+        val spec = PBEKeySpec(password, salt, iterations, ConfigCrypto.KEY_BITS)
+        val key = try {
+            SecretKeySpec(
+                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded,
+                "AES",
+            )
+        } finally {
+            spec.clearPassword()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(ConfigCrypto.TAG_BITS, iv))
+        }
+        dest.outputStream().buffered(64 * 1024).use { raw ->
+            raw.write(ConfigCrypto.MAGIC.toByteArray(Charsets.US_ASCII))
+            raw.write(ConfigCrypto.VERSION)
+            raw.write(ByteBuffer.allocate(4).putInt(iterations).array())
+            raw.write(salt)
+            raw.write(iv)
+            src.inputStream().buffered(64 * 1024).use { input ->
+                val buf = ByteArray(64 * 1024)
+                val out = ByteArray(64 * 1024 + 32)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    val m = cipher.update(buf, 0, n, out)
+                    if (m > 0) raw.write(out, 0, m)
+                }
+                val tail = cipher.doFinal()
+                if (tail.isNotEmpty()) raw.write(tail)
+            }
+        }
+        return true
     }
 
     @Test

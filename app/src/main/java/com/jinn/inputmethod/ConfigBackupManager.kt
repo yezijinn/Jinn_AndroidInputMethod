@@ -1892,7 +1892,9 @@ internal object ConfigBackupManager {
     }?.first
 
     private fun readLimited(input: InputStream, maxBytes: Long): String? {
-        val buf = ByteArrayOutputStream()
+        // 预置一个读块大小，避免小节从 32 字节反复倍增；大节按 64KB 递增；
+        // 直接 toString(UTF-8) 解码，省去 toByteArray 那份整节拷贝。
+        val buf = ByteArrayOutputStream(64 * 1024)
         val chunk = ByteArray(64 * 1024)
         var total = 0L
         while (true) {
@@ -1905,7 +1907,7 @@ internal object ConfigBackupManager {
             }
             buf.write(chunk, 0, n)
         }
-        return String(buf.toByteArray(), Charsets.UTF_8)
+        return buf.toString(Charsets.UTF_8.name())
     }
 
     /**

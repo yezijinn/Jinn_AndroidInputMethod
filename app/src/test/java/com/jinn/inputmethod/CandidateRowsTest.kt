@@ -672,4 +672,24 @@ class CandidateRowsTest {
             CandidateRows.shouldCollapseExpanded("ji", ""),
         )
     }
+
+    @Test
+    fun 展开态分页追加只认纵向触底且重建在途要屏蔽() {
+        val src = TestSources.codeSource("PinyinKeyboardView.kt")
+        // 两个滚动入口各自只管自己的轴：展开态横向换列不得触发追加，纵向才触发。
+        assertTrue(
+            "横向追加必须排除展开态（展开态横向只换列，不是「看到末尾」）",
+            "scrollX > oldScrollX && !candidatesExpanded && !appendRebuilding" in src,
+        )
+        assertTrue(
+            "纵向追加必须限定展开态（未展开时纵向层不滚动）",
+            "scrollY > oldScrollY && candidatesExpanded && !appendRebuilding" in src,
+        )
+        // 展开态重建 + 滚动位复原本身会发回调，必须在复原完成后才解除屏蔽。
+        assertTrue(
+            "重建在途标志必须在滚动位复原回调里复位",
+            Regex("""candidateRowsScroll\.post \{\s*candidateRowsScroll\.scrollTo\(0, keepY\)\s*appendRebuilding = false\s*\}""")
+                .containsMatchIn(src),
+        )
+    }
 }

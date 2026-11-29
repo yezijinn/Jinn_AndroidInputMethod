@@ -941,4 +941,13 @@ class ConfigBackupZipTest {
         )
     }
 
+    @Test
+    fun `读节不得整包读进内存`() {
+        val src = TestSources.codeSource("ConfigBackupManager.kt")
+        val read = TestSources.blockAfter(src, "private fun readLimited(")
+        assertTrue("必须分块读", "val chunk = ByteArray(64 * 1024)" in read)
+        assertTrue("必须复用缓冲解码，不再 toByteArray 整节拷贝", "buf.toString(Charsets.UTF_8.name())" in read)
+        assertFalse("不得整节 toByteArray", "buf.toByteArray()" in read)
+    }
+
 }

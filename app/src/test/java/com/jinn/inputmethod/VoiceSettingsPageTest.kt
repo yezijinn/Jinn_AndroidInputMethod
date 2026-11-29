@@ -1069,4 +1069,32 @@ class VoiceSettingsPageTest {
             persist.indexOf("if (dryRun) return true") in 0 until persist.indexOf("clearFieldErrors()"),
         )
     }
+
+    /** 软件密钥兜底必须在页面可见提示；判据钉「扫当前凭据 + 文案下发到控件」 */
+    @Test
+    fun `软件密钥兜底必须在页面给出提示`() {
+        val code = TestSources.codeSource("VoiceSettingsActivity.kt")
+        // 判据是「当前是否有凭据以 v2: 落盘」，不是密钥件是否存在（密钥件从不删除）
+        assertTrue(
+            "提示必须按当前凭据的 v2: 形态判定，而非密钥件状态",
+            "prefs.hasLocalEncryptedCredential()" in code,
+        )
+        assertTrue("不得再用密钥件存在与否判判据", "LocalCredentialCipher.keyState(" !in code)
+        // Prefs 侧必须真扫原始 SP 值的 v2: 前缀，而不是读解密后的明文
+        val prefs = TestSources.codeSource("Prefs.kt")
+        val scan = TestSources.blockAfter(prefs, "internal fun hasLocalEncryptedCredential")
+        assertTrue(
+            "必须读原始存储值判 v2: 前缀",
+            "LocalCredentialCipher.isLocal(" in scan && "strOr(" in scan,
+        )
+        assertTrue("提示必须下发到页面说明控件", "R.id.text_voice_desc).text = TEXT_DESC +" in code)
+        assertTrue("新增中文只放 TEXT_ 常量，不进 strings.xml", "const val TEXT_CRED_SOFTWARE_KEY" in code)
+        // 翻译页同样是凭据入口：同一判据、同一常量，不能只在语音页提示
+        val translate = TestSources.codeSource("TranslationSettingsActivity.kt")
+        assertTrue(
+            "翻译页也要按同一判据给出提示",
+            "R.id.text_translate_settings_desc).text = TEXT_DESC +" in translate &&
+                "prefs.hasLocalEncryptedCredential()" in translate,
+        )
+    }
 }

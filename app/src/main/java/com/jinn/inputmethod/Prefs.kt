@@ -1394,6 +1394,29 @@ class Prefs(private val appContext: Context) {
     internal fun unpersistedCredentialKeys(): Set<String> = unpersistedCredentials.toSet()
 
     /**
+     * 当前是否有凭据以软件密钥（`v2:`）落盘。
+     *
+     * 只读原始 SP 值的前缀，不解密、不触发 Keystore、不建密钥件 —— 进入设置页时调一次即可。
+     * 密钥件从不删除（Keystore 恢复后新写入改走 Keystore，旧文件还在），
+     * 故不能用密钥件是否存在判断「当前是否还有凭据在用软件密钥」。
+     * 键清单与 [readCredential] / [writeCredential] 的目标同源，新增凭据键时须同步这里。
+     */
+    internal fun hasLocalEncryptedCredential(): Boolean {
+        val keys = listOf(
+            KEY_XF_APP_ID, KEY_XF_API_KEY, KEY_XF_API_SECRET,
+            KEY_OAI_API_KEY, KEY_ALI_API_KEY,
+            KEY_TENCENT_SECRET_ID, KEY_TENCENT_SECRET_KEY,
+            KEY_AZURE_ASR_API_KEY, KEY_BAIDU_ASR_API_KEY, KEY_BAIDU_ASR_SECRET_KEY,
+            KEY_BAIDU_TOKEN, KEY_DEEPGRAM_API_KEY,
+            KEY_AZURE_API_KEY, KEY_BAIDU_APP_ID, KEY_BAIDU_SECRET_KEY,
+            KEY_ALIYUN_ACCESS_KEY_ID, KEY_ALIYUN_ACCESS_KEY_SECRET,
+            KEY_DEEPL_API_KEY, KEY_BAIDU_LLM_APP_ID, KEY_BAIDU_LLM_API_KEY,
+            KEY_OPENAI_API_KEY,
+        )
+        return keys.any { LocalCredentialCipher.isLocal(strOr(it, "").orEmpty()) }
+    }
+
+    /**
      * 读凭据：缓存 → 软件密钥密文（`v2:`）→ Keystore 解密 → 明文旧值一次性迁移。
      *
      * `v2:` 必须**先**分流（见 [LocalCredentialCipher]）：它既不是 Keystore 密文形态、也不该落到

@@ -1,6 +1,7 @@
 package com.jinn.inputmethod
 
 import java.io.File
+import java.text.Normalizer
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -102,18 +103,31 @@ internal object ConfigCrypto {
         // 一趟扫描同时完成「全汉字 / 字数 / 是否同一个字重复」三件事：
         // 判重只需比较每个码点与第一个是否相同，不额外分配集合：
         // 两个标量即可，O(1) 额外内存。
+        // 字数按**归一后**的码点算：密码域已被限定为汉字，NFKC 只会把兼容表意字换成统一表意字，
+        // 逐码点折叠与整串归一结果一致，且不必把整串密码转成 String。
         var codePoints = 0
         var firstCp = -1
         var allSame = true
         var i = 0
         while (i < password.length) {
             val cp = Character.codePointAt(password, i)
+            i += Character.charCount(cp)
             if (Character.UnicodeScript.of(cp) != Character.UnicodeScript.HAN) {
                 return PasswordCheck.Invalid("备份密码只能用中文汉字（不含字母、数字、标点或空格）")
             }
-            if (firstCp < 0) firstCp = cp else if (cp != firstCp) allSame = false
-            codePoints++
-            i += Character.charCount(cp)
+            val folded = foldedCodePoint(cp)
+            if (folded == null) {
+                codePoints++
+                if (firstCp < 0) firstCp = cp else if (cp != firstCp) allSame = false
+            } else {
+                var k = 0
+                while (k < folded.length) {
+                    val fcp = folded.codePointAt(k)
+                    k += Character.charCount(fcp)
+                    codePoints++
+                    if (firstCp < 0) firstCp = fcp else if (fcp != firstCp) allSame = false
+                }
+            }
         }
         if (codePoints < MIN_PASSWORD_CHARS) {
             return PasswordCheck.Invalid("备份密码至少 $MIN_PASSWORD_CHARS 个汉字")
@@ -141,7 +155,7 @@ internal object ConfigCrypto {
         val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.ENCRYPT_MODE, deriveKey(password, salt, iterations), GCMParameterSpec(TAG_BITS, iv))
+            init(Cipher.ENCRYPT_MODE, normalizedKey(password, salt, iterations), GCMParameterSpec(TAG_BITS, iv))
         }
         val tmp = File(dest.parentFile, dest.name + ".tmp")
         try {
@@ -192,12 +206,30 @@ internal object ConfigCrypto {
      * 让人以为解出了一份「短一截但看着正常」的备份。这里手动 update/doFinal，
      * 让 GCM 的校验失败必定抛出并中断。
      *
+     * 密码先归一（NFKC）再派生密钥；归一形解不开时再按原文试一次，
+     * 兼容归一之前导出的旧包。两次尝试彼此独立，失败都先截断临时件再删除。
+     *
      * 明文的处理口径（写实）：解密过程会把中间明文写进同目录的 `dest.name + ".tmp"`，
      * 认证通过才改名到 [dest]；失败路径先**截断**该临时件再删除，删除失败留一条 W ——
      * 极端情况下（进程被杀 / 删除失败）可能残留一个空文件：配置包由
      * `ConfigBackupManager.cleanupStaleCache` 按前缀、词库由 `UserDictExport.cleanup` 按年龄兜底回收。
      */
     fun decrypt(src: File, dest: File, password: CharArray): Boolean = runCatching {
+        val normalized = normalizePassword(password)
+        try {
+            if (decryptOnce(src, dest, normalized)) return true
+            if (!password.contentEquals(normalized) && decryptOnce(src, dest, password)) return true
+            false
+        } finally {
+            normalized.fill('\u0000')
+        }
+    }.getOrElse {
+        Diagnostics.w("ConfigCrypto", "解密异常: ${it.javaClass.simpleName}")
+        false
+    }
+
+    /** 单次解密尝试：密码 [password] 应由调用方先归一（旧包兜底传原文）。 */
+    private fun decryptOnce(src: File, dest: File, password: CharArray): Boolean {
         val tmp = File(dest.parentFile, dest.name + ".tmp")
         try {
             src.inputStream().buffered(BUFFER_BYTES).use { raw ->
@@ -254,10 +286,50 @@ internal object ConfigCrypto {
             }
             return false
         }
-        true
-    }.getOrElse {
-        Diagnostics.w("ConfigCrypto", "解密异常: ${it.javaClass.simpleName}")
-        false
+        return true
+    }
+
+    /**
+     * 单个码点的 NFKC 折叠：只有该码点会被归一改变时才返回新串，否则返回 null。
+     *
+     * 逐码点折叠而不是整串 `Normalizer.normalize(CharSequence)`：后者必然生成一份
+     * 全长 `String`，与「密码不留不可擦除副本」的约定冲突。密码域已限定为汉字，
+     * NFKC 对汉字只做「兼容表意字 → 统一表意字」，逐码点等价。
+     */
+    private fun foldedCodePoint(cp: Int): String? {
+        val one = String(Character.toChars(cp))
+        val folded = Normalizer.normalize(one, Normalizer.Form.NFKC)
+        return if (folded == one) null else folded
+    }
+
+    /**
+     * 密码归一（NFKC）：兼容汉字写法与标准写法派生出同一密钥，换输入法 / 换设备仍能解包。
+     *
+     * 结果写进新数组，调用方负责在用完后清零；旧包直接用原文派生密钥，
+     * 解密先看归一形，失败再按原文试一次（见 [decrypt]）。
+     */
+    private fun normalizePassword(password: CharArray): CharArray {
+        val out = CharArray(password.size * 2)
+        var n = 0
+        var i = 0
+        while (i < password.size) {
+            val cp = Character.codePointAt(password, i)
+            i += Character.charCount(cp)
+            val folded = foldedCodePoint(cp) ?: String(Character.toChars(cp))
+            folded.toCharArray(out, n)
+            n += folded.length
+        }
+        return out.copyOf(n)
+    }
+
+    /** 归一后派生密钥，并立即清零归一副本。 */
+    private fun normalizedKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val normalized = normalizePassword(password)
+        return try {
+            deriveKey(normalized, salt, iterations)
+        } finally {
+            normalized.fill('\u0000')
+        }
     }
 
     private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
