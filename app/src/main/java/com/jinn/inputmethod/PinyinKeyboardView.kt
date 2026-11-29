@@ -1425,7 +1425,15 @@ class PinyinKeyboardView @JvmOverloads constructor(
                             // 层值相等不代表中途没切过：切走又切回会让层值复原，代次却已 +2。
                             if (longPressEpochUnchanged(g.epochAtDown, layerEpoch)) {
                                 g.consumed = true
-                                listener?.onCommitText(c.uppercaseChar().toString())
+                                val upper = c.uppercaseChar().toString()
+                                // 搜索态与点击路径同口径（见 onLetterPressed 的英文分支）：字母进搜索框。
+                                // 直接 onCommitText 会把大写字母写进宿主输入框（用户在搜剪贴板，正文却多了个字母）。
+                                // 到点才判（不在 DOWN 时判）：计时期间面板可能被关掉 / 打开。
+                                if (isPanelSearch()) {
+                                    searchPanel?.appendSearch(upper)
+                                } else {
+                                    listener?.onCommitText(upper)
+                                }
                             }
                         }
                     }
@@ -4169,7 +4177,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 只消费候选词实际对应的拼音区间（Pinyin Span），剩余拼音保留在
      * [composing] 中继续参与候选匹配（Residual Pinyin Rematching）。
      *
-     * 双拼按键换算：两键一音节，消费 k 个音节即删除前 2k 个按键。
+     * 双拼按键换算：按 [Shuangpin.toQuanpin] 的两键分组，把消费的全拼字符数映射回按键数。
      *
      * @return true 表示拼音已全部消费；false 表示存在残码，候选栏应立即重查
      */
@@ -4181,7 +4189,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
             return true
         }
         if (shuangpinMode) {
-            val keys = (consumption.syllables * 2).coerceAtMost(composing.length)
+            // 按 toQuanpin 的两键分组把全拼消费量换回按键数（两个双拼音节可能被重切成一个全拼音节，
+            // 不能用「音节数 × 2」，见 Shuangpin.keysForQuanpinChars）
+            val keys = Shuangpin.keysForQuanpinChars(composing.toString(), scheme, consumption.quanpinChars)
+                .coerceAtMost(composing.length)
             composing.delete(0, keys)
         } else {
             composing.delete(0, consumption.quanpinChars)
@@ -6095,7 +6106,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     /**
-     * 停掉退格连删循环（含双击后的长按清空），并复位全部触摸态（退格按下态、字母键按住计数）。
+     * 停掉退格连删循环（含双击后的长按清空），并复位全部触摸态（退格按下态、字母键按住计数、
+     * 待触发的长按转大写）。
      * 名字只说了退格，是因为这是它最早的职责；改名会造出新的悬空引用（守卫锚点与本册历史原文都按名引用），
      * 故按既有判例保留旧名，职责以本段为准（命名债的处置见附录 B 的 `B-259`）。
      *
@@ -6116,6 +6128,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 一直为真 ⇒ 定时换肤每一拍都判「用户按着键」静默延后，直到视图哪天被 detach。
         // 这与本条要修的方向相反：那边怕延后不够，这边怕延后到永远。
         pressedKeyPointers = 0
+        // 待触发的小写长按转大写同属「按住态」：收起键盘（onFinishInputView）只走到这里、不 detach，
+        // 计时器留着会在键盘收起后照样回调，把一个大写字母塞进当时的输入框。
+        cancelAllLongPresses()
     }
 
     private companion object {
