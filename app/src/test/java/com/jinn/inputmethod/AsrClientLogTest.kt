@@ -1,6 +1,8 @@
 package com.jinn.inputmethod
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -39,5 +41,24 @@ class AsrClientLogTest {
     @Test
     fun 没有协议头时只截查询串() {
         assertEquals("nas.local:6016", loggableUrl("nas.local:6016?token=x"))
+    }
+
+    @Test
+    fun 地址打印经loggableUrl收口() {
+        val src = TestSources.codeSource("AsrClient.kt")
+        assertFalse("beginTask 不得打印原始 target（含 token）", "url=\$target" in src)
+        assertFalse("onOpen 不得打印原始 connectedUrl", "onOpen: \$connectedUrl" in src)
+        assertEquals(
+            "target 的三处打印都要套 loggableUrl",
+            3,
+            Regex(Regex.escape("loggableUrl(target)")).findAll(src).count(),
+        )
+        assertEquals(
+            "connectedUrl 的三处打印都要套 loggableUrl",
+            3,
+            Regex(Regex.escape("loggableUrl(connectedUrl)")).findAll(src).count(),
+        )
+        val bare = src.lines().filter { ("\$target" in it || "\$connectedUrl" in it) && "loggableUrl(" !in it }
+        assertTrue("打印地址的行必须套 loggableUrl，发现：\$bare", bare.isEmpty())
     }
 }

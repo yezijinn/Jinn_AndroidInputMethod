@@ -150,7 +150,7 @@ class AsrClient(
         // 用户在设置页改了地址后保存，旧连接仍指向旧地址：检测到变化后强制重连，
         // 避免录音被发到旧服务器又收不到结果
         if (target != connectedUrl) {
-            Log.i(TAG, "beginTask: 检测到地址变更 $connectedUrl → $target，强制重连")
+            Log.i(TAG, "beginTask: 检测到地址变更 ${loggableUrl(connectedUrl)} → ${loggableUrl(target)}，强制重连")
             connect(force = true, userInitiated = true)
             return null
         }
@@ -163,7 +163,7 @@ class AsrClient(
         sendingTask = taskId
         acceptingTask = taskId
         timeStart = System.currentTimeMillis() / 1000.0
-        Diagnostics.i(TAG, "beginTask: $taskId url=$target")
+        Diagnostics.i(TAG, "beginTask: $taskId url=${loggableUrl(target)}")
         Log.i(TAG, "beginTask: $taskId")
         return taskId
     }
@@ -376,8 +376,8 @@ class AsrClient(
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (webSocket !== socket) return
-            Diagnostics.i(TAG, "onOpen: $connectedUrl")
-            Log.i(TAG, "onOpen: $connectedUrl")
+            Diagnostics.i(TAG, "onOpen: ${loggableUrl(connectedUrl)}")
+            Log.i(TAG, "onOpen: ${loggableUrl(connectedUrl)}")
             reconnectAttempt = 0
             reconnectHandler.removeCallbacks(reconnectRunnable)
             updateState(LinkState.ONLINE, null)
@@ -410,13 +410,14 @@ class AsrClient(
             if (webSocket !== socket) return
             // 网络异常照样进日志：`t.message` 先刮再拼 —— `unexpected url: …` / `Expected URL scheme …`
             // 会把用户填的地址（乃至地址里的凭据）原样抄进 message，而日志会随诊断包外发
+            // 刮两道：`scrub` 认鉴权前缀与键值对，userinfo（`ws://u:p@host`）由 `redactUrlSecrets` 兜
+            val reason = SpeechErrorText.scrub(t.message)?.let(Diagnostics::redactUrlSecrets)
             Diagnostics.e(
                 TAG,
-                "onFailure: ${t.javaClass.simpleName} ${SpeechErrorText.scrub(t.message)} " +
-                    "response=${response?.code}",
+                "onFailure: ${t.javaClass.simpleName} $reason response=${response?.code}",
                 t,
             )
-            Log.w(TAG, "onFailure: ${t.javaClass.simpleName} ${SpeechErrorText.scrub(t.message)}")
+            Log.w(TAG, "onFailure: ${t.javaClass.simpleName} $reason")
             socket = null
             sendingTask = null
             acceptingTask = null

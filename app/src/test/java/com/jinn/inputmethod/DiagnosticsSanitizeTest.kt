@@ -451,4 +451,54 @@ class DiagnosticsSanitizeTest {
         assertTrue("首字节即 LF 时跳过该空行", (mark + "A".toByteArray()).contentEquals(alignBundleTailToLineStart(leadLf, mark)))
     }
 
+    @Test
+    fun `logcat出口抹掉查询串凭据且幂等`() {
+        val tokenUrl = "ws://h:6016/?token=abc123"
+        val once = Diagnostics.redactUrlSecrets(tokenUrl)
+        assertFalse("token 值不得进 adb 日志", once.contains("abc123"))
+        assertTrue("键名与分隔符保留", once.contains("?token=****"))
+        assertEquals("再跑一次结果不变", once, Diagnostics.redactUrlSecrets(once))
+
+        val caseInsensitive = Diagnostics.redactUrlSecrets("https://h/x?Access_Token=S3CRET&Key=k")
+        assertFalse("键名大小写不敏感", caseInsensitive.contains("S3CRET") || caseInsensitive.contains("=k"))
+        assertTrue(caseInsensitive.contains("Access_Token=****"))
+        assertTrue(caseInsensitive.contains("Key=****"))
+    }
+
+    @Test
+    fun `logcat出口抹掉任意scheme的userinfo且不动普通正文`() {
+        val withInfo = Diagnostics.redactUrlSecrets("ws://u:p@h/x")
+        assertFalse("userinfo 密码不得残留", withInfo.contains(":p@"))
+        assertTrue(withInfo.contains("ws://****@h/x"))
+        assertEquals("再跑一次结果不变", withInfo, Diagnostics.redactUrlSecrets(withInfo))
+
+        assertEquals("普通路径原样返回", "path=a/b", Diagnostics.redactUrlSecrets("path=a/b"))
+        assertEquals("非敏感键值原样返回", "mode=fast", Diagnostics.redactUrlSecrets("mode=fast"))
+    }
+
+    @Test
+    fun `logcat出口确实套用了脱敏护栏`() {
+        val src = TestSources.codeSource("Diagnostics.kt")
+        assertTrue("log() 出口必须先脱敏再交给 Log.*", "val safeMsg = redactUrlSecrets(msg)" in src)
+        assertTrue(
+            "V/D/I/W/E 五路都用脱敏正文",
+            "'V' -> Log.v(tag, safeMsg)" in src &&
+                "else -> Log.e(tag, logMsg)" in src,
+        )
+        assertTrue(
+            "Throwable 堆栈先脱敏再并入 logcat 正文，不能直接交给 Log.e",
+            "redactSensitive(stackTraceOf(tr))" in src,
+        )
+        assertFalse("不得回退成把原文直接交给 logcat", "Log.i(tag, msg)" in src)
+        assertFalse("不得把未脱敏 Throwable 直接交给 Log.e", "Log.e(tag, safeMsg, tr)" in src)
+    }
+
+    @Test
+    fun `落盘护栏同样抹掉ws地址里的凭据`() {
+        val out = Diagnostics.redactSensitive("connect: ws://u:p@h:6016/x?token=abc123 失败")
+        assertFalse("userinfo 密码不得残留", out.contains(":p@"))
+        assertFalse("短值 query 也不得残留", out.contains("abc123"))
+        assertTrue("键名保留便于对照", out.contains("?token=****"))
+    }
+
 }
