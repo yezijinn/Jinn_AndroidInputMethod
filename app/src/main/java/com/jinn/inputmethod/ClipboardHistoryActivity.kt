@@ -1408,7 +1408,7 @@ class ClipboardHistoryActivity : ComponentActivity() {
                 ClipboardImageAction.MoveToGallery ->
                     when (ClipboardImageExport.moveToGalleryFolder(this, item, bytes)) {
                         ClipboardImageExport.MoveResult.Ok -> {
-                            // 写成功才删历史（行 + 自己的两个文件；GC 的保护窗会留下 ≤10 分钟）
+                            // 写成功才删历史（行 + 自己的两个文件由 deleteFor 精准删除，不留孤儿）
                             db.delete(item.id)
                             ClipboardImageFiles.deleteFor(this, item.contentHash)
                             refresh = true
