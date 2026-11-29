@@ -72,6 +72,29 @@ object InputFieldPrivacy {
     }
 
     /**
+     * `ClipDescription.EXTRA_IS_SENSITIVE` 的字面值。
+     *
+     * 平台常量是 API 33 引入的内联字符串，直接引用要吞 `InlinedApi`；写在 extras 里的只是一个
+     * 普通键，旧系统忽略、不会出错，所以按字面值写（单测与平台常量对拍，防手抖）。
+     */
+    const val CLIP_EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+    /**
+     * 「复制选区」写系统剪贴板时是否打敏感标记。
+     *
+     * 判据与翻译 / 录音同一支 [blocksTranslation]（口令变体 + 宿主声明「不要个性化学习」）：
+     * 这两类框里复制出来的多半就是口令本身，不打标记时系统剪贴板预览会明文显示，
+     * `ClipboardController` 也会把它落进历史（面板可列、可搜、一键粘贴）。
+     * 不用更宽的 [suppressLearning]：浏览器搜索框带 `NO_SUGGESTIONS` / `TYPE_NULL`，
+     * 拿它打标记会让整类宿主里复制的普通文字都进不了历史。
+     *
+     * 只打标记、**不禁止复制**：在密码框里全选复制（挪到密码管理器、核对生成的口令）是正当操作，
+     * 拦掉只会让用户觉得键坏了。
+     */
+    fun marksCopySensitive(inputType: Int?, imeOptions: Int = 0): Boolean =
+        blocksTranslation(inputType, imeOptions)
+
+    /**
      * 是否是**数字 / 日期类**输入框（这类框不接受译文 ⇒ 发了也白花）。
      *
      * 与 [blocksTranslation] 严格分开：那个函数的宗旨是「只拦真正的口令框」，而本条是
