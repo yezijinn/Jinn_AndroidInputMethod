@@ -148,7 +148,8 @@ internal object StorageUsage {
         )
         item("剪贴板历史", "在「剪贴板历史」页管理（容量上限见该页）", scan(File(data, "databases"), claimed))
         // 剪贴板图片（2026-10-10 起）：原图与缩略图都加密落在这里，体积可与数据库一个量级
-        // （单张上限默认 20MB、总上限 200MB）—— 不单列的话它会混进「其他」，用户既看不到也管不了
+        // （单张上限默认 20MB、总上限 200MB，见 ClipboardPrefs.DEFAULT_IMAGE_ITEM_MB /
+        // DEFAULT_IMAGE_TOTAL_MB）—— 不单列的话它会混进「其他」，用户既看不到也管不了
         item(
             "剪贴板图片",
             "复制的图片（原图与缩略图都加密）" +
