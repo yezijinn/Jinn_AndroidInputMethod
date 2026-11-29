@@ -590,6 +590,17 @@ class UserFrequencyTest {
         dir.deleteRecursively()
     }
 
+    /** 无 `# jinn user_freq v1` 头的内容不得当旧明文（L-1559）：读不出就报读不出，原文件不动 */
+    @Test
+    fun 无头词频按读不出处理且不覆盖原文件() {
+        val f = File.createTempFile("jinn-freq-nohead-plain", ".txt").apply { deleteOnExit() }
+        f.writeText("旧词\t3.000\t${today()}\n")
+        val before = f.readBytes()
+        assertNull("无头 ⇒ 不得当旧明文读出", UserFrequency.readPlainOrMigrate(f))
+        assertArrayEquals("内容不得被改写", before, f.readBytes())
+        assertNull("备份导出同样不认无头内容", UserFrequency.readTextForBackup(f))
+    }
+
     /** 首行标识被删的密文词频仍读得出来，且读时顺手补回标识（与台账 N3 同型） */
     @Test
     fun 首行标识被删的密文词频仍可读并补回标识() {

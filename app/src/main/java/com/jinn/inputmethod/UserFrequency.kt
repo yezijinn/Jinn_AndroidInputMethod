@@ -753,7 +753,12 @@ internal object UserFrequency {
                 Diagnostics.w(TAG, "用户词频读取跳过：词面密钥不可用")
                 return null
             }
-            // 旧版明文：密钥暂时不可用也能读，只是这次迁不了
+            // 旧版明文只在带显式头时认（L-1559）：无头内容同样可能读不了，不能拿来覆盖或当词频
+            if (!raw.startsWith(HEADER)) {
+                Diagnostics.w(TAG, "用户词频无旧版明文头，按读不出处理")
+                return null
+            }
+            // 带头的旧版明文：密钥暂时不可用也能读，只是这次迁不了
             return raw
         }
         val plain = decryptDoc(raw, key)
@@ -773,6 +778,12 @@ internal object UserFrequency {
             return null
         }
         // 旧版明文首行 `# jinn user_freq v1`：一次性迁移成密文（保留原文内容不变）
+        // 无头内容不在此列（L-1559）：它既没通过解密、又不是已知旧格式，只能按读不出处理，
+        // 否则损坏密文的残片会被当成明文迁移，再写进内存覆盖真实词频
+        if (!raw.startsWith(HEADER)) {
+            Diagnostics.w(TAG, "用户词频格式不认识（无加密头、非记录形态、无旧版明文头），按读不出处理")
+            return null
+        }
         if (writeEncryptedAtomically(f, raw, key)) {
             Diagnostics.i(TAG, "用户词频已迁移为加密格式")
         }
@@ -817,7 +828,9 @@ internal object UserFrequency {
         if (!file.isFile) return ""
         val raw = runCatching { file.readText() }.getOrNull() ?: return null
         if (raw.isEmpty()) return ""
-        if (!raw.startsWith(ENC_HEADER) && !LedgerCrypto.looksLikeRecords(raw)) return raw
+        // 只认显式旧头（L-1559）：无头内容当明文导出，等于把损坏密文的残片写进备份包
+        if (raw.startsWith(HEADER)) return raw
+        if (!raw.startsWith(ENC_HEADER) && !LedgerCrypto.looksLikeRecords(raw)) return null
         val key = dataKey(file) ?: return null
         return decryptDoc(raw, key)
     }
