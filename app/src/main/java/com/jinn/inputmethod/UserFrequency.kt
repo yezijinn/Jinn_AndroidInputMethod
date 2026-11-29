@@ -45,7 +45,7 @@ internal object UserFrequency {
     internal const val FILE_NAME = "user_freq.txt"
 
     /** 旧版明文表头（也是加密后明文正文的首行；备份包里的形态没变） */
-    private const val HEADER = "# jinn user_freq v1"
+    internal const val HEADER = "# jinn user_freq v1"
 
     /** 加密文件的首行标识（迁移判据；与台账的 `#jinn-picks1` 各自成一份格式） */
     internal const val ENC_HEADER = "#jinn-freq1"

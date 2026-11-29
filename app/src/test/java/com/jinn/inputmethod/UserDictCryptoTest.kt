@@ -1041,6 +1041,44 @@ class UserDictCryptoTest {
         )
     }
 
+    /**
+     * 密钥件缺失时不得把旧版明文当孤儿搬走。
+     *
+     * 搬走的明文既解不开（无密钥）又留在 `ledger_orphan/`，等于把词表永久埋掉；
+     * 留在原地时读取侧还能按旧头迁移成密文。
+     */
+    @Test
+    fun 密钥件缺失时旧明文不被搬进孤儿目录() {
+        val dir = tmp.newFolder()
+        val picks = File(dir, SelectionLedger.FILE_NAME)
+            .apply { writeText("# jinn picks v1\n五湖\twu hu\n") }
+        val freq = File(dir, UserFrequency.FILE_NAME)
+            .apply { writeText("# jinn user_freq v1\n五湖\t1\t20000\n") }
+
+        val blocked = LedgerCrypto.orphanExistingData(dir)
+
+        assertFalse("没有密文 ⇒ 允许新建密钥", blocked)
+        assertTrue("明文台账应留在原地", picks.isFile)
+        assertTrue("明文字频应留在原地", freq.isFile)
+        assertFalse("不该建孤儿目录", File(dir, LedgerCrypto.ORPHAN_DIR).exists())
+    }
+
+    /** 旧版本搬进孤儿目录的明文副本要清掉；解不开的密文原样保留 */
+    @Test
+    fun 孤儿目录里的旧明文副本被清掉而密文保留() {
+        val dir = tmp.newFolder()
+        val box = File(dir, LedgerCrypto.ORPHAN_DIR).apply { mkdirs() }
+        val plain = File(box, SelectionLedger.FILE_NAME + ".orphan")
+            .apply { writeText("# jinn picks v1\n五湖\twu hu\n") }
+        val cipher = File(box, UserFrequency.FILE_NAME + ".orphan")
+            .apply { writeText(LedgerCrypto.HEADER + "\nAAAA:BBBB\n") }
+
+        LedgerCrypto.pruneOrphanedPlaintext(dir)
+
+        assertFalse("明文副本应被删除", plain.exists())
+        assertTrue("密文仍需保留待人工处理", cipher.isFile)
+    }
+
     private companion object {
         /** 与 `ConfigCryptoTest` 同口径：低于解密端下限（10 万）的包会被直接拒收 */
         const val FAST_ITERATIONS = 100_000

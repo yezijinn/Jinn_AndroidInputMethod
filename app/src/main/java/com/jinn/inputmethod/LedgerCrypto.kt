@@ -322,6 +322,7 @@ internal object LedgerCrypto {
      */
     private fun loadOrCreate(dir: File): SecretKey? {
         resolveCountForTest++
+        pruneOrphanedPlaintext(dir)
         val file = File(dir, KEY_FILE)
         if (file.isFile && file.length() > 0L) {
             val stored = runCatching { file.readBytes() }.getOrElse {
@@ -371,12 +372,14 @@ internal object LedgerCrypto {
      * 调用方往下走「没有数据 ⇒ 生成新 DEK」，随后把新密钥的记录追加进那份解不开的旧文件，
      * 一份文件两种密钥 —— 正是本函数要防的那种数据损坏。改名不是前提，**数据还在**才是。
      */
-    private fun orphanExistingData(dir: File): Boolean {
+    internal fun orphanExistingData(dir: File): Boolean {
         var moved = false
         var blocked = false
         for (name in PROTECTED_FILES) {
             val f = File(dir, name)
             if (!f.isFile || f.length() == 0L) continue
+            // 旧版明文不属于「解不开的密文」：留在原地，由各读取侧按旧头迁移；搬走只会让词表永久失读
+            if (isLegacyPlainFile(f)) continue
             val dest = orphanTarget(dir, f)
             val ok = runCatching { java.nio.file.Files.move(f.toPath(), dest.toPath()) }.isSuccess
             if (ok) {
@@ -396,6 +399,34 @@ internal object LedgerCrypto {
         }
         if (moved) orphaned = true
         return moved || blocked
+    }
+
+    /** 有过明文年代的两种文件头：台账 / 词频（自造词组表从一开始就是密文） */
+    private val LEGACY_HEADERS = listOf(SelectionLedger.LEGACY_HEADER, UserFrequency.HEADER)
+
+    /**
+     * 旧版明文：首个非空行等于旧头，且正文不是密文行。
+     *
+     * 只看头会把「头还在、正文已加密」的坏件误判为明文，那类必须进孤儿目录。
+     */
+    internal fun isLegacyPlainFile(f: File): Boolean = runCatching {
+        val text = f.readText(Charsets.UTF_8)
+        val first = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+        first != null && first in LEGACY_HEADERS && !looksLikeRecords(text)
+    }.getOrDefault(false)
+
+    /**
+     * 清掉孤儿目录里的**旧明文副本**。
+     *
+     * 旧版本把无密钥的旧明文也搬进 [ORPHAN_DIR]；明文不属于「解不开的原样保留」，
+     * 留着只是把词表平铺在文件系统里。读取侧每次解析密钥前顺手清一次。
+     */
+    internal fun pruneOrphanedPlaintext(dir: File) {
+        val files = File(dir, ORPHAN_DIR).listFiles() ?: return
+        for (f in files) {
+            if (!f.isFile || !isLegacyPlainFile(f)) continue
+            if (f.delete()) Diagnostics.w(TAG, "删除孤儿目录里的旧明文副本: ${f.name}")
+        }
     }
 
     private fun orphanTarget(dir: File, src: File): File {

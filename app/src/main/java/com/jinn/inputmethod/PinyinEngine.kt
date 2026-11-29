@@ -2978,8 +2978,8 @@ object PinyinEngine {
      * 依据候选实际绑定的拼音确定消费范围，不按字符串长度猜测：
      *  1. 词语候选：词→拼音反向索引 [wordToPinyin] 与输入做音节对齐前缀匹配
      *     （ue/ve 变体兼容）；补全型候选（词拼音以整个输入为前缀，如 nim→你们）消费全部输入；
-     *  2. 单字候选：在音节切分中定位首个含该字的音节，消费到该音节结束；
-     *     来自末尾未完成音节前缀联想的单字消费全部输入；
+     *  2. 单字候选：按展示序定位首个含该字的音节（音节内精确优先、再模糊变体），
+     *     消费到该音节结束；来自末尾未完成音节前缀联想的单字消费全部输入；
      *  3. 兜底（无法确定区间）：消费全部输入，等价旧的清空行为，不产生错误残码。
      */
     fun consumption(input: String, candidate: String): Consumption {
@@ -3029,29 +3029,24 @@ object PinyinEngine {
         //    渲染出来的那一条其实来自后一音节，而消费仍钉在靠前音节 ⇒ 点击后残码多留一个音节。
         //    也不能直接复用 [displayTake]：它会按「只使用繁体字」把字替换成繁体，而这里要比的是简体键。
         if (key.length == 1) {
-            // 2a) 先按用户实际输入的精确音节找：与历史行为一致（找到的那个「展示序首个」不因截断而变）。
+            // 2) 单字候选：按**展示序**逐音节找首个含该字的音节，找到即消费到该音节结束。
+            //     每个音节内先查精确字表、再查模糊变体 —— 顺序不能反过来：输入 zangzhang 且开着
+            //     z/zh 模糊时，「张」既在第二音节（精确 zhang）也可能经模糊变体挂在第一音节，
+            //     而展示序里它属于先出现的那组；先扫完全部精确音节会把消费钉到第二音节、
+            //     把第一段残码一起清掉。
             //     字表统一是 v 型键（lve / nve），而全拼按键与双拼（lt / nt）给出的都是 ue 型
             //     ⇒ 与 [charsFor] 同口径地连对偶键一起查：只查实际输入的键时，`luema` 选「略」
-            //     会落到步骤 3 兜底「消费全部」、把残码 ma 一起清掉（`lvema` 打同一候选却是 (3,1)，
+            //     会落到兜底「消费全部」、把残码 ma 一起清掉（`lvema` 打同一候选却是 (3,1)，
             //     见 BUG.md L-66）。
             var acc = 0
             for ((i, syl) in syllables.withIndex()) {
                 acc += syl.length
-                if (charsFor(syl).take(MAX_CHARS).contains(key)) {
-                    return Consumption(acc, i + 1)
-                }
-            }
-            // 2b) 再看模糊音变体：变体字（输入 zang 时的「张」）同样只覆盖它由之派生的那个音节，
-            //     落到兜底「消费全部」会把后面的残码一起清掉（精确字却能保留残码）。
-            //     截断口径与展示侧的模糊变体出口一致（那里用的是 MAX_FUZZY_CHARS，见候选组装处）。
-            if (fuzzyMask != FuzzyPinyin.NONE) {
-                acc = 0
-                for ((i, syl) in syllables.withIndex()) {
-                    acc += syl.length
-                    val hit = FuzzyPinyin.variantsOf(syl, fuzzyMask) { validSyllables.contains(it) }
+                if (charsFor(syl).take(MAX_CHARS).contains(key)) return Consumption(acc, i + 1)
+                // 模糊变体的截断口径与展示侧一致（那里用 MAX_FUZZY_CHARS，见候选组装处）
+                if (fuzzyMask != FuzzyPinyin.NONE &&
+                    FuzzyPinyin.variantsOf(syl, fuzzyMask) { validSyllables.contains(it) }
                         .any { charsFor(it).take(MAX_FUZZY_CHARS).contains(key) }
-                    if (hit) return Consumption(acc, i + 1)
-                }
+                ) return Consumption(acc, i + 1)
             }
             // 来自末尾未完成音节的前缀联想 → 消费全部输入
             if (partial.isNotEmpty()) return Consumption(input.length, syllables.size)
