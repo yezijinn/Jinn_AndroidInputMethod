@@ -11,7 +11,8 @@ import java.io.File
  * 存储：`filesDir/user_phrases.txt`，整份 AES-256-GCM，复用 [LedgerCrypto] 的 DEK；
  * 首行 `#jinn-phrase1`，其后一行密文，明文每行 `词<TAB>拼音键<TAB>权重`。
  * 空文件 / 只有首行标识按空表处理；首行标识丢了但有密文行时照常解密（下次写盘补回）。
- * 读不出 / 密钥不可用 / 解不开 / 认不出的非空内容一律置 loadBlocked：按空表处理且不覆盖。
+ * 格式认不出的非空内容移入 `ledger_orphan/` 留档后按空表继续：原文件不丢，表也不会被永久卡死。
+ * 读不出 / 密钥不可用 / 解不开仍置 loadBlocked：按空表处理且不覆盖。
  * 本表生来就是密文格式，没有旧版明文要迁移。
  * 不进系统备份 / 配置包 / 诊断包；随应用卸载清除。
  *
@@ -69,8 +70,8 @@ internal object UserPhrases {
         // 一条记录行都没有的非空内容不是本表写出来的，同样不许覆盖
         val records = lines.filter { it.startsWith(LedgerCrypto.RECORD_PREFIX) }
         if (records.isEmpty()) {
-            loadBlocked = true
-            Diagnostics.w("UserPhrases", "自造词组表格式不认识，按空表处理且不覆盖")
+            val moved = quarantine(f)
+            Diagnostics.w("UserPhrases", "自造词组表格式不认识，已移入孤儿目录（${if (moved) "成功" else "失败"}），按空表继续")
             return@synchronized
         }
         val key = keyForTest ?: LedgerCrypto.dataKey(f.parentFile)
@@ -134,6 +135,16 @@ internal object UserPhrases {
             save(f)
         }
     }
+
+    /** 格式认不出：原文件移进 `ledger_orphan/` 留档；失败也不阻断本次按空表继续。 */
+    private fun quarantine(f: File): Boolean = runCatching {
+        val dir = File(f.parentFile, "ledger_orphan").apply { mkdirs() }
+        val target = File(dir, f.name + ".bad").let {
+            if (it.exists()) File(dir, f.name + "-" + System.currentTimeMillis() + ".bad") else it
+        }
+        java.nio.file.Files.move(f.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        true
+    }.getOrDefault(false)
 
     /** 立即写盘：只在成词时调用，频率低；写失败留 W，不抛。 */
     private fun save(f: File) {

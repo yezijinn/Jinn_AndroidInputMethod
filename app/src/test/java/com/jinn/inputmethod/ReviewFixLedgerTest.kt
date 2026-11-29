@@ -159,15 +159,16 @@ class ReviewFixLedgerTest {
     }
 
     @Test
-    fun `自造词表格式认不出时不得被offer覆盖`() {
+    fun `自造词表格式认不出时移入孤儿目录并按空表继续`() {
         val f = phraseFile()
         val body = "风曳\tfengye\t3.000\n"
         f.writeText(body, Charsets.UTF_8)
         UserPhrases.setKeyForTest(key)
         UserPhrases.loadFromFile(f, enabled = true)
         UserPhrases.offer("新词", "xinci")
-        assertEquals("认不出的非空内容不许覆盖", body, f.readText(Charsets.UTF_8))
-        assertTrue(UserPhrases.forPinyin("xinci").isEmpty())
+        assertEquals("原文件留档不丢", body, File(f.parentFile, "ledger_orphan").resolve(f.name + ".bad").readText(Charsets.UTF_8))
+        assertEquals("格式认不出不再永久阻塞", listOf("新词"), UserPhrases.forPinyin("xinci"))
+        assertTrue("新表已按标准格式落盘", f.readText(Charsets.UTF_8).startsWith(UserPhrases.HEADER + "\n"))
     }
 
     @Test

@@ -993,7 +993,8 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
      * 收藏软上限：条数 / 字节任一超限即淘汰**最旧**收藏（用户可调，见 [ClipboardPrefs]）。
      *
      * 字节分两本账（见 [favoriteOverflowIds]）：文本收藏对 [ClipboardPrefs.favoriteMaxBytes]，
-     * 收藏图片对 [ClipboardPrefs.imageMaxBytes]。早先两类合算一个文本预算 ⇒ 收藏几张照片
+     * 收藏图片对 `min(图片总预算, 收藏上限)`——只按图片总预算时，默认 200MB 的图片账远宽于
+     * 25MB 的文本账，收藏几张照片仍会把文本收藏挤空。早先两类合算一个文本预算 ⇒ 收藏几张照片
      * （单张可达 20MB，默认收藏体积 25MB）后随便复制一条文本，就按最旧顺序把全部文本收藏删光 ——
      * 文本行每条只释放几百字节，删到最后也落不回预算，而 README 承诺图片与文本容量各自独立。
      *
@@ -1009,7 +1010,8 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         val prefs = ClipboardPrefs.of(appContext)
         val maxItems = prefs.favoriteMaxItems
         val maxBytes = prefs.favoriteMaxBytes
-        val maxImageBytes = prefs.imageMaxBytes
+        // 图片账不能宽于收藏总账：`favoriteMaxBytes` 已按「总量 / 4」收口，再与图片预算取小
+        val maxImageBytes = minOf(prefs.imageMaxBytes, prefs.favoriteMaxBytes)
         // 入库热路径：先聚合判超限，未超限直接短路，省收藏行回传与 ClipboardRowSize 分配。
         // 判据与 favoriteOverflowIds 同源：COUNT 对齐行数，两条 SUM(CASE) 分别对齐文本 / 图片字节和。
         readableDatabase.rawQuery(

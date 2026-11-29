@@ -130,17 +130,20 @@ class UserPhrasesTest {
     }
 
     @Test
-    fun 表格式不符时按空表处理且不覆盖原文件() {
+    fun 表格式不符时移入孤儿目录并按空表继续() {
         val f = file()
         UserPhrases.setKeyForTest(key)
         UserPhrases.loadFromFile(f, enabled = true)
         UserPhrases.offer("风曳", "fengye")
         assertTrue("先确认盘上已有合法表", f.readText().startsWith("#jinn-phrase1"))
-        // 抹掉格式头：下一次装载必须进「阻塞」态，而不是「空表 + 允许写」
+        // 抹掉格式头：原文件留档，本次按空表继续，不再永久阻塞
         f.writeText("不是头的乱码\n")
         UserPhrases.loadFromFile(f, enabled = true)
         UserPhrases.offer("你好", "nihao")
-        assertEquals("格式不符时不得用一条覆盖整表", "不是头的乱码\n", f.readText())
+        val orphan = File(f.parentFile, "ledger_orphan").resolve(f.name + ".bad")
+        assertEquals("原文件留档不丢", "不是头的乱码\n", orphan.readText())
+        assertEquals("格式不符不再永久阻塞", listOf("你好"), UserPhrases.forPinyin("nihao"))
+        assertTrue("新表按标准格式落盘", f.readText().startsWith("#jinn-phrase1"))
         UserPhrases.setKeyForTest(null)
     }
 }
