@@ -271,14 +271,6 @@ private const val LOG_SEGMENTS_KEPT = 2
         // （2026-10-02 修复 L-312 未覆盖的第三种形态）。AccessKey**Secret** 是高熵随机串，
         // 与哈希同形，仍按上面的原口径不覆盖 —— 靠调用点自律 + 失败体只记结构化摘要挡住。
         Regex("(?<![A-Za-z0-9_])LTAI[A-Za-z0-9]{8,}"),
-        // URL query 里的签名 / 凭据参数形态（2026-10-03，L-497）：百度系把 `appid` / `sign`
-        // 直接放在 query 上（同一条 query 里的 `q` 还是**用户正文**），阿里云用 `AccessKeyId` ——
-        // 脱敏表不认这些形态时，任何一处打印 URL（或异常 message 内嵌 URL）都会把签名与正文带出去。
-        // 约定不变：打印一律用 `host + encodedPath`（现有调用点已是这个口径），这里再加一道网。
-        // `client_id` / `client_secret`（2026-11-03 复审）：百度换 token 的两个参数带 `client_` 前缀，
-        // 而本规则要求参数名紧跟在 `?`/`&` 之后且是裸名 —— 少这两项时 `&client_secret=…` 整条
-        // 不匹配（`secret` 前面隔着 `client_`），回显地址就会把 AK/SK 带进日志。
-        Regex("(?i)[?&](client_secret|client_id|sign|signature|sig|appid|app_id|accesskeyid|access_key_id|secret|secretkey|api_key|apikey|key|token|access_token|password|pwd)=[^&\\s]{4,}"),
         // 「Authorization: <token>」的**非 Bearer** 形态（部分网关用 `Authorization: <key>` 或
         // `X-Api-Key: <key>`，压根不带 Bearer 前缀）—— 原表只认 `Bearer\s+\S{12,}`（2026-10-03，L-668）
         // 头名把项目自己在用的也列全（BUG.md L-1072）：AzureTranslator 发的是
@@ -291,6 +283,36 @@ private const val LOG_SEGMENTS_KEPT = 2
         // URL 的 userinfo 形态（`https://user:pass@host/`）—— 凭据藏在 URL 里，任何一处打印完整 URL 都会带走它
         Regex("(?i)https?://[^/\\s:@]+:[^/\\s@]+@"),
         )
+
+    /** userinfo 段（`scheme://user:pass@`）：凭据藏在 URL 里，任何出口都要先抹掉 */
+    private val URL_USERINFO_RE = Regex("(?i)([a-z][a-z0-9+.\\-]*://)[^/\\s@]+:[^/\\s@]+@")
+
+    /**
+     * query / fragment 里的签名与令牌参数：值一律换成 [MASK]，键名与分隔符保留。
+     *
+     * 名字来自两处教训：百度系把 `appid` / `sign` 直接放 query（同一条 query 里的 `q`
+     * 还是用户正文，2026-10-03，L-497），换 token 的参数带 `client_` 前缀（2026-11-03 复审）。
+     * 值不设最短长度：`ws://h/?token=x` 这类短值同样要遮。
+     */
+    private val URL_SECRET_QUERY_RE = Regex(
+        "(?i)([?&#])(access_token|api_key|apikey|signature|app_id|password|token|appid|" +
+            "client_secret|client_id|secretkey|secret|accesskeyid|access_key_id|sign|sig|pwd|key)=[^&\\s]*",
+    )
+
+    /**
+     * URL 里的凭据脱敏（纯函数，幂等）：抹任意 scheme 的 userinfo，并把 query 中
+     * 敏感参数的值换成 [MASK]。
+     *
+     * 落盘与 logcat 两个出口都要过这一道：原有规则只认 `http(s)://` 的 userinfo，
+     * 且 query 值要求 ≥4 字符，`ws://u:p@host` 与短值时仍会漏；logcat 分支此前
+     * 更是原样输出，含 `?token=` 的 wsUrl 会整条进 adb 日志（adb 可读即外泄）。
+     */
+    internal fun redactUrlSecrets(text: String): String {
+        val noUserInfo = URL_USERINFO_RE.replace(text) { m -> m.groupValues[1] + MASK + "@" }
+        return URL_SECRET_QUERY_RE.replace(noUserInfo) { m ->
+            m.groupValues[1] + m.groupValues[2] + "=" + MASK
+        }
+    }
 
     @Volatile
     private var logDir: File? = null
@@ -530,8 +552,10 @@ private const val LOG_SEGMENTS_KEPT = 2
      * 堆栈与正文共用；只改敏感片段，不做长度处理。
      */
     internal fun redactSensitive(body: String): String {
+        // URL 凭据先抹（ws 的 userinfo 与短值 query 都盖住），再走邮箱 / 手机号等形态
         // 域名在第 2 组（本地部分放宽成 `[^@\s]+`，见 EMAIL_RE，BUG.md L-1313）
-        var s = EMAIL_RE.replace(body) { m -> MASK + "@" + m.groupValues[2] }
+        val noUrlSecrets = redactUrlSecrets(body)
+        var s = EMAIL_RE.replace(noUrlSecrets) { m -> MASK + "@" + m.groupValues[2] }
         // 凭据形态**先跑**（2026-10-02，L-440）：数字规则会把 `LTAI0123456789012345`
         // 遮成 `LTAI0123****45`，插进去的 `****` 截断了字母数字串 ⇒ `LTAI` 规则再也匹配不上，
         // 本该整段替换的值反而露出前 4 位与末 2 位（fail-open 的方向）
@@ -554,7 +578,7 @@ private const val LOG_SEGMENTS_KEPT = 2
 
     /**
      * 落盘正文护栏：脱敏 + 剔除换行/控制字符 + 超长截断（纯函数，便于单测）。
-     * 只作用于文件，logcat 用原文。
+     * 只作用于文件；logcat 出口另由 [redactUrlSecrets] 先抹 URL 凭据。
      *
      * 为什么剔控制字符（2026-09-30）：日志行以换行分界，而日志里会出现用户可控串
      * （Base URL、host、导入包里的设备名…）—— 带一个换行就能伪造出完整的假日志行（含时间戳与
@@ -586,13 +610,19 @@ private const val LOG_SEGMENTS_KEPT = 2
     }
 
     private fun log(level: Char, tag: String, msg: String, tr: Throwable?) {
-        // 同步镜像到 logcat：无文件权限时仍有 adb 可读
+        // URL 凭据脱敏（?token= / userinfo）走统一护栏；落盘另有 sanitizeForFile
+        val safeMsg = redactUrlSecrets(msg)
+        // 同步镜像到 logcat：无文件权限时仍有 adb 可读。
+        // Throwable 不能直接交给 Log.e —— 它打印 tr.toString()，异常 message 可嵌
+        // 「unexpected url: ws://…?token=」这类用户凭据，原样进 adb 日志即外泄。
+        // 堆栈先过 redactSensitive 再并入正文，与落盘同一口径。
+        val logMsg = if (tr != null) safeMsg + "\n" + redactSensitive(stackTraceOf(tr)) else safeMsg
         when (level) {
-            'V' -> Log.v(tag, msg)
-            'D' -> Log.d(tag, msg)
-            'I' -> Log.i(tag, msg)
-            'W' -> Log.w(tag, msg)
-            else -> if (tr != null) Log.e(tag, msg, tr) else Log.e(tag, msg)
+            'V' -> Log.v(tag, safeMsg)
+            'D' -> Log.d(tag, safeMsg)
+            'I' -> Log.i(tag, safeMsg)
+            'W' -> Log.w(tag, safeMsg)
+            else -> Log.e(tag, logMsg)
         }
         // V 级默认不落盘：音频包这类日志每秒可达 10 条，落盘会把诊断文件淹成噪音流
         // （成本本身很低 —— 常驻句柄 + 页缓存，见 [streamFor]）；逐键级别的 V 级更是连字符串
@@ -605,7 +635,7 @@ private const val LOG_SEGMENTS_KEPT = 2
             .append(' ').append(level)
             .append('/').append(tag)
             .append(" [").append(Thread.currentThread().name).append("] ")
-            // 落盘走护栏（脱敏 + 截断）；logcat 上面已用原文输出
+            // 落盘走护栏（脱敏 + 截断）；logcat 出口已用 redactUrlSecrets 脱敏
             .append(sanitizeForFile(msg)).append('\n')
         // 堆栈：脱敏 + 非帧行摊平（见 [flattenNonFrameLines]）。异常 message 可嵌用户可控串
         // （Base URL、host、导入包里的设备名、JSON 片段），带一个换行就能伪造含时间戳与级别的假日志行，

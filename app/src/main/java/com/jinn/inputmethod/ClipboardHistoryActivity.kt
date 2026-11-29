@@ -1878,7 +1878,7 @@ class ClipboardHistoryActivity : ComponentActivity() {
         private const val STATE_PAGE = "hist_page"
         private const val STATE_CHECKED = "hist_checked"
         private const val STATE_MULTI = "hist_multi"
-    private const val STATE_IMAGE_FAV = "hist_image_fav"
+        private const val STATE_IMAGE_FAV = "hist_image_fav"
         const val TEXT_TITLE = "剪贴板历史管理"
         const val TEXT_COPIED = "已复制"
         const val TEXT_DELETE = "删除"
