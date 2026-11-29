@@ -1937,7 +1937,8 @@ class RecentFixesRegressionTest {
     /**
      * 系统标记为敏感的剪贴板内容不得入库（BUG.md L-95）。
      *
-     * Android 13+ 对「密码框复制 / 安全来源」的内容打 `EXTRA_IS_SENSITIVE`；
+     * 系统与密码管理器对「密码框复制 / 安全来源」的内容打 `EXTRA_IS_SENSITIVE`（键名编译期内联，
+     * 低版本上密码管理器同样会写，读取不能再限 API 33+）；
      * 入库 = 面板可列、搜索可命中、一键粘贴（加密存储也不改变这个结论）。
      * 与输入框侧已实现的 `InputFieldPrivacy`（密码框不学词频）同一口径。
      */
@@ -1946,8 +1947,8 @@ class RecentFixesRegressionTest {
         val code = codeOf("ClipboardController.kt")
         val body = blockAfter(code, "private fun extractAndSave(")
         assertTrue("extractAndSave 必须读系统敏感标记", "EXTRA_IS_SENSITIVE" in body)
-        assertTrue(
-            "敏感标记的读取必须在 API 33+ 守卫内（常量编译期可用，该标记运行时才存在）",
+        assertFalse(
+            "敏感标记的读取不能限 API 33+（低版本上密码管理器同样会写这个键）",
             "SDK_INT >= 33" in body || "SDK_INT >= Build.VERSION_CODES.TIRAMISU" in body,
         )
         val skipAt = body.indexOf("EXTRA_IS_SENSITIVE")

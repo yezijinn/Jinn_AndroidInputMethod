@@ -44,17 +44,27 @@ internal object CredentialTrace {
     }
 
     /**
-     * 本机已配置的全部凭据（9 个键），供**不经过设置页**的落盘路径取目标（备份导入，见
-     * `ConfigBackupManager.scheduleCredentialPurge`）。
+     * 本机已配置的全部凭据（翻译 9 个 + 语音识别 11 个），供**不经过设置页**的落盘路径取目标
+     * （备份导入，见 `ConfigBackupManager.scheduleCredentialPurge`）。
      *
      * 与翻译设置页、OpenAI 兼容配置页的不留痕目标同源：单列一处，避免两条路径各写一份键清单
      * 后漏掉新服务方（OpenAI 页另加自定义请求头 / JSON 里的值，见 [candidatesFrom]）。
+     *
+     * 语音识别那批早先不在清单里：备份导入带进来的讯飞 / 腾讯 / Azure 等密钥，历史里同值的明文
+     * 永远清不掉（面板明文可见、随备份导出）。百度 access_token 不列：它是换取所得、不会被用户复制。
      */
     fun configuredValues(prefs: Prefs): List<String> = listOf(
+        // 翻译
         prefs.aliyunAccessKeyId, prefs.aliyunAccessKeySecret,
         prefs.azureApiKey, prefs.baiduAppId, prefs.baiduSecretKey,
         prefs.baiduLlmAppId, prefs.baiduLlmApiKey, prefs.deeplApiKey,
         prefs.openAiApiKey,
+        // 语音识别
+        prefs.xfAppId, prefs.xfApiKey, prefs.xfApiSecret,
+        prefs.oaiApiKey, prefs.aliApiKey,
+        prefs.tencentSecretId, prefs.tencentSecretKey,
+        prefs.azureSpeechKey, prefs.baiduSpeechApiKey, prefs.baiduSpeechSecretKey,
+        prefs.deepgramApiKey,
     )
 
     /**
