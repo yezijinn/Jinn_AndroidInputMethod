@@ -358,13 +358,16 @@ class ClipboardController(context: Context) {
                     val r = input.read(head, n, head.size - n)
                     if (r < 0) break
                     if (r == 0) {
-                        if (++emptyReads >= MAX_EMPTY_READS) {
+                        if (++emptyReads > MAX_EMPTY_READS) {
                             Diagnostics.w(TAG, "读图片头部: 连续空读，判定失败")
                             return@runCatching ImageRead.Failed
                         }
                         continue
                     }
                     n += r
+                    // 读到字节就清零：与 readBounded / readBytesWithBudget / readFully 同口径，
+                    // 闸的是「连续」空读，而非本次头部读取期间的累计空读（与上方注释一致）。
+                    emptyReads = 0
                 }
                 if (n <= 0) return@use ImageRead.Failed
                 val headBytes = head.copyOf(n)
