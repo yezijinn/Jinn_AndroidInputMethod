@@ -8,21 +8,6 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * 剪贴板控制器。
- *
- * 职责：
- *  - 监听系统剪贴板变化（[addPrimaryClipChangedListener]）；
- *  - 系统剪贴板任何变化（含本 IME 功能面板的「复制选中」）→ 自动分类 → 加密保存到 [ClipboardDb]；
- *  - 依据 Android 版本约束执行「普通模式」的读取边界（API 29+ 只有前台
- *    或本 IME 为前台输入法时才能读取系统剪贴板；API 33+ 系统会弹出
- *    剪贴板访问提示并可能自动清空，本类不绕过这些系统机制）。
- *
- * 普通模式不做任何系统级拦截：读取与否完全遵循
- * Android 官方行为，本控制器只管理「本输入法自己的历史数据库」。
- *
- * 线程模型：ClipboardManager 回调在主线程，入库等 IO 操作切后台线程。
- */
-/**
  * 存量重算的进程级占位。
  *
  * 放在类外（[ClipboardController] 可以是多实例：关开关后 `stop()`、再开时新建），
@@ -41,6 +26,22 @@ private object ReclassifyGuard {
      */
     val running = java.util.concurrent.atomic.AtomicBoolean(false)
 }
+
+/**
+ * 剪贴板控制器。
+ *
+ * 职责：
+ *  - 监听系统剪贴板变化（[addPrimaryClipChangedListener]）；
+ *  - 系统剪贴板任何变化（含本 IME 功能面板的「复制选中」）→ 自动分类 → 加密保存到 [ClipboardDb]；
+ *  - 依据 Android 版本约束执行「普通模式」的读取边界（API 29+ 只有前台
+ *    或本 IME 为前台输入法时才能读取系统剪贴板；API 33+ 系统会弹出
+ *    剪贴板访问提示并可能自动清空，本类不绕过这些系统机制）。
+ *
+ * 普通模式不做任何系统级拦截：读取与否完全遵循
+ * Android 官方行为，本控制器只管理「本输入法自己的历史数据库」。
+ *
+ * 线程模型：ClipboardManager 回调在主线程，入库等 IO 操作切后台线程。
+ */
 
 class ClipboardController(context: Context) {
 
@@ -471,18 +472,6 @@ object ClipboardStore {
 
     private const val TAG = "ClipboardStore"
 
-    /**
-     * 带预算把流读成文本（纯函数，便于单测）—— URI 型剪贴板条目的唯一读入口（BUG.md L-171）。
-     *
-     * 为什么不直接 `ClipData.Item.coerceToText`：AOSP 对 URI 的实现是
-     * 「打开 provider 的流 → `while (read)` 追加进 StringBuilder」，没有任何长度上限；
-     * 而单条上限（[MAX_ITEM_BYTES]）在写库那一步才判 ⇒「复制一个大文件」会先把整份内容分配出来，
-     * 超限才被丢，后台线程直接 OOM、IME 进程被杀（用户看到的是键盘突然消失）。
-     * 这里改成**边读边判**：读满预算即放弃，不返回半截内容（与超限不入库同一口径）。
-     *
-     * 连续空读按 [MAX_EMPTY_READS] 为限：`InputStream.read` 允许返回 0（非阻塞流），
-     * 不设上限会把后台线程钉死在一次读取里。
-     */
     /**
      * 取一条剪贴板条目正文的**结果**：失败必须能分层（BUG.md L-183）。
      *

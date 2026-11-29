@@ -3631,7 +3631,7 @@ class JinnIme : InputMethodService() {
      * 弹出时排下一次（[onStartInputView] 里紧挨着的 [applyThemeIfNeeded] 已经先对过表），
      * 收起时撤掉 —— 键盘不显示的那段时间到点检查交给下次弹出。
      * 到点做什么由这个 lambda 定：直接调 [applyThemeIfNeeded]，它自己会跳过「档位没变」与
-     * 「视图上有未完成操作（未上屏输入 / 面板 / 密码模式）」两种情形（后者延后到下次弹出）。
+     * 「视图上有未完成操作（未上屏输入 / 面板 / 密码模式 / 按住键）」两种情形（后者延后到下次弹出）。
      */
     private val themeTicker by lazy {
         ThemeManager.ScheduledThemeTicker(prefs) { applyThemeIfNeeded() }

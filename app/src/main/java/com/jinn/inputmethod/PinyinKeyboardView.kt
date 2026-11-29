@@ -2663,13 +2663,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     /**
-     * 提交当前拼音串的首候选（IME 收起键盘 / 切换中英文等场景调用）。
-     *
-     * 搜索模式只丢弃、不上屏：此时拼音串是搜索框的输入，宿主输入框不在用户的输入意图内。
-     * 语言键（切英文时会调它）与 IME 收起都会走到这里，紧接着的 listener.onCommitText
-     * 会把搜索词（或它的首候选）写进用户正在编辑的正文里。
-     */
-    /**
      * 是否有未上屏的内容（拼音串或预测词）。
      *
      * IME 换主题（含定时到点）与符号布局变更都会整块重建键盘视图：若有未上屏内容，
@@ -2679,7 +2672,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         get() = composing.isNotEmpty() || lastPredictions.isNotEmpty()
 
     /**
-     * 视图上是否有「不该被重建打断」的临时态（剪贴板面板 / 顶部搜索面板 / 方向面板 / 密码模式）。
+     * 视图上是否有「不该被重建打断」的临时态（剪贴板面板 / 图库面板 / 顶部搜索面板 / 方向面板 / 密码模式）。
      *
      * 面板状态挂在视图上，重建会把它们直接关掉：用户正翻剪贴板历史时到点换肤，
      * 面板会毫无预告地消失（搜索态同）， 换肤延后判据因此要带上这一项。
@@ -2726,6 +2719,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
         galleryPanel?.stopBackgroundWork()
     }
 
+    /**
+     * 提交当前拼音串的首候选（IME 收起键盘 / 切换中英文等场景调用）。
+     *
+     * 搜索模式只丢弃、不上屏：此时拼音串是搜索框的输入，宿主输入框不在用户的输入意图内。
+     * 语言键（切英文时会调它）与 IME 收起都会走到这里，紧接着的 listener.onCommitText
+     * 会把搜索词（或它的首候选）写进用户正在编辑的正文里。
+     */
     fun commitComposing() {
         if (isPanelSearch()) {
             clearComposingState()
@@ -6289,6 +6289,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
 internal val PASSWORD_DIGIT_ORDER = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 
 /**
+ * 皮肤覆盖色优先，未定义（null）时回落到 `R.color` 令牌色。键盘视图与面板共用同一套，
+ * 使默认皮肤（全部覆盖为 null）与历史配色逐像素一致。
+ */
+internal fun skinColor(context: android.content.Context, override: Int?, tokenRes: Int): Int =
+    override ?: context.getColor(tokenRes)
+
+/**
  * 构建与 `R.drawable.key_bg` 同款（圆角 [cornerDp] + `R.color.key_bg` 填充 + `R.color.key_ripple`
  * 涟漪）的键面背景；[alpha] 只作用于填充色，文字/图标不动（与 [KeyTransparency] 的
  * 「只淡面不淡文字」一致）。
@@ -6298,13 +6305,6 @@ internal val PASSWORD_DIGIT_ORDER = listOf("1", "2", "3", "4", "5", "6", "7", "8
  * [cornerDp] 默认值与 `key_bg.xml` 的圆角对齐（改动 XML 时必须同步，与键盘侧的
  * `KEY_BG_CORNER_DP` 同值）。
  */
-/**
- * 皮肤覆盖色优先，未定义（null）时回落到 `R.color` 令牌色。键盘视图与面板共用同一套，
- * 使默认皮肤（全部覆盖为 null）与历史配色逐像素一致。
- */
-internal fun skinColor(context: android.content.Context, override: Int?, tokenRes: Int): Int =
-    override ?: context.getColor(tokenRes)
-
 internal fun buildKeyFaceBackground(
     context: android.content.Context,
     alpha: Float,
