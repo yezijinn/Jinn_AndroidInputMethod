@@ -1956,6 +1956,36 @@ class RecentFixesRegressionTest {
     }
 
     /**
+     * 密码框里点「复制」：口令可进系统剪贴板（用户主动按的），但不得留进本输入法历史。
+     *
+     * 系统敏感标记只有 Android 13+ 才写，低版本靠本应用自己打的 `jinn_sensitive`。
+     * 顺序要求：标记必须在 `setPrimaryClip` 之前写进 ClipData。
+     */
+    @Test
+    fun `敏感框复制只进系统剪贴板不入历史`() {
+        val imeBody = blockAfter(codeOf("JinnIme.kt"), "private fun copySelection()")
+        assertTrue("复制前必须判敏感框", "InputFieldPrivacy.blocksTranslation" in imeBody)
+        val markAt = imeBody.indexOf("EXTRA_JINN_SENSITIVE")
+        val clipAt = imeBody.indexOf("setPrimaryClip")
+        assertTrue("敏感标记必须在写剪贴板之前打上", markAt >= 0 && clipAt > markAt)
+        val collectBody = blockAfter(codeOf("ClipboardController.kt"), "private fun extractAndSave(")
+        assertTrue("采集端必须认本应用的敏感标记", "EXTRA_JINN_SENSITIVE" in collectBody)
+    }
+
+    /**
+     * 双拼残码按「已消费的全拼字符数」反推要删的键数，不能写成音节数 × 2。
+     *
+     * `ti` + `aj` 合成一个全拼音节 `tian`，`syllables = 1` 却占 4 键；
+     * 按 ×2 只删 2 键，残码会剩 `ande` 而不是 `de`。
+     */
+    @Test
+    fun `双拼残码按全拼字符数反推键数`() {
+        val body = blockAfter(codeOf("PinyinKeyboardView.kt"), "private fun consumePinyin(")
+        assertTrue("必须走按键数与全拼字符数对齐的换算", "keysForQuanpin(" in body)
+        assertFalse("不得再按音节数 × 2 删键", "syllables * 2" in body)
+    }
+
+    /**
      * 视图重建后必须重放「敏感框不学习」抑制（BUG.md L-96）。
      *
      * `PinyinKeyboardView.suppressLearning` 是**视图上的字段**（默认 false），写入点只有

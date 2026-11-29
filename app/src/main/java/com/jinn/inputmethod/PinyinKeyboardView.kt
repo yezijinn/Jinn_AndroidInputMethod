@@ -4169,7 +4169,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 只消费候选词实际对应的拼音区间（Pinyin Span），剩余拼音保留在
      * [composing] 中继续参与候选匹配（Residual Pinyin Rematching）。
      *
-     * 双拼按键换算：两键一音节，消费 k 个音节即删除前 2k 个按键。
+     * 双拼按键换算：按已消费的全拼字符数反推键数（见 [consumedShuangpinKeys]），
+     * 不能写成「两键一音节 × 音节数」—— 两个双拼音节能合成一个全拼音节。
      *
      * @return true 表示拼音已全部消费；false 表示存在残码，候选栏应立即重查
      */
@@ -4181,8 +4182,14 @@ class PinyinKeyboardView @JvmOverloads constructor(
             return true
         }
         if (shuangpinMode) {
-            val keys = (consumption.syllables * 2).coerceAtMost(composing.length)
-            composing.delete(0, keys)
+            // 不能按「音节数 × 2」删：两个双拼音节可以拼成**一个**全拼音节
+            // （`ti` + `aj` → `tian`，词「提案」就按 `tian` 收录），此时 `syllables = 1`
+            // 却占了 4 个按键 —— 少删 2 键，残码变成 `ande` 而不是 `de`。
+            // 改为按 `quanpinChars` 反推：找最小偶数 k，使前缀的全拼长度达到已消费字符数。
+            composing.delete(
+                0,
+                Shuangpin.keysForQuanpin(composing.toString(), scheme, consumption.quanpinChars),
+            )
         } else {
             composing.delete(0, consumption.quanpinChars)
         }
@@ -4193,6 +4200,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         )
         return false
     }
+
     /**
      * 候选栏内联提示（词库加载中 / 补全中）。
      *

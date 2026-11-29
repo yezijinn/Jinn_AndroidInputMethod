@@ -128,4 +128,19 @@ class UserPhrasesTest {
         assertEquals("进程重启后仍在", listOf("妮皓"), UserPhrases.forPinyin("nihao"))
         UserPhrases.setKeyForTest(null)
     }
+
+    @Test
+    fun 表格式不符时按空表处理且不覆盖原文件() {
+        val f = file()
+        UserPhrases.setKeyForTest(key)
+        UserPhrases.loadFromFile(f, enabled = true)
+        UserPhrases.offer("风曳", "fengye")
+        assertTrue("先确认盘上已有合法表", f.readText().startsWith("#jinn-phrase1"))
+        // 抹掉格式头：下一次装载必须进「阻塞」态，而不是「空表 + 允许写」
+        f.writeText("不是头的乱码\n")
+        UserPhrases.loadFromFile(f, enabled = true)
+        UserPhrases.offer("你好", "nihao")
+        assertEquals("格式不符时不得用一条覆盖整表", "不是头的乱码\n", f.readText())
+        UserPhrases.setKeyForTest(null)
+    }
 }

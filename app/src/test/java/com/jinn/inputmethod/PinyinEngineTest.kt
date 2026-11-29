@@ -268,6 +268,20 @@ class PinyinEngineTest {
     }
 
     @Test
+    fun 双拼按键数按全拼字符对齐() {
+        val s = ShuangpinScheme.ZIRANMA
+        // ti + aj → tian：一个音节占 4 键
+        assertEquals(4, Shuangpin.keysForQuanpin("tiajde", s, 4))
+        // aa → a、末键 i → ch：达标边界落在奇数键上
+        assertEquals(3, Shuangpin.keysForQuanpin("aai", s, 2))
+        // 坏码处一次只吃一键，不能多删
+        assertEquals(1, Shuangpin.keysForQuanpin("aba", s, 1))
+        // 目标超过整串产出：删光
+        assertEquals(2, Shuangpin.keysForQuanpin("ni", s, 9))
+    }
+
+
+    @Test
     fun 空输入() {
         assertTrue(PinyinEngine.query("").isEmpty)
     }
