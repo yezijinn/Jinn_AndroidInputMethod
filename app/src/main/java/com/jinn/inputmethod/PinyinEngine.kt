@@ -2968,7 +2968,7 @@ object PinyinEngine {
     /**
      * 候选词在全拼输入串上消费的拼音区间（Pinyin Span）。
      * @property quanpinChars 消费的全拼字符数；等于输入全长表示全部消费
-     * @property syllables    消费的完整音节数（双拼按键换算：两键一音节）
+     * @property syllables    消费的完整音节数（全拼重切后的音节数；双拼按键换算不能用它乘 2，见 [Shuangpin.keysForQuanpinChars]）
      */
     data class Consumption(val quanpinChars: Int, val syllables: Int)
 
@@ -3034,20 +3034,22 @@ object PinyinEngine {
             //     ⇒ 与 [charsFor] 同口径地连对偶键一起查：只查实际输入的键时，`luema` 选「略」
             //     会落到步骤 3 兜底「消费全部」、把残码 ma 一起清掉（`lvema` 打同一候选却是 (3,1)，
             //     见 BUG.md L-66）。
+            // 2b) 再看模糊音变体：变体字（输入 zang 时的「张」）同样只覆盖它由之派生的那个音节，
+            //     落到兜底「消费全部」会把后面的残码一起清掉（精确字却能保留残码）。
+            //     截断口径与展示侧的模糊变体出口一致（那里用的是 MAX_FUZZY_CHARS，见候选组装处）。
+            //
+            //    ⚠ 2a/2b 必须**逐音节交错**（本音节精确 → 本音节变体 → 下一音节），不能先把全部音节的
+            //    精确字查完再查变体：2026-11-22 起单字只出首音节（精确在前、变体在后），用户点到的变体字
+            //    一定来自首音节。旧序在 `zangzhang` 选变体字「张」时先命中第 2 音节的精确 zhang ⇒ (9,2)
+            //    把残码 zhang 一起清掉；交错后首音节变体先命中 ⇒ (4,1)。无模糊音时与旧序逐字节一致。
+            val fuzzyOn = fuzzyMask != FuzzyPinyin.NONE
             var acc = 0
             for ((i, syl) in syllables.withIndex()) {
                 acc += syl.length
                 if (charsFor(syl).take(MAX_CHARS).contains(key)) {
                     return Consumption(acc, i + 1)
                 }
-            }
-            // 2b) 再看模糊音变体：变体字（输入 zang 时的「张」）同样只覆盖它由之派生的那个音节，
-            //     落到兜底「消费全部」会把后面的残码一起清掉（精确字却能保留残码）。
-            //     截断口径与展示侧的模糊变体出口一致（那里用的是 MAX_FUZZY_CHARS，见候选组装处）。
-            if (fuzzyMask != FuzzyPinyin.NONE) {
-                acc = 0
-                for ((i, syl) in syllables.withIndex()) {
-                    acc += syl.length
+                if (fuzzyOn) {
                     val hit = FuzzyPinyin.variantsOf(syl, fuzzyMask) { validSyllables.contains(it) }
                         .any { charsFor(it).take(MAX_FUZZY_CHARS).contains(key) }
                     if (hit) return Consumption(acc, i + 1)
@@ -3303,6 +3305,37 @@ object Shuangpin {
      */
     private fun singleKey(table: ShuangpinTable, key: Char): String =
         table.initialOf(key) ?: if (key in 'a'..'z') key.toString() else ""
+
+    /**
+     * 全拼消费量 → 双拼按键数：[toQuanpin] 产出的前 [quanpinChars] 个全拼字符对应 [input] 的前几个按键。
+     *
+     * 不能按「两键一音节、消费 k 音节删 2k 键」换算：消费区间是在**全拼串上重新切分**得到的，
+     * 两个双拼音节可能被并成一个全拼音节（自然码 `tiaj` = ti+an → `tian`，`xi+an` / `qi+e` / `ji+ang` 同理），
+     * 此时音节数比按键对数少，旧算法少删键：`tiajde` 选「提案」得 (4,1) ⇒ 只删 2 键、残留 `ajde`。
+     *
+     * 这里复刻 [toQuanpin] 的分组（合法两键一段、坏码/单键一段、非字母键段长 0），累加各段全拼长度，
+     * 累计达到 [quanpinChars] 即停，返回已走过的按键数。边界落在某段中间（全拼重切把一段劈开，
+     * 如 `fang|e` 重切成 `fan|ge`）时向上取整到该段结束：按键无法拆半，宁可多吃这一段也不能 0 键前进
+     * （否则候选上屏后 composing 不缩短）。
+     */
+    fun keysForQuanpinChars(input: String, scheme: ShuangpinScheme, quanpinChars: Int): Int {
+        if (quanpinChars <= 0) return 0
+        val table = scheme.table ?: return quanpinChars.coerceAtMost(input.length)
+        val raw = input.lowercase(Locale.ROOT)
+        var acc = 0
+        var i = 0
+        while (i < raw.length && acc < quanpinChars) {
+            val syllable = if (i + 1 < raw.length) table.codeOf(raw[i], raw[i + 1]) else null
+            if (syllable != null) {
+                acc += syllable.length
+                i += 2
+            } else {
+                acc += singleKey(table, raw[i]).length
+                i += 1
+            }
+        }
+        return i
+    }
 
     /**
      * 候选栏「声韵显示」用的全拼：与 [toQuanpin] 同一张表、同一套两键分组，但**绝不丢键**。
