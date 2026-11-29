@@ -350,9 +350,13 @@ class ClipboardImageTest {
             "ClipboardImageFiles.gc(" in dbSrc && "DELETE_GC_PROTECT_MS" in dbSrc,
         )
         // BUG.md L-1242：网格重载必须作废在飞查询（否则上一页结果并入新列表）
+        // 同文件 stopWork() 也有 generation++（另有专门守卫），故只钉 show() 函数体；
+        // 否则删掉 show() 的那处，本断言仍绿
         assertTrue(
             "网格重载要推进世代",
-            "generation++" in TestSources.codeSource("ClipboardImageGridView.kt"),
+            "generation++" in TestSources.blockAfter(
+                TestSources.codeSource("ClipboardImageGridView.kt"), "fun show(",
+            ),
         )
         // BUG.md L-1249：写盘前登记在途哈希、gc 保留它，不再靠时间窗猜
         val filesSrc = TestSources.codeSource("ClipboardImageFiles.kt")

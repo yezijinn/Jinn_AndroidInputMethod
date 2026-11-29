@@ -1810,7 +1810,7 @@ class Prefs(private val appContext: Context) {
             }
         }
 
-    /** 最近一次成功获取的模型列表缓存（换行分隔；接口暂时不可用时下拉仍可用） */
+    /** 最近一次成功获取的模型列表（换行分隔；当前仅写入并随备份迁移，下拉用本次拉取结果） */
     var openAiModelsCache: String
         get() = strOr(KEY_OPENAI_MODELS_CACHE, "").orEmpty()
         // 写入侧闸（2026-10-02，L-375）：这个字段是**服务端可控**的（`/models` 返回几千条时
