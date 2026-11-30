@@ -4301,7 +4301,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      *
      * 无循环的判据是下面这个标记，不是「本方法不动布局参数」：`refreshKeyLabels` 里
      * 确实有会 `requestLayout` 的调用（`refreshShiftBackground` 的 `setBackground`、
-     * `syncNumberRow` 的可见性），它们各自都有「值没变就跳过」的守卫，所以稳态一趟都不触发；
+     * `syncNumberRow` 的可见性）：前者自带参数比较，值没变就 return；后者无条件赋值，
+     * 靠框架 `View.setFlags` 在值未变时早退。两者稳态都不触发布局；
      * 真触发时那一轮 `changed == false`（帧没变，`View.layout` 不会把 changed 传成 true）直接
      * 返回；即便 changed 为 true，标记也已经等于基准宽 ⇒ 不再重算。收敛在两轮内。
      * （`btnLang.text` 这类**固定宽高的 setText** 只 `invalidate`，不触发布局 —— 别拿它当
