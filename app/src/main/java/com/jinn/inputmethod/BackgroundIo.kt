@@ -83,7 +83,7 @@ object BackgroundIo {
      * 只保证「已受理的写入完成」，管不到还排在这两条池里的剪贴板落库与图片压缩。
      *
      * ⚠ 两条禁忌：**不得从池内调用**（自己等自己必然等到超时）；不得在主线程调用
-     * （长活池里可能正压一张 20MB 图，最多卡满 [timeoutMs]）。
+     * （长活池可能正压一张大图，单张上限默认 20MB、最高 50MB，最多卡满 [timeoutMs]）。
      */
     fun flush(timeoutMs: Long = 2_000L): Boolean {
         val latch = java.util.concurrent.CountDownLatch(2)
