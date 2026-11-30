@@ -158,7 +158,9 @@ internal object GalleryInsert {
         if (mimeTypes.isNullOrEmpty()) return false
         // 宿主没挑明具体类型（全通配 / image 通配）：不写通配字面量 —— 「提交出去的类型必须是具体的」
         // 是另一条口径（GalleryInsertTest.图片类型按文件头嗅探且兜底不用通配 钉着提交侧）
-        if (mimeTypes.any { it.endsWith("/*") }) return true
+        // 只认全通配与 image 通配；video/*、text/* 等非图片家族不代表收图，不能据此放行
+        // （入口 canHostAccept 同口径：只认 */* 或 image/ 开头，避免把图交给不收图的宿主）
+        if (mimeTypes.any { it == "*/*" || it == "image/*" }) return true
         return mimeTypes.any { it == mime }
     }
 
