@@ -145,7 +145,7 @@ Keystore 失效（换机 / 重置 / 改锁屏）时等价「未配置」需重�
   `tools/*.ps1` 的文件抬头；`docs/DATA_SOURCES.md` 的抬头与词库小节
 - 扫旧名要按**入库文件的全部扩展名**走（`git ls-files` 看扩展名清单，别只扫 `kt/xml/md/py/txt/json/yml/pro` ——
   `.ps1` 就是这么漏过）
-- 旧名在这些地方**属原文、不得改**：带日期的报告与交接快照（`docs/归档/2026-09/安全与质量评审-*.md`、`.wwlia-handoff/2026*`、
+- 旧名在这些地方**属原文、不得改**：带日期的报告与交接快照（`docs/归档/2026-09/安全与质量评审-*.md`〔2026-11-30 起仅本机保留、不入库〕、`.wwlia-handoff/2026*`、
   `更新日志.md` 历史发版正文）、工具目录（`.codebuddy/`、`.workbuddy/`）、已产出的宣传配音与录屏
   （`docs/设计-其他/PPT设计方案.md`、`docs/ppt_build/`，改名要重录重渲染）
 - `Jinn_AndroidInputMethod` 是远程仓库标识，被 `UpdateChecker`（`REPO`）、`OptionalDicts` 下载 URL 与 `gh release --repo`
