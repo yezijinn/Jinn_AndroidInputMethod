@@ -197,6 +197,14 @@ object ClipboardClassifier {
                 // 找不到就硬切；`end = i + 1` 保证每轮至少前进 1
                 if (i >= start) end = i + 1
             }
+            // 硬切点可能正落在一对代理项中间（段尾高位代理 / 下段首位低位代理）。
+            // 每段各自进一个 TextView，孤立代理会渲染成豆腐块 —— 与 previewFrom 同一口径（L-1426），
+            // 这里退一格让高位代理落进下一段。退一格后段长仍 ≤ 上限，拼接也仍还原原文。
+            if (end < text.length && end > start &&
+                text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()
+            ) {
+                end--
+            }
             out.add(text.substring(start, end))
             start = end
         }
