@@ -25,7 +25,7 @@ data class OptionalDict(
      */
     val descLines: List<String>,
     /**
-     * 压缩后体积（MB，**十进制**口径：5.89 对应 5,890,000 字节）—— 卡片上不再显示（2026-10-03 删掉那一行）。
+     * 压缩后体积（MB，**十进制**口径：5.89 对应该包实测 5,893,252 字节，容差 ±[PACK_SIZE_TOLERANCE_BYTES]）—— 卡片上不再显示（2026-10-03 删掉那一行）。
      *
      * ⚠ 换包时必须与实测字节对得上（容差 ±[PACK_SIZE_TOLERANCE_BYTES]）：它用于
      * 旧包检测 [isCurrentPack]（同名附件重切后判「已装文件是不是当前版本」）。
