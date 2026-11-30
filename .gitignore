@@ -24,7 +24,9 @@ ses_*.json
 .codebuddy/
 
 artifacts/
-docs/
+docs/**
+!docs/**/
+!docs/**/*.md
 release/
 
 tools/dict_builder/out/
@@ -79,20 +81,22 @@ JinnPassword.md
 
 # 本机自用的工程约定文档（只留本地，不同步到远端）
 工程约定.md
-AGENTS.md
+# AGENTS.md（已公开）
 
 # 本机自用的缺陷台账（只留本地，不同步到远端）
-BUG.md
+# BUG.md（已公开）
 
 # 另一会话的缺陷台账（只留本地，禁止同步到远端）
-AI2-BUG.md
+# AI2-BUG.md（已公开）
 
 # 本机自用的项目记忆（逐轮工作记录，含并行会话的过程表述，只留本地）
-项目记忆.md
+# 项目记忆.md（已公开）
 /.fail2.txt
 
 # 交接包（一次性快照，只留本地）
-.wwlia-handoff/
+.wwlia-handoff/**
+!.wwlia-handoff/**/
+!.wwlia-handoff/**/*.md
 
 # 多代理评审的过程留痕（任务书 / 分阶段成果 / 终审），只留本地
 .agent-workflow/
