@@ -224,7 +224,7 @@ services:
 通过 SSH 登录飞牛 NAS：
 
 ```bash
-# 注意用你自己的飞牛用户名，不要复制我的用户名jinn
+# 注意用你自己的飞牛用户名，不要照抄这里的用户名
 ssh <user>@<lan-host>
 ```
 
@@ -246,7 +246,7 @@ HOME=/vol1/1000/docker/capswriter docker compose build --no-cache
 HOME=/vol1/1000/docker/capswriter
 ```
 
-原因是飞牛用户 `jinn` 的默认 HOME 可能是：
+原因是飞牛用户的默认 HOME 可能是：
 
 ```text
 /home/<user>
@@ -660,7 +660,7 @@ HOME=/vol1/1000/docker/capswriter docker compose up -d
 例如可以是：
 
 ```text
-D:\Apps\CapsWriter-Offline\
+<部署目录>\
 ```
 
 请根据实际安装位置替换 `<客户端目录>`，不要照抄示例路径。
@@ -797,10 +797,10 @@ CapsWriter Client
 
 ```text
 程序或脚本：
-D:\Apps\CapsWriter-Offline\start_client.exe
+<部署目录>\start_client.exe
 
 起始于：
-D:\Apps\CapsWriter-Offline
+<部署目录>
 ```
 
 “起始于”必须填写客户端目录，否则程序可能找不到：
