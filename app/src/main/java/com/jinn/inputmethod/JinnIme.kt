@@ -4779,7 +4779,7 @@ class JinnIme : InputMethodService() {
         }
         // 「录音已停、结果在途」同样要拦（2026-10-03，L-394 的具体落点）：语音键盘下拼音视图是
         // GONE、功能面板点不到，所以**唯一**可达时序是「长按麦克风松手 → 立刻点键盘键切回拼音」。
-        // 那一刻 `mode` 已被 `stopRecording(commit=false)` 置成 NONE，所以上面那道闸拦不住；
+        // 那一刻 `mode` 已被 `stopRecording` 置成 NONE（与 commit 无关），所以上面那道闸拦不住；
         // 而服务端 final 还有 1~3s，回来后照样 `setComposingText` / `commitText` 改宿主文本 ——
         // 译文必然被判「输入已变化」丢弃，用户白付一次。只加这一个条件即可，不必动切键盘逻辑。
         if (awaitingResult) {
