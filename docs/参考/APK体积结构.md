@@ -1,6 +1,7 @@
 # APK 体积结构分析
 
-- 样本：`app/build/outputs/apk/release/app-release.apk`，5,225,373 B（4.98 MiB），versionCode 20260925
+- 样本（**历史实测，2026-09-25**）：`app/build/outputs/apk/release/app-release.apk`，5,225,373 B（4.98 MiB），versionCode 20260925
+  - ⚠ 此为本轮分析的当时样本，非现行体积；现行实测 3,322,843 B（3.17 MiB，2026-11-30），见 `AGENTS.md`「APK 体积」节。本文的拆解方法、压缩参数穷举与 v3 格式方案仍有效，但涉及具体体积的绝对值须以 `AGENTS.md` 为准。
 - 方法：解包统计条目压缩后体积（APK 内的 deflate/xz 即最终体积）；索引内部按「解 xz 得 15,121,760 B 原始字节 → 分块 → 重压缩」实测
 - 压缩口径：除特别说明，均为 `lzma.compress(FORMAT_XZ, filters=[LZMA2 preset=7 lc=4 pb=0])` 一次压缩的完整文件字节数
 - 结论数字全部为实测值；标注「估算」者为未实测
