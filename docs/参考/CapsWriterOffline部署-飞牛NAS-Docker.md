@@ -225,7 +225,7 @@ services:
 
 ```bash
 # 注意用你自己的飞牛用户名，不要复制我的用户名jinn
-ssh jinn@192.168.1.3
+ssh <user>@<lan-host>
 ```
 
 进入部署目录：
@@ -249,13 +249,13 @@ HOME=/vol1/1000/docker/capswriter
 原因是飞牛用户 `jinn` 的默认 HOME 可能是：
 
 ```text
-/home/jinn
+/home/<user>
 ```
 
 但该目录不存在或不可写，Docker Compose 构建时可能报错：
 
 ```text
-mkdir /home/jinn: permission denied
+mkdir /home/<user>: permission denied
 ```
 
 设置 HOME 后，Compose 会使用可写目录保存构建过程所需的临时配置。
@@ -376,7 +376,7 @@ Ctrl+C
 
 ```python
 class ClientConfig:
-    addr = '192.168.1.3'
+    addr = '<lan-host>'
     port = '6016'
 ```
 
@@ -391,13 +391,13 @@ addr = '127.0.0.1'
 客户端连接地址为：
 
 ```text
-ws://192.168.1.3:6016
+ws://<lan-host>:6016
 ```
 
 测试 Windows 是否能访问端口：
 
 ```powershell
-Test-NetConnection 192.168.1.3 -Port 6016
+Test-NetConnection <lan-host> -Port 6016
 ```
 
 正常结果：
@@ -429,7 +429,7 @@ TcpTestSucceeded : True
 Windows 客户端应显示类似：
 
 ```text
-已连接服务端: ws://192.168.1.3:6016
+已连接服务端: ws://<lan-host>:6016
 识别结果：喂喂，123
 ```
 
@@ -503,7 +503,7 @@ Up ...
 
 ## 十三、故障排查
 
-### 1. 出现 `mkdir /home/jinn: permission denied`
+### 1. 出现 `mkdir /home/<user>: permission denied`
 
 使用：
 
@@ -511,7 +511,7 @@ Up ...
 HOME=/vol1/1000/docker/capswriter docker compose build --no-cache
 ```
 
-不要创建 `/home/jinn`，也不需要修改系统用户权限。
+不要创建 `/home/<user>`，也不需要修改系统用户权限。
 
 ### 2. 出现 `ModuleNotFoundError`
 
@@ -594,7 +594,7 @@ docker logs --tail 100 capswriter
 然后在 Windows 执行：
 
 ```powershell
-Test-NetConnection 192.168.1.3 -Port 6016
+Test-NetConnection <lan-host> -Port 6016
 ```
 
 确认：
@@ -602,7 +602,7 @@ Test-NetConnection 192.168.1.3 -Port 6016
 - 容器状态为 `Up`
 - 日志显示监听 `0.0.0.0:6016`
 - Compose 端口映射为 `6016:6016`
-- Windows 客户端地址为 `192.168.1.3`
+- Windows 客户端地址为 `<lan-host>`
 - NAS 防火墙允许 TCP 6016 端口
 
 ---
@@ -685,7 +685,7 @@ class ClientConfig:
 
 ```python
 class ClientConfig:
-    addr = '192.168.1.3'
+    addr = '<lan-host>'
     port = '6016'
 ```
 
@@ -699,7 +699,7 @@ port = '6016'
 
 注意：
 
-- `192.168.1.3` 替换为 NAS 的实际 IP 地址
+- `<lan-host>` 替换为 NAS 的实际 IP 地址
 - 不要填写 `127.0.0.1`
 - `config_client.py` 和 `start_client.exe` 应位于同一个客户端目录
 - 如果程序已经打包并且不读取外部配置文件，应使用项目提供的配置方式重新生成客户端程序
@@ -722,7 +722,7 @@ Set-Location "<客户端目录>"
 启动后应连接：
 
 ```text
-ws://192.168.1.3:6016
+ws://<lan-host>:6016
 ```
 
 确认客户端能够正常识别语音后，再设置开机自启。
@@ -888,7 +888,7 @@ port = '6016'
 然后在 Windows 测试：
 
 ```powershell
-Test-NetConnection 192.168.1.3 -Port 6016
+Test-NetConnection <lan-host> -Port 6016
 ```
 
 应看到：
