@@ -12,8 +12,8 @@ import java.io.ByteArrayOutputStream
  *
  * 内存口径：解码一律先 `inJustDecodeBounds` 读尺寸、再按目标长边取 `inSampleSize`（2 的幂），
  * 采集侧再退回 [Bitmap.Config.RGB_565]（缩略图不需要 alpha，内存减半）。
- * 单张上限 20MB 的原图在这条链路上的峰值 = 原字节 + 采样位图（512 档 ≈ 0.5MB），与
- * `GalleryInsert` 的选图链路同量级。
+ * 单张上限可配（默认 20MB、最高 50MB）的原图在这条链路上的峰值 = 原字节 + 采样位图
+ * （512 档 ≈ 0.5MB），与 `GalleryInsert` 的选图链路同量级。
  */
 internal object ClipboardImageCodec {
 
@@ -129,7 +129,8 @@ internal object ClipboardImageCodec {
         // 先按 EXIF 方向摆正再缩放：竖拍照片的像素本身是横的，缩略图要转过来才不横躺（BUG.md L-1230）
         val upright = rotate(decoded, rotationDegreesFor(exifOrientation(bytes)))
         val scaled = scaleToLongEdge(upright, THUMB_LONG_EDGE)
-        // 缩放 / 旋转都会产出**新位图**：中间那些立刻回收 —— 采样后仍可能有几 MB（4000px 档 ≈ 4MB），
+        // 缩放 / 旋转都会产出**新位图**：中间那些立刻回收 —— 采样后仍有约 1.5MB
+        // （4000px 长边 sample=4 → 1000×750，RGB_565 2B/px；同一像素按渲染侧 ARGB_8888 4B/px 约 3MB），
         // 采集线程是长活池，容不得它等到下一次 GC（与「常驻进程内存纪律」同口径）
         if (upright !== decoded) decoded.recycle()
         if (scaled !== upright) upright.recycle()

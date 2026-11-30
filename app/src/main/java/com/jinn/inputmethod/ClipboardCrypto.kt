@@ -467,8 +467,8 @@ object ClipboardCrypto {
     /**
      * 解密 [encryptBytes] 的产物；失败返回 null。
      *
-     * 用 `doFinal(input, offset, len)` 而不是先 `copyOfRange` 出明文副本：单张图片最大 20MB，
-     * 少一次整份复制就少一份峰值内存（采集侧本就跑在内存敏感的解码链路上）。
+     * 用 `doFinal(input, offset, len)` 而不是先 `copyOfRange` 出明文副本：单张图片上限可配
+     * （默认 20MB、最高 50MB），少一次整份复制就少一份峰值内存（采集侧本就跑在内存敏感的解码链路上）。
      */
     fun decryptBytes(stored: ByteArray, allowRepair: Boolean = true): ByteArray? = runCatching {
         if (stored.size <= 1 + GCM_IV_BYTES) return null
