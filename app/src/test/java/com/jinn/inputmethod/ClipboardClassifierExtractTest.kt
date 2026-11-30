@@ -269,6 +269,17 @@ class ClipboardClassifierExtractTest {
         }
         // 250KB 单行没有换行可断 ⇒ 硬切成 63 段（每段 4000）
         assertEquals(63, classifier.segmentsOf(single).size)
+
+        // 硬切点正落在代理对中间时，段边界必须避开孤立代理：段尾高位 / 下段首位低位。
+        // 每段各自进一个 TextView，孤立代理会渲染成豆腐块（与 previewFrom 同口径）。
+        val emojiText = "a".repeat(3999) + "😀" + "b".repeat(100)
+        val emojiSegs = classifier.segmentsOf(emojiText)
+        assertEquals("拼接仍须还原原文", emojiText, emojiSegs.joinToString(""))
+        for (seg in emojiSegs) {
+            assertTrue("段尾不许是孤立高位代理", !seg.last().isHighSurrogate())
+            assertTrue("段首不许是孤立低位代理", !seg.first().isLowSurrogate())
+        }
+        assertTrue("每段不得超过上限", emojiSegs.all { it.length <= ClipboardClassifier.SEGMENT_MAX_CHARS })
     }
 
     /** 未超限的文本（绝大多数条目）必须仍是**一段且同一引用** —— 常见路径零变化、零拷贝 */

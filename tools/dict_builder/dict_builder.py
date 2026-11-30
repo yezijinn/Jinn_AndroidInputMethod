@@ -30,7 +30,7 @@ import re
 import sys
 from collections import OrderedDict
 
-# ── 自然码双拼（与 app 内 Shuangpin.kt 保持一致）────────────
+# ── 自然码双拼（与 app 内 ShuangpinSchemes.kt 保持一致）──────────
 
 # 双字母声母 → 单键
 INITIAL_KEY = {"zh": "v", "ch": "i", "sh": "u"}
