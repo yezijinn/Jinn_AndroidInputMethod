@@ -191,7 +191,7 @@ class CredentialStorageTest {
     }
 
     @Test
-    fun `凭据不留痕：删除接口存在、排除收藏，且两个设置页都调用`() {
+    fun `凭据不留痕：删除接口存在、排除收藏，且三个设置页都调用`() {
         val db = TestSources.codeSource("ClipboardDb.kt")
         assertTrue("ClipboardDb 需提供按明文删除", "fun deleteByPlaintext(" in db)
         assertTrue("删除必须排除收藏条目", "content_hash = ? AND is_favorite = 0" in db)
@@ -203,6 +203,19 @@ class CredentialStorageTest {
             "OpenAI 配置页要在打开与保存时清理",
             "purgeApiKeyFromClipboardHistory" in TestSources.codeSource("OpenAiSettingsActivity.kt"),
         )
+        val voice = TestSources.codeSource("VoiceSettingsActivity.kt")
+        val start = TestSources.blockAfter(voice, "override fun onStart()")
+        assertTrue("语音设置页打开时必须清理", "purgeClipboardHistory(" in start)
+        val pause = TestSources.blockAfter(voice, "override fun onPause()")
+        assertTrue("语音设置页离开时必须清理", "purgeClipboardHistory(" in pause)
+        assertTrue("语音设置页清理必须走公共入口", "CredentialTrace.purge(" in voice)
+        assertTrue("语音设置页清理目标取同一份清单", "CredentialTrace.configuredValues(prefs)" in voice)
+        // 防抖路径不得逐次清理：每 800ms 一次 DB 打开 + 全表解密不可接受。
+        val schedule = TestSources.blockAfter(voice, "private fun scheduleAutosave(")
+        assertFalse("防抖排队函数体内不得清理", "purgeClipboardHistory" in schedule)
+        val runnable = TestSources.blockAfter(voice, "private val autosaveRunnable = Runnable")
+        assertFalse("防抖执行体内不得清理（清理只在 onStart 与 onPause 落盘尝试后）",
+            "purgeClipboardHistory" in runnable)
     }
 
     @Test
