@@ -85,7 +85,7 @@ class OptionalDictPackVersionTest {
 
     @Test
     fun 三个包的新旧大小都能区分() {
-        // 真实值：新旧两版大小差 2~3.3MB，远大于 512KB 容差
+        // 真实值：新旧两版大小差 1.8~3.2MB，远大于现行 64KB 容差（BUG.md L-1234：已从 512KB 收到 64KB）
         val cases = listOf(
             Triple(5_893_252L, 5.89, 2_747_068L),   // part2′：新 5.89 / 旧 2.62
             Triple(5_290_704L, 5.29, 3_460_000L),   // part3′：新 5.29 / 旧 3.30
