@@ -44,7 +44,7 @@ class GalleryInsertTest {
         GalleryInsert.putPending(c2, "image/jpeg", null)
         GalleryInsert.putPending(d2, "image/jpeg", null)
         assertEquals(listOf("b2.jpg", "c2.jpg", "d2.jpg"), drainNames())
-        // 被挤掉的那张的明文件必须当场删掉（AI2 A-193）：只等下次 trimCache 的话，
+        // 被挤掉的那张的明文件必须当场删掉：只等下次 trimCache 的话，
         // 用户此后不再选图就一直占着明文
         assertFalse("挤掉的暂存件要当场删", a2.exists())
 
@@ -106,7 +106,7 @@ class GalleryInsertTest {
     }
 
     /**
-     * 保留面是 **2** 而不是 1：最新那张刚提交，次新那张常在上一轮插入后仍被宿主异步重读
+     * 保留面是 **2** 而不是 1：最新那张刚提交，次新那张常在上一次插入后仍被宿主异步重读
      * （L-1003）。用 `keepFiles = 1` 构造能区分 1 张与 2 张保护的场景。
      */
     @Test
@@ -371,7 +371,9 @@ class GalleryInsertTest {
     @Test
     fun 图片类型按文件头嗅探且兜底不用通配() {
         val src = TestSources.codeSource("GalleryInsert.kt")
-        assertFalse("类型兜底不能用通配", "\"image/*\"" in src)
+        // 收窄到嗅探函数本身：acceptsMime 会合法地比对 "image/*" 这条宿主声明
+        val sniff = TestSources.blockAfter(src, "internal fun sniffImageMime(")
+        assertFalse("类型兜底不能用通配", "\"image/*\"" in sniff)
         assertTrue("必须总先按文件头嗅探", "ClipboardImageCodec.sniffMimeOrNull(head)" in src)
         assertTrue("声明只作兜底", "sniffed ?: declared" in src)
         assertTrue("文件名带嗅探出的扩展名", "extOf(mime)" in src)
@@ -755,6 +757,13 @@ class GalleryInsertTest {
         // 宿主没挑明具体类型时无从预判 ⇒ 交回「声明了也不一定可用」的既有口径
         assertTrue("image 通配放行", GalleryInsert.acceptsMime(arrayOf("image/*"), "image/webp"))
         assertTrue("全通配放行", GalleryInsert.acceptsMime(arrayOf("*/*"), "image/heic"))
+        // 非图片家族的通配不代表收图：video/*、text/* 放行会把图交给不收图的宿主
+        assertFalse("video 通配不收图", GalleryInsert.acceptsMime(arrayOf("video/*"), "image/png"))
+        assertFalse("text 通配不收图", GalleryInsert.acceptsMime(arrayOf("text/*"), "image/png"))
+        assertFalse(
+            "具体图片类型加视频通配仍不收未声明的 webp",
+            GalleryInsert.acceptsMime(arrayOf("image/png", "video/*"), "image/webp"),
+        )
 
         val src = TestSources.codeSource("JinnIme.kt")
         assertTrue("会话要留住声明列表", "hostImageMimeTypes" in src)
@@ -886,7 +895,7 @@ class GalleryInsertTest {
     }
 
     /**
-     * 落名失败也不许把 `.tmp` 交出去（AI2 A-590）。
+     * 落名失败也不许把 `.tmp` 交出去。
      *
      * `FileProvider.getType` 按**后缀**查 `MimeTypeMap`，`.tmp` 一律 `application/octet-stream`
      * ⇒ 靠 MIME 分流的宿主把图当普通文件处理（回执「已复制」却粘贴不出图）。
