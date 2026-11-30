@@ -77,7 +77,7 @@ internal object ConfigBackupManager {
      *
      * 这不是纯粹的性能参数：`ClipboardDb.recentPageAfter` 会**解密整页每一行**并返回带正文的列表，
      * 所以页宽就是一次解密窗口 —— 上界 `CLIP_PAGE × MAX_ITEM_BYTES(256KB) × 放大 2.5`。
-     * 原值 200 条 ≈ 131MB，是 48MB 预算（`ClipboardStore.DECRYPT_WINDOW_BUDGET_BYTES`）的 2.7 倍，
+     * 原值 200 条 ≈ 125MB，是 48MB 预算（`ClipboardStore.DECRYPT_WINDOW_BUDGET_BYTES`）的 2.6 倍，
      * 且当时不在任何窗口守卫的覆盖里（搜索 / 面板分页 / 存量重算三条都有，导出这条漏了）。
      * 取 50：与 `ClipboardDb.RECLASSIFY_PAGE` 同量级（≈31.25MB，留三成余量），代价是导出查询次数变多
      * （页数 ×4），而导出是用户手动触发、带进度反馈的一次性动作，慢几百毫秒换掉 OOM 值得。
@@ -113,7 +113,7 @@ internal object ConfigBackupManager {
     /**
      * 一次检查/导入允许在「按名查找」上消耗的解压后字节总量（见 [ScanBudget]）。
      *
-     * 合法包一次操作最多需要约 300MB（三节各 ≤16MB + 词库 ≤64MB，且每个节都要从包首重新顺序扫一遍），
+     * 合法包一次操作最多需要约 300MB（保守估算：三节已合并为一趟读完〔见 [readSections]〕，manifest 与词库各从包首另扫一趟），
      * 取 512MB 留一倍余量；超限整包拒收 —— 宁可明确失败，也不能让一份对抗包把导入卡成假死。
      */
     internal const val MAX_SCAN_INFLATED_BYTES = 512L * 1024 * 1024
@@ -990,7 +990,8 @@ internal object ConfigBackupManager {
         includeDicts: Boolean,
         reason: ReasonBox,
     ): ImportOutcome? {
-        // 一次导入共用一份解压预算（见 [ScanBudget]）：每个节都要从包首顺序扫一遍
+        // 一次导入共用一份解压预算（见 [ScanBudget]）：manifest、三节、词库各从包首顺序扫，
+        // 预算跨这几趟累计（三节已合并为一趟，见 [readSections]），故必须是同一份
         val budget = ScanBudget()
         // 这两个早退必须留痕：同函数其它拒绝分支都有 W，只有这里静默的话，
         // 用户拿一个截断/损坏包求助时，诊断包里分不清「manifest 条目读不到」与「清单解析失败」
