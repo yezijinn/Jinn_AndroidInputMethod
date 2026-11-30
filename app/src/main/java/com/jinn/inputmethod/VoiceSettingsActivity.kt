@@ -648,6 +648,32 @@ class VoiceSettingsActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         themeTicker.start()
+        // 打开页面即清一次：覆盖备份导入带进来的语音密钥（历史里的明文面板可见、随备份导出）
+        purgeClipboardHistory(CredentialTrace.configuredValues(prefs))
+    }
+
+    /** 从剪贴板数据库中异步剔除匹配当前凭据的历史记录（保留已收藏项） */
+    private fun purgeClipboardHistory(values: List<String>) {
+        val targets = values.filter { it.isNotBlank() }
+        if (targets.isEmpty()) {
+            Diagnostics.v(TAG, "凭据不留痕: 无目标（本页未填凭据）")
+            return
+        }
+        val appContext = applicationContext
+        // `CredentialTrace.purge` 第二段是非收藏全表逐行解密，历史上万条时是秒级活；
+        // 投短活池会把面板首屏查询与剪贴板入库排到它后面，故走长活池。
+        BackgroundIo.runLong {
+            val db = runCatching { ClipboardDb.get(appContext) }.getOrElse {
+                Diagnostics.w(TAG, "凭据不留痕: 库打不开，本轮未清理（${it.javaClass.simpleName}）")
+                return@runLong
+            }
+            val removed = CredentialTrace.purge(db, targets)
+            if (removed > 0) {
+                Diagnostics.i(TAG, "凭据不留痕: 从剪贴板历史删除 $removed 条")
+            } else {
+                Diagnostics.v(TAG, "凭据不留痕: 本轮无需删除（${targets.size} 个目标）")
+            }
+        }
     }
 
     override fun onStop() {
@@ -1639,11 +1665,19 @@ class VoiceSettingsActivity : ComponentActivity() {
             Diagnostics.w(TAG, "onPause: 配置落盘失败（改动可能回退）")
             Toast.makeText(this, TEXT_FLUSH_FAILED, Toast.LENGTH_LONG).show()
         }
+        // 无条件清一次（flush 失败也清）：本次改动可能没落盘，但此前自动保存 apply()
+        // 的合法凭据可能已入盘，历史里同值明文仍须抹掉；下次打开本页前没有别的清理点。
+        purgeClipboardHistory(CredentialTrace.configuredValues(prefs))
     }
 
     // ── 改动即保存（输入停顿自动落盘） ──
 
-    /** 与 OpenAI 兼容页 / 翻译设置页同款（`BUG.md` L-967 / L-209）：连续输入只在停顿后写一次 */
+    /**
+     * 与 OpenAI 兼容页 / 翻译设置页同款（`BUG.md` L-967 / L-209）：连续输入只在停顿后写一次。
+     *
+     * 防抖路径**不**清剪贴板历史：每 800ms 一次 DB 打开 + 全表逐行解密不可接受；
+     * 清理只在 [onStart] 与 [onPause] 落盘尝试后各跑一次，由 CredentialStorageTest 的源码守卫钉住。
+     */
     private fun scheduleAutosave() {
         if (restarting || discardOnExit || ConfigBackupManager.importing) return
         autosaveHandler.removeCallbacks(autosaveRunnable)
