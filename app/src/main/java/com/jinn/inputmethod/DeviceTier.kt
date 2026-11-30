@@ -4,8 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 
 /**
- * 设备内存档位判定（跨批契约 C-3）：低内存档将图片缓存折半、解码线程收敛为 1。
- * 消费方：图库缓存上限、缩略图缓存（图库与剪贴板各一处）、缩略图线程数、诊断头。
+ * 设备内存档位判定（跨批契约 C-3）：低内存档将图片缓存折半、图库解码线程收敛为 1。
+ * 消费方：图库缓存上限、缩略图缓存（图库与剪贴板各一处）、图库缩略图线程数、诊断头。
  *
  * 动机：低配机型上大缓冲是 LMK（低内存杀手）高危点。本入口只缩放图片缓存 ——
  * 展开扫描 512MB / 包 256MB / 词库 64MB / 解密窗口 48MB / 下载 64MB 均不接入，仍归各自调用方。
@@ -19,7 +19,7 @@ import android.content.Context
  *  - 不碰 Binder 事务上限与剪贴板解密窗口：前者受系统 1MB 事务约束，后者按 GCM 单次解密的代价自设，
  *    都跟设备档位无关，调用方不得把它们接进来。
  *
- * 判据来源是系统自报（`ro.config.low_ram` / `ActivityManager.isLowRamDevice`），
+ * 判据只用系统自报的 `ActivityManager.isLowRamDevice`，不读 `ro.config.low_ram` 等属性；
  * 比按 `Runtime.maxMemory()` 猜更稳定：后者受 `android:largeHeap` 与厂商调参影响，同一档机型能差一倍。
  */
 object DeviceTier {
