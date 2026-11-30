@@ -1,0 +1,15 @@
+#!/bin/sh
+# 拒绝提交信息里的 AI 协作署名与生成痕迹。
+# 启用：git config core.hooksPath .githooks
+
+msg_file="$1"
+[ -f "$msg_file" ] || exit 0
+
+if grep -IqiE 'co-authored-by:.*(claude|sisyphus|copilot|cursor|codex|gemini|gpt|openai|anthropic)|^generated with |^ultraworked with |🤖' "$msg_file"; then
+    echo "提交信息含 AI 署名或生成痕迹，请删除后再提交。" >&2
+    echo "被拒绝的行：" >&2
+    grep -IniE 'co-authored-by:.*(claude|sisyphus|copilot|cursor|codex|gemini|gpt|openai|anthropic)|^generated with |^ultraworked with |🤖' "$msg_file" >&2
+    exit 1
+fi
+
+exit 0
