@@ -127,3 +127,20 @@ review_shots/
 # 入库只放 OGG（随 APK 走）与取用脚本 + 清单，见 tools/sound_preview/keyboard_sounds_manifest.md
 tools/sound_preview/masters/
 tools/sound_preview/my/
+
+# 文档清理 2026-11-30：第三方上游说明与一次性过程稿只留本机，不入库（正文不动）
+docs/rime-wanxiang-wanxiang/**/*.md
+docs/CapsWriter-Offline-master/**/*.md
+docs/临时审查/*.md
+docs/归档/2026-09/*.md
+docs/归档/2026-10/短语词库分析与补充计划.md
+docs/归档/审查过程稿/*.md
+docs/归档/无障碍设计过程稿/*.md
+docs/所有词库/单字/审查报告-2026-09-26.md
+docs/提交信息重写-2026-10-03/README.md
+.wwlia-handoff/memory/AI2-BUG-过程轮次-归档-20261022.md
+docs/参考/审查提示词变体.md
+docs/参考/长跑提示词集-2026-10-13.md
+docs/ONBOARDING.md
+docs/HANDOFF.md
+docs/词库补充工作交接.md
