@@ -11,7 +11,7 @@ sources:
   - 审查5号.md（978a6c6..57e3830 八笔提交：R1–R10，误判核查 6 项）
 numbering: BUG-01..38 为**未修/在册**条目；已修历史见 §3（保留来源编号，便于回溯）
 archived_sources: |
-  五份来源件已于 2026-10-08 移出本目录，归档在 `C:\AI_WORKSPACE\BACKUP\audit-docs-20261008\`
+  五份来源件已于 2026-10-08 移出本目录，归档在 `<workspace>\BACKUP\audit-docs-20261008\`
   （docs/ 不受版本控制，归档是唯一副本）。本文件是它们的合并版：§1/§2 为逐条详情，
   §3 的已修历史只留一行一条 —— 那 34 条的根因链与修复 commit 在归档原文里。
 counts: { open: 38, fixed_history: 34, verified_not_bug: 32, guard_findings: 18 }

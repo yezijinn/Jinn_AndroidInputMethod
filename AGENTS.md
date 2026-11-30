@@ -242,11 +242,12 @@ Keystore 失效（换机 / 重置 / 改锁屏）时等价「未配置」需重�
 
 - **真机操控**：用全局技能 `android-device-control`（`~/.config/opencode/skills/android-device-control/SKILL.md`）——
   先探测设备基准、再按三条路线取点（dump 取 `bounds` / 布局反算 / 盲点按 + 读宿主框复核）、通用坑、判定纪律、收尾清单。
-  ⚠ 技能里的分辨率与坐标是**历史那台机（PACM00）**的实测值，**换机必须重测**，不得当常量用。动真机前先读它。
-- **当前唯一工作设备（2026-11-02 用户指定，覆盖 11-01 那条）**：`127.0.0.1:16384` = MuMu 模拟器 / Redmi K70 / 23113RKC6C / Android 12 / 1440x3200，已 root（`su -c` 直接 uid=0）。
-  **不再操作真机**（PACM00 / `<device-serial>` 一律不用）、也不要用 `emulator-5558`；
-  `adb` 命令一律显式带 `-s 127.0.0.1:16384`，装机用 `python build_apk.py --install --device 127.0.0.1:16384`。
+  ⚠ 技能里的分辨率与坐标是**历史那台机（<old-device>）**的实测值，**换机必须重测**，不得当常量用。动真机前先读它。
+- **当前唯一工作设备（2026-11-02 用户指定，覆盖 11-01 那条）**：`<device-adb>` = MuMu 模拟器 / Redmi K70 / <device-model-code> / Android 12 / 1440x3200，已 root（`su -c` 直接 uid=0）。
+  **不再操作真机**（<old-device> / `<device-serial>` 一律不用）、也不要用 `<other-emulator>`；
+  `adb` 命令一律显式带 `-s <device-adb>`，装机用 `python build_apk.py --install --device <device-adb>`。
   涉及系统数据（读 `shared_prefs`、改设置、`pm grant/revoke`）优先 `su -c`，别绕。收尾仍要复原自己改的开关与权限。
+  上述设备类占位符（`<device-adb>` / `<device-model-code>` / `<old-device>` 等）的真实值见 **未入库的 `AGENTS.local.md`**「占位符对照」。
 
 ### 剪贴板模块关键约束
 
