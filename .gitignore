@@ -144,3 +144,13 @@ docs/参考/长跑提示词集-2026-10-13.md
 docs/ONBOARDING.md
 docs/HANDOFF.md
 docs/词库补充工作交接.md
+docs/参考/翻译接入开发提示词-Azure与百度.md
+docs/参考/词库重构提示词与公开词库参考.md
+
+# 文档清理 2026-11-30 第四批（第二轮复审终审）：20260926 旧交接包 4 份与参考清单快速索引，只留本机
+# decisions.md 含独有设计否决理由，仍在库（不在此列）
+.wwlia-handoff/20260926-152522/HANDOFF.md
+.wwlia-handoff/20260926-152522/MANIFEST.md
+.wwlia-handoff/20260926-152522/context/conventions.md
+.wwlia-handoff/20260926-152522/context/failed-attempts.md
+docs/参考/开源输入法参考清单.md
