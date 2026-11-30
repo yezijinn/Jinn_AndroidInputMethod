@@ -127,7 +127,7 @@ object FloatingKeyboard {
 
     /** px → 高度百分比（夹到定义域；同上，四舍五入） */
     fun heightPercentOf(px: Int, naturalH: Int): Int =
-        if (naturalH <= 0) MAX_WIDTH_PERCENT else clampHeightPercent((px * 100f / naturalH).roundToInt())
+        if (naturalH <= 0) MAX_HEIGHT_PERCENT else clampHeightPercent((px * 100f / naturalH).roundToInt())
 
     /**
      * 绑定列表的解析：`,` / 换行 / 空格 / 分号都算分隔符（导出的包可能被手工编辑过）。
