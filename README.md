@@ -115,7 +115,7 @@ python build_apk.py --clean      # clean 后全新编译
 
 **签名**：仓库不含密钥，禁止把密钥库 / 口令文件放进仓库目录。在仓库外生成后由环境变量注入
 （cmd 用 `set JINN_KEYSTORE_ROOT=<凭据目录>`，PowerShell 用 `$env:JINN_KEYSTORE_ROOT="<凭据目录>"`），
-再运行 `python build_apk.py`。不设该变量时，脚本按「共享工作区 → `%USERPROFILE%\JinnKeyStores`」
+再运行 `python build_apk.py`。不设该变量时，脚本按「共享工作区 → `%USERPROFILE%\<凭据目录>`」
 自动找含本包密钥的目录。也可以绕过脚本直接给 Gradle 传
 `JINN_KEYSTORE_FILE` / `JINN_KEYSTORE_PASSWORD` / `JINN_KEY_ALIAS` / `JINN_KEY_PASSWORD`。
 

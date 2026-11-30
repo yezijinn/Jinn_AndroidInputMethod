@@ -455,7 +455,7 @@ P3（`refreshConfig()` 死代码）、P6（搜索复杂度，见 7.2）、P10（
 python build_apk.py                       # 一键签名打包 → ./jinn-release.apk
 python build_apk.py --clean --install     # 清理 + 构建 + adb install
 
-# 真机（设备 192.168.1.33:5555，KernelSU root）
+# 真机（设备 <device-ip>:5555，KernelSU root）
 adb install -r app-debug.apk
 adb shell ime set com.jinn.inputmethod/.JinnIme
 adb shell cat /storage/emulated/0/JinnIme/logs/jinn-*.log

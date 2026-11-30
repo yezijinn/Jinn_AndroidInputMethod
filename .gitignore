@@ -98,6 +98,15 @@ JinnPassword.md
 !.wwlia-handoff/**/
 !.wwlia-handoff/**/*.md
 
+# 文档快照 / 台账备份 / 原始会话转储（与在库文档重复，只留本地）
+.wwlia-handoff/memory/snapshots/
+.wwlia-handoff/memory/_backup-*/
+.wwlia-handoff/[0-9]*/raw/
+docs/更新日志-原文-整理前全文.md
+
+# 本机绝对路径与设备信息（公开文档用占位符，真实值只在本文件）
+AGENTS.local.md
+
 # 多代理评审的过程留痕（任务书 / 分阶段成果 / 终审），只留本地
 .agent-workflow/
 

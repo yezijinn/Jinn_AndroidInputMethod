@@ -237,8 +237,8 @@ python build_apk.py --clean
 仓库不包含正式密钥密码。当前一键脚本默认从以下外部位置读取：
 
 ```text
-E:\<keystore-dir>\com.jinn.inputmethod\release.jks
-E:\<keystore-dir>\JinnPassword.md
+<keystore-dir>\com.jinn.inputmethod\release.jks
+<keystore-dir>\JinnPassword.md
 ```
 
 也可以通过 `JINN_KEYSTORE_ROOT` 覆盖根目录。密码只注入当前 Python/Gradle/apksigner 进程环境，不应打印、写入日志、提交 Git 或放入交接文档。
