@@ -80,17 +80,17 @@ Keystore 失效（换机 / 重置 / 改锁屏）时等价「未配置」需重�
 
 - 跑测试（纯 JVM、无需设备）：`.\gradlew.bat testDebugUnitTest`；**强制全量**（唯一可信口径，增量会假绿）：
   `.\gradlew.bat testDebugUnitTest --rerun-tasks --no-build-cache`
-- **当前门禁：覆盖 141 类 / 2161 例**；lint **0 errors / 38 warnings**（复算 2026-11-15，`lintDebug` 全量：
-  `SetTextI18n` 15 / `UnusedResources` 8 / `ClickableViewAccessibility` 5 / `LabelFor` 4 / `ExifInterface` 3 /
-  `OldTargetApi` 1 / `HardcodedText` 1 / `TooManyViews` 1）。噪声基线是后五类；`SetTextI18n` 15 条是
+- **当前门禁：覆盖 141 类 / 2161 例**；lint **0 errors / 39 warnings**（复算 2026-12-02，`lintDebug` 全量：
+  `SetTextI18n` 16 / `UnusedResources` 8 / `ClickableViewAccessibility` 5 / `LabelFor` 4 / `ExifInterface` 3 /
+  `OldTargetApi` 1 / `HardcodedText` 1 / `TooManyViews` 1）。噪声基线是后五类；`SetTextI18n` 16 条是
   `setText("…" + 变量)` 的固有形态（含 `UserDictActivity.renderSummary` 的 `+ extra`、语音页 `:640`/`:674` 的本地化数字格式），
   改不成零而没有收益；`UnusedResources` 8 条是失去引用的遗留字符串（`strings.xml` 按约定不动，见
   `clipboard_max_items_title` / `clipboard_max_items_hint` / `theme_card_desc` / `theme_schedule_hint` /
   `symbol_order_move_up` / `symbol_order_move_down` / `settings_voice_input` / `settings_usage`，后两条随语音四块搬到
   `VoiceSettingsActivity` 而失引用，见 L-1138）。
-  ⚠ 口径：lint 对**未改动文件**走增量分析，只看「本轮改过的文件」会低估——上表的 15/38 是全量重跑（先改过
+  ⚠ 口径：lint 对**未改动文件**走增量分析，只看「这次改过的文件」会低估——上表的 16/39 是全量重跑（先改过
   这些文件）后的真值，别拿旧的 11/30 当基线。**改文档数字时按实测重数**（L-1415）
-  `MissingSuperCall`（`VoiceSettingsActivity.onBackPressed` 覆写无 super）是本轮修掉的唯一 error 级条目，
+  `MissingSuperCall`（`VoiceSettingsActivity.onBackPressed` 覆写无 super）是上一版修掉的唯一 error 级条目，
   改法是 `OnBackPressedDispatcher` 回调 —— 别再覆写 `onBackPressed`。
 - 对拍构建脚本的用例（`IndexBuilderParityTest.现跑构建脚本时两端产出仍逐字节一致`）需要 `python` 在 PATH：它真去跑 `tools/dict_builder/build_dict_index.py` 的纯函数（不产资产、不碰 `assets/`）；本机没有 python 时该用例按 `Assume` 跳过，冻结层（与冻结产物逐字节比）照跑
 - Wrapper 首次下载失败（SSL 被拒）时用腾讯云镜像 `https://mirrors.cloud.tencent.com/gradle/gradle-8.9-bin.zip`，
