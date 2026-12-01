@@ -1086,7 +1086,7 @@ internal object ConfigBackupManager {
 
         // 预算闸放在**任何写入之前**（BUG.md L-1275 的收口）：读到这一行时各节已经扫过一遍，
         // 预算可能已经耗尽，早点失败比「改了词库才发现」清楚。恢复内部另有逐条判定
-        // （`stepEntry` / `drain`，失败即回滚临时件），两道闸共同保证「要么整包、要么不动」
+        // （`stepEntry` / `drain`，失败即回滚临时件），两道闸只管预算：超限即整包不收，不承诺后续写入失败回滚
         if (budget.exhausted) {
             Diagnostics.w(TAG, "导入: 包内解压量超过预算（写入之前），按不可用处理")
             reason.reason = "包内解压量超出预算，按不可用处理"
