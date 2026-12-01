@@ -5647,9 +5647,9 @@ class JinnIme : InputMethodService() {
      *
      * 三态语义（2026-10-02，L-481）：
      *  - **空串** = 光标确实在文首 ⇒ 返回 null（不补换行）✓
-     *  - 抛异常 / 宿主返回 null = *读不到*，与「文首」不是一回事 ⇒ 返回 `'\n'`（按「需要补换行」处理）。
-     *    原先两者都塌缩成 null，于是读失败时译文直接黏在原文行末；而本函数的 KDoc 却写着
-     *    「按需补处理」—— 文档与实现相反，属同一类静默失效。
+     *  - 抛异常 / 宿主返回 null = *读不到*，与「文首」不是一回事 ⇒ 返回替换字符 U+FFFD 占位，
+     *    让 `appendText` 补前导换行。不能用 `'\n'`：它是换行符，会被 `isLineBreak` 判成
+     *    「前面已是换行」而不补，译文照样黏在原文行末。
      */
     private fun charBeforeCursor(connection: android.view.inputmethod.InputConnection): Char? {
         val s = runCatching { connection.getTextBeforeCursor(1, 0) }.getOrNull()
