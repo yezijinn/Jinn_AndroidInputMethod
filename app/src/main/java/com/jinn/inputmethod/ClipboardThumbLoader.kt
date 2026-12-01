@@ -163,9 +163,13 @@ internal object ClipboardThumbLoader {
     /**
      * 异步取一张缩略图（解密 + 采样解码）。
      *
-     * [onReady] 在主线程回调，参数是 (hash, 位图)；调用方必须用它与自己视图当前绑定的
-     * hash 比对后再 `setImageBitmap`（cell 会被复用，晚到的结果可能属于别的条目）。
-     * 缓存命中时**同步**回调（在同一线程栈上），调用方需容忍这一点。
+     * ⚠ 调用方须在**主线程**调用 [load]：未命中时结果经 [uiHandler] 投递回主线程；命中缓存时
+     * 则在 `load` 的同一线程栈上**同步**回调 [onReady]，不切线程。后台调用方若误以为回调会被
+     * 切回主线程，就会在后台线程 `setImageBitmap` —— 现有三个调用点（`ClipboardHistoryActivity`
+     * 两处、`ClipboardImageGridView` 一处）都在主线程，故当前安全。
+     *
+     * [onReady] 的参数是 (hash, 位图)；调用方须用它与自己视图当前绑定的 hash 比对后再
+     * `setImageBitmap`（cell 会被复用，晚到的结果可能属于别的条目）。
      */
     fun load(context: Context, hash: String, targetPx: Int, onReady: (String, Bitmap) -> Unit) {
         // 让位入口跟着「第一次真要显示缩略图」挂上（见 [ensureTrimCallbacks]）：本对象是 Object，
