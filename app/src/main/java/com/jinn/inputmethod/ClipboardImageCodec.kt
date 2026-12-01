@@ -23,7 +23,7 @@ internal object ClipboardImageCodec {
     /** 缩略图 JPEG 质量（有损但只用于网格展示；原图另行加密保存，粘贴走原字节） */
     const val THUMB_QUALITY = 80
 
-    /** 目标长边对应的 2 的幂采样率（纯函数）：保证解码结果 ≥ 目标，且不超过目标的 2 倍 */
+    /** 目标长边对应的 2 的幂采样率（纯函数）：解码长边不超过目标的 2 倍，原图小于目标时不放大 */
     fun sampleSizeFor(srcW: Int, srcH: Int, targetLongEdge: Int): Int {
         if (srcW <= 0 || srcH <= 0 || targetLongEdge <= 0) return 1
         var sample = 1
@@ -145,7 +145,7 @@ internal object ClipboardImageCodec {
     /**
      * 网格渲染解码：把（已解密的）缩略图字节按目标像素采样成位图。
      *
-     * `inSampleSize` 由 [sampleSizeFor] 取 2 的幂，保证解码长边落在 `targetPx` 到 `2×targetPx` 之间。
+     * `inSampleSize` 由 [sampleSizeFor] 取 2 的幂，解码长边不超过 `2×targetPx`；原图小于目标时不放大。
      * 这里不设 `inPreferredConfig`，沿用系统默认 ARGB_8888（带 alpha、比采集侧的 `RGB_565` 更稳）。
      * 尺寸读不出时 [rawBounds] 返回 null，直接给 null；`BitmapFactory.decodeByteArray` 解不出
      * 像素（损坏 / 不支持的格式）也返回 null —— 交给调用方按解码失败显示灰块。
