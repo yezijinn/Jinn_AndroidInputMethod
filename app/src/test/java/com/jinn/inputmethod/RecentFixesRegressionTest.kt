@@ -4369,6 +4369,16 @@ class RecentFixesRegressionTest {
                     .findAll(ime).none(),
         )
         assertTrue("单调时钟 helper 要真被用上", Regex("""monotonicMs\(\)""").findAll(ime).count() >= 8)
+        // 退格双击 / 学链的时长判据也走单调时钟：回拨会把双击态长期保鲜，下一次长按即清空输入框
+        val kbd = codeOf("PinyinKeyboardView.kt")
+        assertFalse(
+            "退格 / 学链窗口不得再用墙钟（回拨会让双击态失真）",
+            ("System.currentTimeMillis() - backspacePressStart" in kbd ||
+                "backspacePressStart = System.currentTimeMillis()" in kbd ||
+                "System.currentTimeMillis() - backspaceLastTapAt" in kbd ||
+                "val now = System.currentTimeMillis()" in kbd ||
+                "SystemClock.elapsedRealtime()" !in kbd),
+        )
         // 落地复核：宿主「少给字符」必须记为**未测**而不是「没写进去」（L-681）
         assertEquals(
             "读不到（null）必须记为未测、不得误报",
