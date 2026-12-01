@@ -3,7 +3,7 @@ schema: bug-ledger/2
 doc: 缺陷台账 · 入口（协议 + 待办 + 索引；详情见分册）
 role: entry
 audience: maintainer
-updated: 2026-11-22
+updated: 2026-12-01
 read_when: 挑活 / 查全貌 / 改台账前
 id_range: L-01..L-1559
 active_entries: 296
