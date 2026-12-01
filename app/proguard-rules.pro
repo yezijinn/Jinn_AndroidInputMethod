@@ -16,7 +16,8 @@
 # 系统通过 meta-data @xml/method 引用输入法服务，类名必须不被混淆改名
 -keep class com.jinn.inputmethod.JinnIme
 
-# data class 的字段被 JSON 序列化（org.json 反射取值），保留字段名
+# 这两个 data class 在 Protocol.kt 手写 JSON（toJson/parse），不走 org.json 反射；
+# 整类 keep 属防御性冗余，仅防将来改用反射序列化时字段名被混淆
 -keep class com.jinn.inputmethod.AudioMessage { *; }
 -keep class com.jinn.inputmethod.RecognitionMessage { *; }
 
