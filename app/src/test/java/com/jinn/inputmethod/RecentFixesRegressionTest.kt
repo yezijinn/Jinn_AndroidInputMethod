@@ -1495,10 +1495,16 @@ class RecentFixesRegressionTest {
 
     @Test
     fun `可选词库摘要的文档口径必须是压缩文件`() {
+        // 读**原文**：这句只在 KDoc 里，`codeOf` 会剥注释，用它断言恒绿
+        val raw = TestSources.rawSourceOfShortName("OptionalDicts.kt")
+        assertTrue(
+            "KDoc 必须写明摘要算的是 .xz 压缩字节",
+            "**压缩文件**（下载到的 `.xz` 原始字节）的 SHA-256" in raw,
+        )
         assertFalse(
             "KDoc 不得写成「未压缩文件的 SHA-256」：两条校验路径算的都是 .xz 字节，" +
-                "按文档填值会让下载与备份导入 100% 校验失败",
-            codeOf("OptionalDicts.kt").contains("未压缩文件的 SHA-256"),
+                "按文档填值会让下载与备份导入 100% 校验失败（警示句只提「未压缩文件」，勿补完整短语）",
+            "未压缩文件的 SHA-256" in raw,
         )
     }
 
