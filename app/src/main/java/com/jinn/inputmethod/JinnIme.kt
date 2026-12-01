@@ -3142,7 +3142,9 @@ class JinnIme : InputMethodService() {
         applyFloatingWindow()
         floatingResizeOverride = null
         persistFloatingGeometry()
-        toast("键盘大小 ${FloatingKeyboard.clampPercent(next)}%")
+        // 报**落地值**而不是请求档：可用高不足时上面会把 heightPercent 压低（L-1500）。
+        val landed = floatingGeometry?.uniformPercent ?: next
+        toast("键盘大小 ${FloatingKeyboard.clampPercent(landed)}%")
     }
 
     /**
