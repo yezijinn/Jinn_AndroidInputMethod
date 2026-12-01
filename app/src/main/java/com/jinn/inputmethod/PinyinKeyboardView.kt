@@ -1056,6 +1056,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var backspaceTapCount = 0
     private var backspaceLastTapAt = 0L
 
+    /**
+     * 退格手势与自造词链的时长判据统一用单调时钟（毫秒）。
+     * 墙钟回拨会让差值变负，双击态被长期保鲜 ⇒ 一次长按误清空输入框。
+     * 这几处字段只在进程内存活，0 值哨兵与原来一致。
+     */
+    private fun monotonicMs(): Long = android.os.SystemClock.elapsedRealtime()
+
     /** 按住退格超过该时长进入连续删除 */
     private val backspaceRepeatDelayMs = 380L
 
@@ -2958,7 +2965,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 backspaceHeld = true
-                backspacePressStart = System.currentTimeMillis()
+                backspacePressStart = monotonicMs()
                 deleteOne()
                 // 按下立即发声，**只有这一声**：按住不松手时连删循环不再发声
                 // （一次按下 = 一次声音，与真实键盘一致，见 [backspaceRepeatRunnable]）
@@ -2969,7 +2976,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 // 必须校验双击是否刚发生，双击态会一直残留，不校验时间的话，
                 // 用户点两下退格（删两个字，高频操作）之后任何一次长按都会清空输入框。
                 if (backspaceTapCount == 2 &&
-                    System.currentTimeMillis() - backspaceLastTapAt <= clearGestureWindowMs
+                    monotonicMs() - backspaceLastTapAt <= clearGestureWindowMs
                 ) {
                     backspaceHandler.removeCallbacks(clearOnLongPressRunnable)
                     backspaceHandler.postDelayed(clearOnLongPressRunnable, longPressClearMs)
@@ -2998,7 +3005,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 btnBackspace.isPressed = false
                 if (!backspaceHeld) return true
                 backspaceHeld = false
-                val held = System.currentTimeMillis() - backspacePressStart
+                val held = monotonicMs() - backspacePressStart
                 backspaceHandler.removeCallbacks(backspaceRepeatRunnable)
                 // 取消未触发的长按清空检测（第三次短按即松 → 不触发）
                 backspaceHandler.removeCallbacks(clearOnLongPressRunnable)
@@ -3020,9 +3027,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
      *  - 连续两次短按间隔 < [doubleTapWindowMs] → 进入「双击后」状态（count=2）
      *  - 双击后下一次长按 → 触发全部清空
      *  - 双击间隔超时或第三击为短按 → 计数重置，永不误触
+     * 时长判据用单调时钟，墙钟跳变会让双击态失真。
      */
     private fun recordBackspaceTap() {
-        val now = System.currentTimeMillis()
+        val now = monotonicMs()
         if (backspaceTapCount == 0) {
             // 第一击
             backspaceTapCount = 1
@@ -4171,7 +4179,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             clearPhraseChain()
             return
         }
-        val now = System.currentTimeMillis()
+        val now = monotonicMs()
         // 超时 / 超长：丢弃旧链，以本段重新起链。
         // ⚠ 清链会把 phraseChainStartMs 归零；必须紧接下面 `isEmpty → now` 重设，
         //   否则 now-0>8000 恒真，之后每次都清链，链永远建不起来（终审发现的隐藏 bug）。
