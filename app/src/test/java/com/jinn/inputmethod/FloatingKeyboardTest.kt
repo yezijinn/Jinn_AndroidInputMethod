@@ -11,7 +11,7 @@ import org.junit.Test
  *
  * 这里只测**纯逻辑**（[FloatingKeyboard]）与**源码形态**：
  * 真正的窗口行为（`setGravity` / `setLayout` / `updateViewLayout` / `onComputeInsets`）只能在真机上验，
- * 已在本轮真机记录里逐项实测（竖屏 1324×960 悬浮、夹取到 (116,2156)、横屏 2016×752、`wm size reset`
+ * 已按真机实测逐项记录（竖屏 1324×960 悬浮、夹取到 (116,2156)、横屏 2016×752、`wm size reset`
  * 后按竖屏几何复原）。JVM 里没有 WindowManager，把这部分写成"能跑绿"的断言只会是假的。
  */
 class FloatingKeyboardTest {
@@ -403,6 +403,26 @@ class FloatingKeyboardTest {
         assertTrue(
             "存档几何越界必须回落默认几何（夹位置不够，宽度仍越界）",
             "takeIf" in ime && "回落默认" in ime,
+        )
+    }
+
+    /**
+     * 尺寸兜底必须落在各自的上界：`heightPercentOf` 曾误用 `MAX_WIDTH_PERCENT`（100）。
+     *
+     * 只钉 `applyGeometryToWindow` 里出现过函数名挡不住这类错误 —— 把兜底常量换成宽度的 100，
+     * 这里就红。整段删掉分支挡不住：clamp 会把除零结果夹回同一上界。
+     */
+    @Test
+    fun 尺寸兜底返回各自的上界() {
+        assertEquals(
+            "宽度兜底取屏幕上界",
+            FloatingKeyboard.MAX_WIDTH_PERCENT,
+            FloatingKeyboard.widthPercentOf(900, 0),
+        )
+        assertEquals(
+            "高度兜底取可用高上界（190，不是宽度的 100）",
+            FloatingKeyboard.MAX_HEIGHT_PERCENT,
+            FloatingKeyboard.heightPercentOf(900, 0),
         )
     }
 
@@ -924,7 +944,7 @@ class FloatingKeyboardTest {
     }
 
     /**
-     * 四角拉伸遇到第二指：整手作废（第 77 轮审计）。
+     * 四角拉伸遇到第二指：整手作废。
      *
      * 位移基准记的是第一指的 raw 起点，而 `rawX/rawY` 取 index 0；第一指先抬后两者分属
      * 两根手指 ⇒ 差值即跳变，抬手还会把跳变后的几何写盘。作废后 `beginResize()` 因
@@ -944,7 +964,7 @@ class FloatingKeyboardTest {
     }
 
     /**
-     * 把手条右端「回到底部」起手的拖动也要落盘（第 89 轮审计）。
+     * 把手条右端「回到底部」起手的拖动也要落盘。
      *
      * 把手与 dock 共用同一个触摸监听，ACTION_MOVE 不看身份 ⇒ dock 上窗口确实挪了；
      * 而 ACTION_UP 的 dock 分支原先只有「没动过 ⇒ dockToBottom()」，动过的手势既不点击、
