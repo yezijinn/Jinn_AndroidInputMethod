@@ -540,7 +540,9 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         category: String?,
         isFavorite: Boolean,
     ): Long {
-        if (content.isBlank()) return -1
+        // 判据取全仓同源的 hasVisibleContent：纯零宽 / BOM 等不可见形态在汇聚点一并拦下，
+        // 避免采集侧拦住却被导入 / 恢复路径写进库。
+        if (!content.hasVisibleContent()) return -1
         val hash = stableHash(content)
         val existingId = findIdByHash(hash)
         // 单调钳位（BUG.md L-1092）：置顶用的 created_at 取墙钟，系统时钟回拨（用户改时间 / 网络对时）
@@ -1801,13 +1803,14 @@ class ClipboardDb private constructor(context: Context) : SQLiteOpenHelper(
         internal const val RESTORE_CHUNK_ROWS = 500
 
         /**
-         * 一条恢复行是否不该入库（空 / 超单条上限）。
+         * 一条恢复行是否不该入库（无可见内容 / 超单条上限）。
          *
          * 抽成纯函数是为了让「空行与上限边界」能单测（`ClipboardRestoreBatchTest`）；
          * 上限口径与采集路径同一个 [ClipboardStore.exceedsItemLimit]。
+         * 判空取全仓同源的 [hasVisibleContent]，纯零宽 / BOM 等不可见形态同样不收。
          */
         internal fun rejectsRestore(content: String, maxItemBytes: Int): Boolean =
-            content.isBlank() || ClipboardStore.exceedsItemLimit(content, maxItemBytes)
+            !content.hasVisibleContent() || ClipboardStore.exceedsItemLimit(content, maxItemBytes)
 
         private const val TAG = "ClipboardDb"
 

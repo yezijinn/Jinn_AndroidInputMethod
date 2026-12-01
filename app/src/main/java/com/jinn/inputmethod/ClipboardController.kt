@@ -272,11 +272,11 @@ class ClipboardController(context: Context) {
             }
             else -> return
         }
-        if (text.isBlank()) {
-            // 留痕（不改行为，BUG.md L-1477）：用户复制了东西却什么都没发生，事后只能靠这条
-            // 区分「内容本来就是空白 / 只有零宽字符」与「压根没收到剪贴板回调」。
-            // 用 W 而不是 V：V 在正式包里不落盘，等于「排障时依然查不到」——那正是本条要修的东西。
-            // 只记长度，不记原文。
+        if (!text.hasVisibleContent()) {
+            // 留痕（BUG.md L-1477）：用户复制了东西却什么都没发生，事后靠这条区分
+            // 「真没收到回调」与「收到但无可见内容」。判据取全仓同源的 hasVisibleContent：
+            // 零宽 / BOM / NBSP 等不可见字符一并在此拦下，不再落进历史当空行。
+            // 用 W 而非 V（V 正式包不落盘）；只记长度，不记原文。
             Diagnostics.w(TAG, "剪贴板: 空白内容，跳过入库（长度 ${text.length}）")
             return
         }

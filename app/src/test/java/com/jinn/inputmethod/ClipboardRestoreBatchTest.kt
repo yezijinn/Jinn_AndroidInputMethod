@@ -27,6 +27,9 @@ class ClipboardRestoreBatchTest {
         val limit = 64
         assertTrue("空串不收", ClipboardDb.rejectsRestore("", limit))
         assertTrue("纯空白不收", ClipboardDb.rejectsRestore("   \n\t", limit))
+        // isBlank() 对这两个都返回 false：不换成 hasVisibleContent 就会漏进来
+        assertTrue("纯零宽不收", ClipboardDb.rejectsRestore("\u200B\uFEFF", limit))
+        assertFalse("零宽夹着正文照收", ClipboardDb.rejectsRestore("a\u200B", limit))
         assertFalse("普通内容照收", ClipboardDb.rejectsRestore("复制的一段话", limit))
         assertFalse(
             "恰好等于上限（ASCII 一字一节）必须收",

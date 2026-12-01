@@ -8448,7 +8448,7 @@ class RecentFixesRegressionTest {
     /**
      * 空白剪贴板内容被丢弃时必须留痕（BUG.md L-1477）。
      *
-     * `if (text.isBlank()) return` 原先一行日志都不留：用户复制了东西却什么都没发生，事后翻诊断包
+     * `if (!text.hasVisibleContent()) return` 原先一行日志都不留：用户复制了东西却什么都没发生，事后翻诊断包
      * 也查不到 —— 与「空 `onFailure {}` 等于吞异常」是同一条仓库底线。
      *
      * 判据是**位置**判据：日志必须在同一个分支里、且在 `return` 之前（只判「出现过这句话」，
@@ -8457,7 +8457,7 @@ class RecentFixesRegressionTest {
     @Test
     fun `空白剪贴板丢弃必须留痕`() {
         val src = codeOf("ClipboardController.kt")
-        val at = src.indexOf("if (text.isBlank())")
+        val at = src.indexOf("if (!text.hasVisibleContent())")
         assertTrue("找不到剪贴板采集的空白分支（改名后要同步本用例）", at >= 0)
         val branch = src.substring(at, (at + 400).coerceAtMost(src.length))
         val logAt = branch.indexOf("剪贴板: 空白内容，跳过入库")
