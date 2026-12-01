@@ -110,7 +110,12 @@ internal object UserFrequency {
 
     private class Entry(var weight: Double, var day: Int)
 
-    /** 当天 tick（天计数），与 librime 的 tick 语义一致 */
+    /**
+     * 当天 tick（天计数），与 librime 的 tick 语义一致。
+     *
+     * 口径为 epoch 天（UTC 天界：`ms / 86_400_000`），非本地日历日：东八区在每天北京时间 08:00 翻转。
+     * 半衰期以天计，8 小时边界偏移可忽略；备份合并侧 `ConfigBackupManager.nowDay()` 必须同口径，否则错位一天。
+     */
     private fun today(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
 
     // ── 生命周期 ──
