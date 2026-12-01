@@ -796,8 +796,11 @@ object SelectionLedger {
      * 解析导入件，返回「按次数展开」后的选择流。
      *
      * 三种格式按行自适应（不需要用户选格式）：`词\t拼音\t次数` / `词\t拼音` / 一行一词；
-     * YAML 的头（`---`、`...`、`key: value`）与 `#` 注释跳过。次数缺省按 1，单词语上限
-     * [IMPORT_MAX_PER_WORD]，总行数上限 [IMPORT_MAX_LINES]（超出即截断，不报错）。
+     * 跳过形态固定的 YAML 头与注释：`---`、`...`、裸 `#` 与 `# ` 开头、以及无制表符且含 `": "` 的
+     * 全 ASCII 行（`name:` / `version:` / `sort:` / `use_preset_vocabulary:` 均属此类）。
+     * 判据收窄是为放行 `#话题`、`RE: 你好` 这类词：TXT 是纯词表（无制表符），宽判据会把它们
+     * 误当头/注释丢掉。纯 ASCII 的 `RE: hello` 与 YAML 头同形，无法区分，仍会被跳过。
+     * 次数缺省按 1，单词语上限 [IMPORT_MAX_PER_WORD]，总行数上限 [IMPORT_MAX_LINES]（超出即截断，不报错）。
      */
     internal fun parseImport(text: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
@@ -805,10 +808,11 @@ object SelectionLedger {
         for (raw in text.removePrefix("\uFEFF").lineSequence()) {
             if (out.size >= IMPORT_MAX_LINES) break
             val line = raw.trim('\r', ' ', '\t')
-            if (line.isEmpty() || line.startsWith("#")) continue
+            // 注释只在「像注释」时跳过：`#话题` 是词，不是 YAML 注释
+            if (line.isEmpty() || line == "#" || line.startsWith("# ")) continue
             if (line == "---" || line == "...") continue
-            // YAML 头：`name: xxx`（值里没有制表符）——不是词条
-            if (line.indexOf('\t') < 0 && line.contains(": ")) continue
+            // YAML 头行：无制表符 + 含 `": "` + 全 ASCII；含中文的 `RE: 你好` 放行
+            if (line.indexOf('\t') < 0 && line.contains(": ") && line.all { it.code <= 0x7F }) continue
             val cols = line.split('\t')
             val word = cols[0].trim()
             if (word.isEmpty()) continue
