@@ -123,6 +123,27 @@ class SelectionLedgerTest {
     }
 
     @Test
+    fun `导入_txt回环_井号话题与冒号词不丢_yaml头与注释仍跳过`() {
+        // TXT 纯词表回环：#话题 是词不是注释；RE: 你好 含 ": " 但非 YAML 头（值含中文）
+        val merged = linkedMapOf(
+            ("#话题" to "") to 1,
+            ("RE: 你好" to "") to 1,
+        )
+        val txt = SelectionLedger.exportText(merged, SelectionLedger.ExportFormat.TXT)
+        val roundTrip = SelectionLedger.parseImport(txt)
+        assertEquals(2, roundTrip.size)
+        assertTrue("#话题" to "" in roundTrip)
+        assertTrue("RE: 你好" to "" in roundTrip)
+
+        // YAML 仍正常：头与分隔符跳过，只出一条词条
+        val yaml = "---\nname: x\n...\n五湖\twu hu\t1\n"
+        assertEquals(listOf("五湖" to "wu hu"), SelectionLedger.parseImport(yaml))
+
+        // 防回归：# 注释行与 name: x 头继续跳过
+        assertEquals(0, SelectionLedger.parseImport("# 注释\nname: x\n").size)
+    }
+
+    @Test
     fun `词库页_读合并导出导入都接在台账上`() {
         val page = TestSources.codeOf(TestSources.rawSourceOfShortName("UserDictActivity.kt"))
         assertTrue("页面要读全量流水", "SelectionLedger.readAll(applicationContext)" in page)
