@@ -65,7 +65,8 @@ class SegmentCliffTest {
         val t0 = System.nanoTime()
         repeat(3) { PinyinEngine.query(input) }
         val perCall = (System.nanoTime() - t0) / 1_000_000.0 / 3
-        // 修复前这是秒级（每加 6 字符 ×4~5）；200ms 是很宽松的阈值，只用来守住"别再退回指数级"
+        // 修复前这是秒级（每加 6 字符 ×4~5）。按该斜率，本输入 43 字符约 0.6~0.9s，
+        // 故上界不能放到 1s —— 那会把「退回指数级」本身放过去。200ms 仍是很宽松的门槛。
         assertTrue("单次 query 应远低于 200ms，实测 ${"%.1f".format(perCall)}ms", perCall < 200.0)
     }
 
