@@ -9256,6 +9256,14 @@ class RecentFixesRegressionTest {
         UserFrequency.setEnabled(true)
         try {
             val words = arrayOf("一", "以", "已", "意")
+            // 即便误触第 1 位「以」，也不得一次就顶掉首候选「一」
+            UserFrequency.remember("以")
+            val afterSecondOnce = UserFrequency.rankWithBaseline(words, { it })
+            assertEquals("单次误触第 1 位「以」不应压过首候选「一」", "一", afterSecondOnce[0])
+            assertEquals("单次选择「以」保持第 1 位", "以", afterSecondOnce[1])
+
+            UserFrequency.resetForTest()
+            UserFrequency.setEnabled(true)
             UserFrequency.remember("已")
             val afterOnce = UserFrequency.rankWithBaseline(words, { it })
             assertEquals("单次选择「已」不应压死首候选「一」", "一", afterOnce[0])
@@ -9471,6 +9479,136 @@ class RecentFixesRegressionTest {
         assertTrue("离线提示缺少 LOCAL 分支", "VoiceBackend.LOCAL -> TEXT_LOCAL_OFFLINE" in ime)
         val proguard = TestSources.rawSource("proguard-rules.pro", "app/proguard-rules.pro")
         assertTrue("proguard-rules.pro 必须保留 Sherpa-ONNX JNI 类", "-keep class com.k2fsa.sherpa.onnx.** { *; }" in proguard)
+    }
+
+    /** 审查回归守卫：T9 边界、侧栏禁锁残声母、单键/长前缀联想、连删停机与旋屏重放。 */
+    @Test
+    fun `九键全拼边界预测单次误触保护与视图重放守卫`() {
+        UserFrequency.resetForTest()
+        UserFrequency.setEnabled(true)
+        fun readAssetBytes(name: String): ByteArray {
+            for (p in listOf("src/main/assets/$name", "app/src/main/assets/$name")) {
+                val f = File(p)
+                if (f.isFile) return org.tukaani.xz.XZInputStream(f.inputStream()).use { it.readBytes() }
+            }
+            error("未找到资产 $name")
+        }
+        fun readAssetText(name: String): String = String(readAssetBytes("$name.xz"), Charsets.UTF_8)
+        try {
+            PinyinEngine.resetForTest()
+            PinyinEngine.loadFromIndexBytes(
+                readAssetBytes("pinyin_index.bin.xz"),
+                readAssetText("pinyin_chars.txt"),
+                readAssetText("pinyin_syllables.txt"),
+                readAssetText("common_chars.txt"),
+            )
+
+            // 1. 内置短语单次误触不得压过首候选（含高差与接近词频两类真实键）
+            UserFrequency.remember("拟好")
+            val qNihao1 = PinyinEngine.query("nihao").candidates
+            assertEquals("单次误触「拟好」不得顶掉「你好」", "你好", qNihao1.firstOrNull())
+            UserFrequency.remember("拟好")
+            val qNihao2 = PinyinEngine.query("nihao").candidates
+            assertEquals("连续两次选「拟好」应升至首候选", "拟好", qNihao2.firstOrNull())
+
+            // 2. 单音节高频预测不被 2000 键预算截断（ni* 共 3976 键，旧预算在 nik* 截断会丢「你们」）
+            PinyinEngine.queryT9("64")
+            val predNi = PinyinEngine.predict("你")
+            assertTrue("「你」预测必须含高频后缀「们」（实际 $predNi）", "们" in predNi)
+            PinyinEngine.queryT9("28")
+            val predBu = PinyinEngine.predict("不")
+            assertTrue("「不」预测必须返回高频 255 级后缀（实际 $predBu）", "错" in predBu && "到" in predBu)
+
+            // 3. T9 单按 4/5/7/8/9 与 86/866 均应出字且侧栏不含非法残声母
+            for (k in listOf("4", "5", "7", "8", "9", "86", "866")) {
+                val r = PinyinEngine.queryT9(k)
+                assertTrue("T9 输入 $k 不得返回空候选", r.candidates.isNotEmpty())
+                assertTrue("T9 输入 $k 侧栏不得含非法残声母（实际 ${r.sidebarSyllables}）", r.sidebarSyllables.all { PinyinEngine.t9IsValidSyllable(it) })
+            }
+            val r866 = PinyinEngine.queryT9("866")
+            assertFalse("T9 输入 866 顶栏不得回退裸数字", r866.displayPinyin == "866")
+
+            // 4. 传入非法锁定声母 z 必须被忽略（不切出 z'hong，仍正常召回「中」），且整句候选须带真实读音键
+            val rInvalidLock = PinyinEngine.queryT9("94664", listOf("z"))
+            assertFalse("非法锁定 z 必须被忽略（实际 ${rInvalidLock.displayPinyin}）", rInvalidLock.displayPinyin.startsWith("z'"))
+            assertTrue("忽略非法锁定 z 后仍应召回「中」（实际 ${rInvalidLock.candidates.take(6)}）", "中" in rInvalidLock.candidates.take(4))
+            val rSent = PinyinEngine.queryT9("9663678244326")
+            assertEquals("整句候选应记录完整拼音键", "womenquchifan", rSent.pinyinByCandidate["我们去吃饭"])
+
+            // 5. 连删停机、TalkBack、旋屏重放、悬浮拉伸与大写模式隔离守卫
+            val pads = codeOf("NineKeyBoards.kt")
+            assertTrue("连删绑定须挂无障碍 ACTION_CLICK", "AccessibilityNodeInfo.ACTION_CLICK" in pads)
+            assertTrue("九键面板须暴露 stopBackspaceRepeat 并在 detach/隐藏时停机", "fun stopBackspaceRepeat()" in pads && "onDetachedFromWindow()" in pads)
+            assertTrue("侧栏重建须复位滚动位置", "sidebarScroll.scrollTo(0, 0)" in pads)
+
+            val view = codeOf("PinyinKeyboardView.kt")
+            assertTrue("replayViewState 须刷新键面与九键内容态", "refreshKeyLabels()" in blockAfter(view, "fun replayViewState("))
+            assertTrue("setFloatingStretch 须同步九键面板高度", "styleNineKeyPads()" in blockAfter(view, "fun setFloatingStretch("))
+            assertTrue("T9 内容态判定须避开 capsMode", "layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode" in view)
+            assertTrue("stopBackspaceRepeat 须连带停九键面板连删", "digitNumpad?.stopBackspaceRepeat()" in view && "t9PinyinPad?.stopBackspaceRepeat()" in view)
+
+            val ime = codeOf("JinnIme.kt")
+            assertTrue("onStartInputView 须保留 onCreateInputView 重放的未上屏拼音", "replayedComposingInCreate" in ime)
+        } finally {
+            PinyinEngine.resetForTest()
+            UserFrequency.resetForTest()
+        }
+    }
+
+    /** 审查回归守卫：离线语音目录特征保留、Moonshine v2 ONNX 识别、URL 策略与流式冷启补喂。 */
+    @Test
+    fun `本地离线语音目录特征保留与流式冷启补喂和地址策略守卫`() {
+        val base = java.nio.file.Files.createTempDirectory("jinn_local_asr_audit").toFile()
+        try {
+            // 1. 改名后的目录凭借 .arch_hint 仍能精准识别 SenseVoice 与流式 Zipformer CTC
+            val dCustomSv = File(base, "custom_1733350000").apply {
+                mkdirs()
+                File(this, "tokens.txt").writeText("a 0\n")
+                File(this, "model.int8.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+                File(this, LocalAsrManager.ARCH_HINT_FILE).writeText("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
+            }
+            val rSv = LocalAsrModelDetector.detect(dCustomSv) as? DetectedLocalModel.Offline
+            assertEquals("含 .arch_hint 时改名目录仍须识别为 SenseVoice", "SenseVoice", rSv?.archLabel)
+
+            // 2. Moonshine v2 (.onnx) 不得误判为 Whisper
+            val dMoonOnnx = File(base, "moonshine-v2-zh").apply {
+                mkdirs()
+                File(this, "tokens.txt").writeText("a 0\n")
+                File(this, "encoder_model.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+                File(this, "decoder_model_merged.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+            }
+            val rMoon = LocalAsrModelDetector.detect(dMoonOnnx) as? DetectedLocalModel.Offline
+            assertEquals("Moonshine v2 ONNX 须识别为 Moonshine v2", "Moonshine v2", rMoon?.archLabel)
+
+            // 3. 缺失 joiner.onnx 的残缺流式 Transducer 不得误判为单文件 CTC
+            val dBrokenStream = File(base, "sherpa-onnx-streaming-zipformer-zh").apply {
+                mkdirs()
+                File(this, "tokens.txt").writeText("a 0\n")
+                File(this, "encoder.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+                File(this, "decoder.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
+            }
+            assertNull("缺 joiner 的残缺双文件流式模型不得误判为单文件 CTC", LocalAsrModelDetector.detect(dBrokenStream))
+
+            // 4. URL 安全策略：公网仅放行 https，局域网/本机允许 http，畸形地址拒绝
+            assertTrue(LocalAsrManager.validateDownloadUrl("https://example.com/a.tar.bz2").isSuccess)
+            assertTrue(LocalAsrManager.validateDownloadUrl("http://192.168.1.3:8080/a.tar.bz2").isSuccess)
+            assertTrue(LocalAsrManager.validateDownloadUrl("http://127.0.0.1:8000/a.tar.bz2").isSuccess)
+            assertTrue("公网明文 http 必须拒绝", LocalAsrManager.validateDownloadUrl("http://example.com/a.tar.bz2").isFailure)
+            assertTrue("畸形地址必须拒绝", LocalAsrManager.validateDownloadUrl("https://").isFailure)
+
+            // 5. 流式冷启补喂、主线程归属校验、下载独立线程与全后端共享实时回显开关守卫
+            val client = codeOf("LocalAsrClient.kt")
+            assertFalse("sendChunk 不得跨线程无锁读取 onlineRecognizer", "if (onlineRecognizer != null)" in blockAfter(client, "override fun sendChunk"))
+            assertTrue("冷启流式须通过 drainOnlineChunksLocked 补喂缓冲切片", "drainOnlineChunksLocked(id)" in client)
+            assertTrue("结果投递须在主线程原子校验 acceptingTask == id", "private fun postResultIfAccepting" in client)
+
+            val activity = codeOf("VoiceSettingsActivity.kt")
+            assertTrue("离线下载须跑在独立守护线程 jinn-local-asr-dl 而非占用 BackgroundIo.runLong", "\"jinn-local-asr-dl\"" in activity)
+            assertTrue("取消按钮与销毁路径须中断 OkHttp 请求", "LocalAsrManager.cancelActiveDownload()" in activity)
+            assertTrue("全后端通用语音选项卡须随总开关显隐", "cardVoiceCommon.visibility = visibility" in activity)
+        } finally {
+            base.deleteRecursively()
+        }
     }
 
 }

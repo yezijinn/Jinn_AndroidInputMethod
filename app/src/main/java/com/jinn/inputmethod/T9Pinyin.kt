@@ -9,7 +9,7 @@ package com.jinn.inputmethod
  */
 internal object T9Pinyin {
 
-    private const val MAX_T9_KEYS = 24
+    internal const val MAX_T9_KEYS = 24
     private const val BEAM_WIDTH = 24
     private const val MAX_SYLLABLES_PER_STEP = 6
     private const val MAX_PATHS = 16
@@ -80,7 +80,7 @@ internal object T9Pinyin {
                 val d = digitsOf(syl)
                 if (d.isEmpty()) continue
                 exactTmp.getOrPut(d) { ArrayList(4) }.add(syl)
-                for (len in 1 until minOf(d.length, 3)) {
+                for (len in 1 until d.length) {
                     val pd = d.substring(0, len)
                     val ps = syl.substring(0, len)
                     partialTmp.getOrPut(pd) { LinkedHashSet() }.add(ps)
@@ -241,6 +241,8 @@ internal object T9Pinyin {
         for (syl in lockedSyllables) {
             val sd = digitsOf(syl)
             if (sd.isEmpty()) continue
+            val exact = index.exactByDigits[sd]
+            if (exact == null || syl !in exact) continue
             var p = cursor
             var matched = 0
             while (p < input.length && isSeparator(input[p])) p++
@@ -288,13 +290,18 @@ internal object T9Pinyin {
             }
         }
 
-        // 5. 汇总候选并精确记录消费的 T9 按键字符数
+        // 5. 汇总候选并精确记录消费的 T9 按键字符数及所属全拼键
         val ordered = LinkedHashSet<String>(64)
         val spans = HashMap<String, Int>(64)
+        val pinyinMap = HashMap<String, String>(64)
 
-        fun addCandidate(word: String, span: Int) {
+        fun addCandidate(word: String, span: Int, pinyinKey: String? = null) {
             if (ordered.add(word)) {
                 spans[word] = span
+                if (!pinyinKey.isNullOrEmpty()) {
+                    pinyinMap[word] = pinyinKey
+                    PinyinEngine.t9NoteKeys(listOf(word), pinyinKey)
+                }
             }
         }
 
@@ -305,23 +312,27 @@ internal object T9Pinyin {
         if (singleSyllableMode) {
             val singlePool = LinkedHashSet<String>(64)
             val singleSpans = HashMap<String, Int>(64)
+            val singlePinyins = HashMap<String, String>(64)
             for (p in paths) {
                 val syl = p.syllables.firstOrNull() ?: continue
                 val span = p.keySpans.firstOrNull() ?: input.length
                 for (w in buildSingleSyllableList(syl, includeMultiCharPhrases = true)) {
-                    if (singlePool.add(w)) singleSpans[w] = span
+                    if (singlePool.add(w)) {
+                        singleSpans[w] = span
+                        singlePinyins[w] = syl
+                    }
                 }
             }
             val ranked = UserFrequency.rankWithBaseline(singlePool.toTypedArray(), { PinyinEngine.toSimplified(it) })
             for (w in ranked) {
-                addCandidate(w, singleSpans[w] ?: input.length)
+                addCandidate(w, singleSpans[w] ?: input.length, singlePinyins[w])
             }
-            return PinyinEngine.T9QueryResult(ordered.toList(), displayPinyin, sidebar, spans)
+            return PinyinEngine.T9QueryResult(ordered.toList(), displayPinyin, sidebar, spans, pinyinMap)
         }
 
         // 5b. 跨竞争路径统一按词频汇总结算全消费匹配（多音节词与单音节长串并列排序）
         val pooled = HashMap<String, ScoredCand>(64)
-        val fullSingleSyllableTail = ArrayList<String>(40)
+        val fullSingleSyllableTail = ArrayList<Pair<String, String>>(40)
 
         fun upsert(cand: ScoredCand) {
             val prev = pooled[cand.word]
@@ -367,7 +378,7 @@ internal object T9Pinyin {
                     upsert(ScoredCand(ch, syl, input.length, sc))
                 }
                 for (idx in headCount until sylList.size) {
-                    fullSingleSyllableTail.add(sylList[idx])
+                    fullSingleSyllableTail.add(sylList[idx] to syl)
                 }
             }
         }
@@ -377,13 +388,12 @@ internal object T9Pinyin {
             composeBestSentence(best.syllables)
         } else null
         if (sentenceCandidate != null && sentenceCandidate !in pooled) {
-            upsert(ScoredCand(sentenceCandidate, null, input.length, 2.05))
+            upsert(ScoredCand(sentenceCandidate, best.syllables.joinToString(""), input.length, 2.05))
         }
 
         val sortedPooled = pooled.values.sortedByDescending { it.score }
         for (entry in sortedPooled) {
-            entry.noteKey?.let { PinyinEngine.t9NoteKeys(listOf(entry.word), it) }
-            addCandidate(entry.word, entry.span)
+            addCandidate(entry.word, entry.span, entry.noteKey)
         }
 
         // 5c. 降阶多音节前缀词组（取 top 3 路径）
@@ -401,13 +411,11 @@ internal object T9Pinyin {
                             PinyinEngine.t9PhraseBaseline(subKey, w, i)
                         }
                         val shown = PinyinEngine.t9DisplayTake(ranked.asList(), 12)
-                        PinyinEngine.t9NoteKeys(shown, subKey)
-                        for (w in shown) addCandidate(w, subSpan)
+                        for (w in shown) addCandidate(w, subSpan, subKey)
                     }
                     for (up in UserPhrases.forPinyin(subKey)) {
                         val shown = PinyinEngine.t9DisplayTake(listOf(PinyinEngine.toSimplified(up)), 1).firstOrNull() ?: continue
-                        PinyinEngine.t9NoteKeys(listOf(shown), subKey)
-                        addCandidate(shown, subSpan)
+                        addCandidate(shown, subSpan, subKey)
                     }
                 }
             }
@@ -443,14 +451,13 @@ internal object T9Pinyin {
                 }
             }
             for (entry in compPool.values.sortedByDescending { it.score }) {
-                entry.noteKey?.let { PinyinEngine.t9NoteKeys(listOf(entry.word), it) }
-                addCandidate(entry.word, entry.span)
+                addCandidate(entry.word, entry.span, entry.noteKey)
             }
         }
 
         // 5f. 单字兜底：先放满长单音节剩余字，再出各路径首音节单字
-        for (ch in fullSingleSyllableTail) {
-            addCandidate(ch, input.length)
+        for ((ch, syl) in fullSingleSyllableTail) {
+            addCandidate(ch, input.length, syl)
         }
         val seenFirstSyl = HashSet<String>()
         for (p in paths.take(4)) {
@@ -458,12 +465,23 @@ internal object T9Pinyin {
             if (!seenFirstSyl.add(firstSyl)) continue
             val firstSpan = p.keySpans.firstOrNull() ?: input.length
             val chars = PinyinEngine.t9DisplayTake(PinyinEngine.charsFor(firstSyl), 40)
-            PinyinEngine.t9NoteKeys(chars, firstSyl)
             val rankedChars = UserFrequency.rankWithBaseline(chars.toTypedArray(), { PinyinEngine.toSimplified(it) })
-            for (c in rankedChars) addCandidate(c, firstSpan)
+            for (c in rankedChars) addCandidate(c, firstSpan, firstSyl)
         }
 
-        return PinyinEngine.T9QueryResult(ordered.toList(), displayPinyin, sidebar, spans)
+        // 5g. 纯声母/残码前缀兜底（如单按 4/5/7/8/9 或 86/866）：按前缀匹配单字，不出现空候选栏
+        if (ordered.isEmpty()) {
+            val seenPartials = HashSet<String>()
+            for (p in paths.take(4)) {
+                if (p.syllables.isNotEmpty() || p.partial.isEmpty()) continue
+                if (!seenPartials.add(p.partial)) continue
+                val chars = PinyinEngine.t9DisplayTake(PinyinEngine.t9MatchCharsByPrefix(p.partial), 40)
+                val rankedChars = UserFrequency.rankWithBaseline(chars.toTypedArray(), { PinyinEngine.toSimplified(it) })
+                for (c in rankedChars) addCandidate(c, input.length, null)
+            }
+        }
+
+        return PinyinEngine.T9QueryResult(ordered.toList(), displayPinyin, sidebar, spans, pinyinMap)
     }
 
     private fun buildSidebar(input: String, startCursor: Int, index: ReverseIndex): List<String> {
@@ -482,9 +500,6 @@ internal object T9Pinyin {
                     if (out.size >= MAX_SIDEBAR_SYLLABLES) return out.toList()
                 }
             }
-        }
-        if (out.isEmpty()) {
-            index.partialByDigits[seg.take(2)]?.forEach { out.add(it) }
         }
         return out.take(MAX_SIDEBAR_SYLLABLES)
     }
@@ -561,13 +576,15 @@ internal object T9Pinyin {
                         }
                     }
 
-                    // 末尾最后 1~2 位允许匹配声母前缀（如 6494 -> ni zh）
-                    if (isLastSegment && (segLen - pos) in 1..2) {
+                    // 末尾允许匹配声母/未完音节前缀（1~5 位，如 6494 -> ni zh、866 -> ton）
+                    val remLen = segLen - pos
+                    if (isLastSegment && remLen in 1..5) {
                         val rem = input.substring(absPos, range.last + 1)
                         val partials = index.partialByDigits[rem]
                         if (partials != null && partials.isNotEmpty()) {
                             val baseKey = st.syllables.joinToString("")
                             val targetLen = st.syllables.size + 1
+                            val longPartialPen = if (remLen >= 3) -1_600 else 0
                             for ((pIdx, partial) in partials.take(4).withIndex()) {
                                 var compBonus = 0
                                 if (st.syllables.isNotEmpty()) {
@@ -580,7 +597,7 @@ internal object T9Pinyin {
                                         compBonus = 75_000 + bestCompFreq * 140
                                     }
                                 }
-                                val pStep = st.stepCost - 1_800 - pIdx * 30
+                                val pStep = st.stepCost - 1_800 + longPartialPen - pIdx * 30
                                 dp[segLen].add(
                                     PathState(st.syllables, st.keySpans, partial, rem.length, pStep, pStep + compBonus),
                                 )

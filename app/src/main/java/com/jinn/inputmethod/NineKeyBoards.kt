@@ -8,13 +8,16 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -53,13 +56,28 @@ internal fun attachRepeatBackspaceTouch(
     view: View,
     handler: Handler,
     onStep: () -> Unit,
-) {
+): () -> Unit {
     var held = false
     val repeatRunnable = object : Runnable {
         override fun run() {
             if (!held) return
             onStep()
             handler.postDelayed(this, 55L)
+        }
+    }
+    val stop: () -> Unit = {
+        held = false
+        view.isPressed = false
+        handler.removeCallbacks(repeatRunnable)
+    }
+    view.accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+                onStep()
+                KeyFeedback.fire(TapSound.G_ERASE)
+                return true
+            }
+            return super.performAccessibilityAction(host, action, args)
         }
     }
     view.setOnTouchListener { v, event ->
@@ -75,22 +93,19 @@ internal fun attachRepeatBackspaceTouch(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (held && (event.x < 0f || event.x > v.width || event.y < 0f || event.y > v.height)) {
-                    held = false
-                    v.isPressed = false
-                    handler.removeCallbacks(repeatRunnable)
+                    stop()
                 }
                 true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                held = false
-                v.isPressed = false
-                handler.removeCallbacks(repeatRunnable)
+                stop()
                 if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
                 true
             }
             else -> false
         }
     }
+    return stop
 }
 
 /**
@@ -106,6 +121,7 @@ internal class DigitNumpadView(
 ) : LinearLayout(context) {
 
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var stopBackspace: (() -> Unit)? = null
     private val symbolButtons = ArrayList<TextView>(4)
     private val digitButtons = ArrayList<TextView>(12)
     private lateinit var btnBackspace: TextView
@@ -167,7 +183,7 @@ internal class DigitNumpadView(
                     }
                     rIdx == 0 -> {
                         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-                        attachRepeatBackspaceTouch(tv, uiHandler, onBackspaceStep)
+                        stopBackspace = attachRepeatBackspaceTouch(tv, uiHandler, onBackspaceStep)
                         btnBackspace = tv
                     }
                     rIdx == 1 -> {
@@ -240,6 +256,20 @@ internal class DigitNumpadView(
         btnBack.setTextColor(redText)
     }
 
+    fun stopBackspaceRepeat() {
+        stopBackspace?.invoke()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) stopBackspaceRepeat()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopBackspaceRepeat()
+        super.onDetachedFromWindow()
+    }
+
     private fun skinToken(override: Int?, tokenRes: Int): Int = skinColor(context, override, tokenRes)
 }
 
@@ -267,6 +297,7 @@ internal class T9PinyinPadView(
     )
 
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var stopBackspace: (() -> Unit)? = null
     private val sidebarScroll: ScrollView
     private val sidebarList: LinearLayout
     private val centerCol: LinearLayout
@@ -370,7 +401,7 @@ internal class T9PinyinPadView(
             isClickable = true
             isFocusable = true
             contentDescription = "删除"
-            attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
         }
         btnReset = TextView(context).apply {
             text = "重输"
@@ -469,6 +500,7 @@ internal class T9PinyinPadView(
 
     private fun rebuildSidebar() {
         sidebarList.removeAllViews()
+        sidebarScroll.scrollTo(0, 0)
         val density = resources.displayMetrics.density
         val itemH = (38 * density).toInt()
         val pad = (4 * density).toInt()
@@ -505,6 +537,7 @@ internal class T9PinyinPadView(
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.START
                 setTextColor(if (curRedText != 0) curRedText else context.getColor(R.color.kb_key_hint_red))
                 setPadding(pad, 0, pad, 0)
                 isClickable = true
@@ -538,6 +571,20 @@ internal class T9PinyinPadView(
             }
             sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemH))
         }
+    }
+
+    fun stopBackspaceRepeat() {
+        stopBackspace?.invoke()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) stopBackspaceRepeat()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopBackspaceRepeat()
+        super.onDetachedFromWindow()
     }
 
     private fun skinToken(override: Int?, tokenRes: Int): Int = skinColor(context, override, tokenRes)

@@ -76,7 +76,8 @@ internal object PageStyle {
 
     /** 基于已知控件收起软键盘（适用于 Dialog 内部按钮回调中当前焦点在 Dialog 窗口的场景，L-1493） */
     fun hideSoftInput(view: View) {
+        val token = view.windowToken ?: return
         val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
-        imm.hideSoftInputFromWindow(view.windowToken, 0)
+        imm.hideSoftInputFromWindow(token, 0)
     }
 }

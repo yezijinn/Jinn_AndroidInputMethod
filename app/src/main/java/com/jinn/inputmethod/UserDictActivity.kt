@@ -607,6 +607,7 @@ class UserDictActivity : ComponentActivity() {
                     // 输入框里的副本用完即清（对话框还在显示，但内容不再需要）
                     pwd1.text.clear()
                     pwd2.text.clear()
+                    PageStyle.hideSoftInput(pwd2)
                     dialog.dismiss()
                     pendingFormat = format
                     pendingPassword = chars
@@ -926,6 +927,7 @@ class UserDictActivity : ComponentActivity() {
             // 只留一份可擦除的副本：密码从 EditText 逐字取出，输入框立即清空
             val chars = CharArray(pwd.text.length) { pwd.text[it] }
             pwd.text.clear()
+            PageStyle.hideSoftInput(pwd)
             dialog.dismiss()
             decryptImport(staged, chars)
         }
@@ -982,6 +984,7 @@ class UserDictActivity : ComponentActivity() {
         val words = picked.map { it.first }.toSet().size
         runOnUiThread {
             if (!alive()) return@runOnUiThread
+            PageStyle.hideSoftInput(this)
             if (truncated) toast(TEXT_IMPORT_TRUNCATED)
             val dlg = tracked(
                 AlertDialog.Builder(this)
