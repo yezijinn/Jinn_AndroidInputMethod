@@ -221,52 +221,16 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 语言 + 默认键盘样式：同行，各占一半 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                <TextView
+                    style="@style/SettingsLabel"
                     android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:text="@string/settings_language" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/SettingsLabel"
-                            android:text="@string/settings_language" />
-
-                        <com.jinn.inputmethod.UserAwareSpinner
-                            style="@style/SettingsField"
-                            android:id="@+id/spinner_language"
-                            android:layout_width="match_parent"
-                            android:spinnerMode="dropdown" />
-                    </LinearLayout>
-
-                    <Space
-                        android:layout_width="8dp"
-                        android:layout_height="1dp" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/SettingsLabel"
-                            android:text="@string/settings_default_mode" />
-
-                        <com.jinn.inputmethod.UserAwareSpinner
-                            style="@style/SettingsField"
-                            android:id="@+id/spinner_default_mode"
-                            android:layout_width="match_parent"
-                            android:spinnerMode="dropdown" />
-                    </LinearLayout>
-                </LinearLayout>
+                <com.jinn.inputmethod.UserAwareSpinner
+                    style="@style/SettingsField"
+                    android:id="@+id/spinner_language"
+                    android:layout_width="match_parent"
+                    android:spinnerMode="dropdown" />
 
                 <TextView
                     style="@style/SettingsLabel"
@@ -281,32 +245,6 @@
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine"
                     android:minHeight="64dp" />
-
-                <!-- 识别选项：两个勾选框一行（勾选即落盘） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:orientation="horizontal">
-
-                    <CheckBox
-                        android:id="@+id/check_strip"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/settings_strip_punc"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/check_composing"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/settings_composing"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
             </LinearLayout>
 
             <!-- 讯飞在线听写：三件凭据（与翻译凭据同一套 CredentialCrypto 加密落盘）。
@@ -786,6 +724,47 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="4dp"
                     android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 通用语音选项（全后端共用：默认键盘样式、去句尾标点、语音文字实时回显） -->
+            <LinearLayout
+                style="@style/SettingsCard"
+                android:id="@+id/card_voice_common">
+
+                <TextView
+                    style="@style/SettingsLabel"
+                    android:text="@string/settings_default_mode" />
+
+                <com.jinn.inputmethod.UserAwareSpinner
+                    style="@style/SettingsField"
+                    android:id="@+id/spinner_default_mode"
+                    android:layout_width="match_parent"
+                    android:spinnerMode="dropdown" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <CheckBox
+                        android:id="@+id/check_strip"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/settings_strip_punc"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/check_composing"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/settings_composing"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- 语音测试：一次自包含的 3 秒识别，**不依赖 IME 是否正在输入**（自己新建客户端与采集器）。

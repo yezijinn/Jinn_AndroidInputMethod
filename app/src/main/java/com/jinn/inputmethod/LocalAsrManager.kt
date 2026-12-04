@@ -25,8 +25,11 @@ import com.k2fsa.sherpa.onnx.OnlineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig
+import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
@@ -38,6 +41,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.CRC32
 import java.util.zip.GZIPInputStream
 import java.util.zip.Inflater
@@ -98,7 +103,11 @@ internal object LocalAsrModelDetector {
         val allFiles = collectFiles(modelDir)
         if (allFiles.isEmpty()) return null
 
-        val dirHint = (modelDir.name + " " + allFiles.joinToString(" ") { it.name }).lowercase(Locale.ROOT)
+        val hintFileText = runCatching {
+            val hf = File(modelDir, LocalAsrManager.ARCH_HINT_FILE)
+            if (hf.isFile) hf.readText(Charsets.UTF_8).trim() else ""
+        }.getOrDefault("")
+        val dirHint = (modelDir.name + " " + hintFileText + " " + allFiles.joinToString(" ") { it.name }).lowercase(Locale.ROOT)
         val tokens = allFiles.firstOrNull { it.name.equals("tokens.txt", ignoreCase = true) }
             ?: allFiles.firstOrNull { it.name.endsWith("tokens.txt", ignoreCase = true) }
 
@@ -118,7 +127,7 @@ internal object LocalAsrModelDetector {
         val singleOnnx = pickModel {
             val n = it.name.lowercase(Locale.ROOT)
             "model" in n || (onnxFiles.size == 1)
-        } ?: pickModel { true }
+        }
 
         // 1. FunASR-Nano（无 tokens.txt，含 encoder_adaptor + llm + embedding + tokenizer 目录）
         val adaptor = pickModel { "encoder_adaptor" in it.name.lowercase(Locale.ROOT) }
@@ -150,18 +159,21 @@ internal object LocalAsrModelDetector {
         if (tokens == null) return null
         val tokensPath = tokens.absolutePath
 
-        // 2. Moonshine v2（encoder_model.ort + decoder_model_merged.ort）
+        // 2. Moonshine v2（encoder_model.ort/.onnx + decoder_model_merged.ort/.onnx）
         val moonEncOrt = ortFiles.firstOrNull { "encoder" in it.name.lowercase(Locale.ROOT) }
         val moonDecOrt = ortFiles.firstOrNull { "merged" in it.name.lowercase(Locale.ROOT) || "decoder" in it.name.lowercase(Locale.ROOT) }
-        if (moonEncOrt != null && moonDecOrt != null) {
+        val moonMergedDecOnnx = pickModel { "merged" in it.name.lowercase(Locale.ROOT) && "decoder" in it.name.lowercase(Locale.ROOT) }
+        val moonV2Enc = moonEncOrt ?: if (moonMergedDecOnnx != null || "moonshine" in dirHint) encoderOnnx else null
+        val moonV2Dec = moonDecOrt ?: moonMergedDecOnnx ?: if ("moonshine" in dirHint) decoderOnnx else null
+        if (moonV2Enc != null && moonV2Dec != null) {
             return DetectedLocalModel.Offline(
                 archLabel = "Moonshine v2",
                 config = OfflineRecognizerConfig(
                     featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
                     modelConfig = OfflineModelConfig(
                         moonshine = OfflineMoonshineModelConfig(
-                            encoder = moonEncOrt.absolutePath,
-                            mergedDecoder = moonDecOrt.absolutePath,
+                            encoder = moonV2Enc.absolutePath,
+                            mergedDecoder = moonV2Dec.absolutePath,
                         ),
                         tokens = tokensPath,
                         numThreads = threads,
@@ -264,6 +276,7 @@ internal object LocalAsrModelDetector {
                     ),
                 )
             }
+            return null
         }
 
         // 5. 离线 Transducer / Zipformer / NeMo Parakeet（encoder + decoder + joiner）
@@ -428,6 +441,7 @@ internal object LocalAsrManager {
     const val RUNTIME_VERSION = "2.0.3"
     const val LIB_ORT = "libonnxruntime.so"
     const val LIB_JNI = "libsherpa-onnx-jni.so"
+    internal const val ARCH_HINT_FILE = ".arch_hint"
     private const val MIN_SO_BYTES = 64 * 1024L
     private const val MAX_ARCHIVE_FILES = 512
 
@@ -505,8 +519,59 @@ internal object LocalAsrManager {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
+    }
+
+    private val activeCall = AtomicReference<Call?>()
+    private val modelEpochCounter = AtomicLong(0L)
+
+    fun modelEpoch(): Long = modelEpochCounter.get()
+
+    /** 立即中断在途下载网络连接，供取消按钮与页面销毁调用。 */
+    fun cancelActiveDownload() {
+        activeCall.getAndSet(null)?.cancel()
+    }
+
+    private inline fun <T> executeCall(req: Request, isCancelled: () -> Boolean, block: (Response) -> T): T {
+        if (isCancelled()) throw IOException("已取消")
+        val call = http.newCall(req)
+        activeCall.set(call)
+        try {
+            if (isCancelled()) {
+                call.cancel()
+                throw IOException("已取消")
+            }
+            return call.execute().use(block)
+        } finally {
+            activeCall.compareAndSet(call, null)
+        }
+    }
+
+    /** 清理上次异常中断或进程被杀残留的 `.tmp` / `.old` 目录。 */
+    fun cleanupStaleTemps(context: Context) {
+        val dirs = listOf(File(rootDir(context), RUNTIME_DIR_NAME), modelsDir(context))
+        for (parent in dirs) {
+            if (!parent.isDirectory) continue
+            for (child in parent.listFiles().orEmpty()) {
+                if (child.name.endsWith(".tmp") || child.name.endsWith(".old")) {
+                    deleteRecursivelySafe(child)
+                }
+            }
+        }
+    }
+
+    private fun deleteRecursivelySafe(target: File): Boolean {
+        if (!target.exists()) return true
+        if (target.isDirectory) {
+            target.setWritable(true)
+            for (child in target.listFiles().orEmpty()) {
+                deleteRecursivelySafe(child)
+            }
+        } else if (!target.canWrite()) {
+            target.setWritable(true)
+        }
+        return target.delete()
     }
 
     @Volatile
@@ -536,7 +601,7 @@ internal object LocalAsrManager {
         if (!dir.isDirectory) return emptyList()
         val out = ArrayList<InstalledLocalModel>()
         for (sub in dir.listFiles().orEmpty()) {
-            if (!sub.isDirectory || sub.name.endsWith(".tmp") || sub.name.startsWith(".")) continue
+            if (!sub.isDirectory || sub.name.endsWith(".tmp") || sub.name.endsWith(".old") || sub.name.startsWith(".")) continue
             val det = LocalAsrModelDetector.detect(sub) ?: continue
             val bytes = StorageUsage.measure(sub).first
             out += InstalledLocalModel(
@@ -599,23 +664,43 @@ internal object LocalAsrManager {
         val clean = sanitizeId(modelId)
         if (clean.isEmpty()) return false
         val target = File(modelsDir(context), clean)
-        return target.exists() && target.deleteRecursively()
+        val ok = target.exists() && deleteRecursivelySafe(target)
+        if (ok) modelEpochCounter.incrementAndGet()
+        return ok
     }
 
     fun deleteRuntime(context: Context): Boolean {
         val dir = runtimeDir(context) ?: return false
-        return dir.exists() && dir.deleteRecursively()
+        return dir.exists() && deleteRecursivelySafe(dir)
     }
 
     /** 校验自定义下载 URL：只放行 https（以及本机/局域网调试用的 http）。 */
     fun validateDownloadUrl(raw: String): Result<String> {
         val u = raw.trim()
         if (u.isEmpty()) return Result.failure(IllegalArgumentException("下载地址不能为空"))
-        val lower = u.lowercase(Locale.ROOT)
-        if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
-            return Result.failure(IllegalArgumentException("下载地址须以 https:// 或 http:// 开头"))
+        val parsed = u.toHttpUrlOrNull()
+            ?: return Result.failure(IllegalArgumentException("下载地址格式无效"))
+        if (parsed.scheme == "http" && !isPrivateOrLocalHost(parsed.host)) {
+            return Result.failure(IllegalArgumentException("公网地址仅支持 https://（局域网地址允许 http://）"))
         }
-        return Result.success(u)
+        return Result.success(parsed.toString())
+    }
+
+    private fun isPrivateOrLocalHost(host: String): Boolean {
+        val h = host.lowercase(Locale.ROOT).trim('[', ']')
+        if (h == "localhost" || h == "127.0.0.1" || h == "::1" || h.endsWith(".local")) return true
+        val parts = h.split('.')
+        if (parts.size == 4) {
+            val a = parts[0].toIntOrNull() ?: return false
+            val b = parts[1].toIntOrNull() ?: return false
+            val c = parts[2].toIntOrNull() ?: return false
+            val d = parts[3].toIntOrNull() ?: return false
+            if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+            if (a == 10 || a == 127) return true
+            if (a == 192 && b == 168) return true
+            if (a == 172 && b in 16..31) return true
+        }
+        return false
     }
 
     fun sanitizeId(raw: String): String {
@@ -660,7 +745,7 @@ internal object LocalAsrManager {
             if (ex is RangeNotSupportedException) {
                 val fb = runCatching {
                     val req = Request.Builder().url(url).header("User-Agent", "JinnIME/1.0").build()
-                    http.newCall(req).execute().use { resp ->
+                    executeCall(req, isCancelled) { resp ->
                         if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                         val body = resp.body ?: throw IOException("空响应体")
                         extractRuntimeFromZipStream(body.byteStream(), abi, destDir, isCancelled, onProgress)
@@ -709,7 +794,7 @@ internal object LocalAsrManager {
             onProgress("正在下载模型（源 ${idx + 1}/${urls.size}）…")
             val r = runCatching {
                 val req = Request.Builder().url(safeUrl).header("User-Agent", "JinnIME/1.0").build()
-                http.newCall(req).execute().use { resp ->
+                executeCall(req, isCancelled) { resp ->
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("空响应体")
                     val total = body.contentLength()
@@ -772,7 +857,7 @@ internal object LocalAsrManager {
             .header("User-Agent", "JinnIME/1.0")
             .header("Range", "bytes=0-0")
             .build()
-        val totalLen = http.newCall(probeReq).execute().use { resp ->
+        val totalLen = executeCall(probeReq, isCancelled) { resp ->
             if (resp.code != 206) throw RangeNotSupportedException("HTTP ${resp.code}")
             val cr = resp.header("Content-Range").orEmpty()
             cr.substringAfterLast('/').toLongOrNull()
@@ -787,9 +872,12 @@ internal object LocalAsrManager {
             .header("User-Agent", "JinnIME/1.0")
             .header("Range", "bytes=$tailStart-${totalLen - 1}")
             .build()
-        val tail = http.newCall(tailReq).execute().use { resp ->
+        val tail = executeCall(tailReq, isCancelled) { resp ->
             if (resp.code != 206) throw RangeNotSupportedException("尾段 Range 失败 HTTP ${resp.code}")
             resp.body?.bytes() ?: throw IOException("尾段为空")
+        }
+        if (tail.size.toLong() != tailSize) {
+            throw RangeNotSupportedException("尾段长度不匹配 ${tail.size}/$tailSize")
         }
 
         val entries = parseZipCentralDirectory(tail, tailStart)
@@ -799,7 +887,7 @@ internal object LocalAsrManager {
         }
 
         val tmpDir = File(destDir.parentFile, "${destDir.name}.tmp")
-        tmpDir.deleteRecursively()
+        deleteRecursivelySafe(tmpDir)
         if (!tmpDir.mkdirs()) throw IOException("无法创建临时目录")
 
         try {
@@ -814,7 +902,7 @@ internal object LocalAsrManager {
                     .header("User-Agent", "JinnIME/1.0")
                     .header("Range", "bytes=${entry.localHeaderOffset}-$rangeEnd")
                     .build()
-                http.newCall(req).execute().use { resp ->
+                executeCall(req, isCancelled) { resp ->
                     if (resp.code != 206) throw RangeNotSupportedException("分段下载失败 HTTP ${resp.code}")
                     val raw = resp.body?.byteStream() ?: throw IOException("响应体为空")
                     val hdr = ByteArray(30)
@@ -823,6 +911,9 @@ internal object LocalAsrManager {
                     if (bb.int != 0x04034b50) throw IOException("ZIP 本地头损坏")
                     val nameLen = bb.getShort(26).toInt() and 0xFFFF
                     val extraLen = bb.getShort(28).toInt() and 0xFFFF
+                    if (nameLen + extraLen > 512) {
+                        throw RangeNotSupportedException("ZIP 本地扩展头超窗 ${nameLen + extraLen}")
+                    }
                     skipFully(raw, (nameLen + extraLen).toLong())
 
                     val outFile = File(tmpDir, fileName)
@@ -842,26 +933,29 @@ internal object LocalAsrManager {
             }
             commitRuntimeDir(tmpDir, destDir)
         } finally {
-            tmpDir.deleteRecursively()
+            deleteRecursivelySafe(tmpDir)
         }
     }
 
     internal fun parseZipCentralDirectory(tail: ByteArray, tailStartOffset: Long): Map<String, RemoteZipEntry> {
+        val bb = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
         var eocd = -1
         for (i in tail.size - 22 downTo 0) {
             if (tail[i] == 0x50.toByte() && tail[i + 1] == 0x4B.toByte() &&
                 tail[i + 2] == 0x05.toByte() && tail[i + 3] == 0x06.toByte()
             ) {
-                eocd = i
-                break
+                val commentLen = bb.getShort(i + 20).toInt() and 0xFFFF
+                if (i + 22 + commentLen == tail.size) {
+                    eocd = i
+                    break
+                }
             }
         }
-        if (eocd < 0) throw IOException("未找到 ZIP EOCD 记录")
-        val bb = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
+        if (eocd < 0) throw RangeNotSupportedException("未找到 ZIP EOCD 记录")
         val totalEntries = bb.getShort(eocd + 10).toInt() and 0xFFFF
         val cdOffset = bb.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
         var pos = (cdOffset - tailStartOffset).toInt()
-        if (pos < 0 || pos >= tail.size) throw IOException("ZIP 中央目录超出尾段窗口")
+        if (pos < 0 || pos >= tail.size) throw RangeNotSupportedException("ZIP 中央目录超出尾段窗口")
 
         val out = HashMap<String, RemoteZipEntry>(totalEntries * 2)
         for (idx in 0 until totalEntries) {
@@ -875,6 +969,7 @@ internal object LocalAsrManager {
             val extraLen = bb.getShort(pos + 30).toInt() and 0xFFFF
             val commentLen = bb.getShort(pos + 32).toInt() and 0xFFFF
             val lhOff = bb.getInt(pos + 42).toLong() and 0xFFFFFFFFL
+            if (pos + 46 + nameLen > tail.size) break
             val name = String(tail, pos + 46, nameLen, Charsets.UTF_8)
             out[name] = RemoteZipEntry(name, method, crc, compSize, uncompSize, lhOff)
             pos += 46 + nameLen + extraLen + commentLen
@@ -998,17 +1093,45 @@ internal object LocalAsrManager {
         ort.setReadOnly()
         jni.setReadOnly()
         destDir.parentFile?.mkdirs()
-        if (destDir.exists()) destDir.deleteRecursively()
-        if (!tmpDir.renameTo(destDir)) {
-            destDir.mkdirs()
-            ort.copyTo(File(destDir, LIB_ORT), overwrite = true).setReadOnly()
-            jni.copyTo(File(destDir, LIB_JNI), overwrite = true).setReadOnly()
+        replaceDirAtomically(tmpDir, destDir) { src, dst ->
+            dst.mkdirs()
+            File(src, LIB_ORT).copyTo(File(dst, LIB_ORT), overwrite = true).setReadOnly()
+            File(src, LIB_JNI).copyTo(File(dst, LIB_JNI), overwrite = true).setReadOnly()
         }
         File(destDir, LIB_ORT).setReadOnly()
         File(destDir, LIB_JNI).setReadOnly()
     }
 
+    private fun replaceDirAtomically(srcDir: File, destDir: File, copyFallback: (File, File) -> Unit) {
+        val backupDir = File(destDir.parentFile, "${destDir.name}.old")
+        deleteRecursivelySafe(backupDir)
+        val hadExisting = destDir.exists()
+        if (hadExisting && !destDir.renameTo(backupDir)) {
+            deleteRecursivelySafe(destDir)
+        }
+        try {
+            if (!srcDir.renameTo(destDir)) {
+                copyFallback(srcDir, destDir)
+            }
+            if (backupDir.exists()) deleteRecursivelySafe(backupDir)
+        } catch (t: Throwable) {
+            deleteRecursivelySafe(destDir)
+            if (backupDir.exists()) backupDir.renameTo(destDir)
+            throw t
+        }
+    }
+
     // ── 模型包解压（自动识别 .zip / .tar.bz2 / .tar.gz / .tar） ──
+
+    private fun readUpTo(src: InputStream, buf: ByteArray): Int {
+        var off = 0
+        while (off < buf.size) {
+            val n = src.read(buf, off, buf.size - off)
+            if (n < 0) break
+            off += n
+        }
+        return off
+    }
 
     internal fun extractAndInstallModel(
         context: Context,
@@ -1020,14 +1143,14 @@ internal object LocalAsrManager {
         val parent = modelsDir(context)
         parent.mkdirs()
         val tmpDir = File(parent, "$modelId.tmp")
-        tmpDir.deleteRecursively()
+        deleteRecursivelySafe(tmpDir)
         if (!tmpDir.mkdirs()) throw IOException("无法创建模型临时目录")
 
         try {
             val bis = BufferedInputStream(inputStream, 64 * 1024)
             bis.mark(8)
             val magic = ByteArray(4)
-            val readMagic = bis.read(magic)
+            val readMagic = readUpTo(bis, magic)
             bis.reset()
             if (readMagic < 2) throw IOException("文件为空或已损坏")
 
@@ -1046,17 +1169,20 @@ internal object LocalAsrManager {
                 extractTar(tarSource, tmpDir, isCancelled, onProgress)
             }
 
-            // 如果解压后只有单个顶层子目录，将其提升为模型根，方便识别
+            // 如果解压后只有单个顶层子目录，将其提升为模型根，并保留原始目录名提示（避免改名成 custom_* 后丢失架构特征）
             val children = tmpDir.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
             val effectiveSrc = if (children.size == 1 && children[0].isDirectory) children[0] else tmpDir
             val detected = LocalAsrModelDetector.detect(effectiveSrc)
                 ?: throw IOException("压缩包内未识别到有效的 Sherpa-ONNX 模型文件（缺少 tokens.txt 或 .onnx/.ort）")
+            if (effectiveSrc !== tmpDir) {
+                runCatching { File(effectiveSrc, ARCH_HINT_FILE).writeText(effectiveSrc.name, Charsets.UTF_8) }
+            }
 
             val finalDir = File(parent, modelId)
-            if (finalDir.exists()) finalDir.deleteRecursively()
-            if (!effectiveSrc.renameTo(finalDir)) {
-                effectiveSrc.copyRecursively(finalDir, overwrite = true)
+            replaceDirAtomically(effectiveSrc, finalDir) { src, dst ->
+                src.copyRecursively(dst, overwrite = true)
             }
+            modelEpochCounter.incrementAndGet()
             val bytes = StorageUsage.measure(finalDir).first
             return InstalledLocalModel(
                 id = modelId,
@@ -1066,7 +1192,7 @@ internal object LocalAsrManager {
                 bytes = bytes,
             )
         } finally {
-            tmpDir.deleteRecursively()
+            deleteRecursivelySafe(tmpDir)
         }
     }
 

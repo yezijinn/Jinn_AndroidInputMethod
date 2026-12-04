@@ -76,6 +76,7 @@ class VoiceSettingsActivity : ComponentActivity() {
     private lateinit var cardBaiduCredentials: View
     private lateinit var cardDeepgramCredentials: View
     private lateinit var cardLocalAsr: View
+    private lateinit var cardVoiceCommon: View
     private lateinit var textLocalAsrDesc: TextView
     private lateinit var textLocalRuntimeStatus: TextView
     private lateinit var btnLocalDownloadRuntime: Button
@@ -339,6 +340,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         cardBaiduCredentials = findViewById(R.id.card_baidu_credentials)
         cardDeepgramCredentials = findViewById(R.id.card_deepgram_credentials)
         cardLocalAsr = findViewById(R.id.card_local_asr)
+        cardVoiceCommon = findViewById(R.id.card_voice_common)
         textLocalAsrDesc = findViewById(R.id.text_local_asr_desc)
         textLocalRuntimeStatus = findViewById(R.id.text_local_runtime_status)
         btnLocalDownloadRuntime = findViewById(R.id.btn_local_download_runtime)
@@ -788,6 +790,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         val visibility = if (voiceEnabled) View.VISIBLE else View.GONE
         cardMicPermission.visibility = visibility
         cardVoiceBackend.visibility = visibility
+        cardVoiceCommon.visibility = visibility
         applyBackendVisibility()
     }
 
@@ -1008,14 +1011,26 @@ class VoiceSettingsActivity : ComponentActivity() {
             editHost, editPort, editPrompt, editVoiceTest,
         )
         for (field in edits) field.isEnabled = enabled
-        for (spinner in listOf(spinnerVoiceBackend, spinnerLanguage, spinnerDefaultMode)) {
+        for (spinner in listOf(
+            spinnerVoiceBackend, spinnerLanguage, spinnerDefaultMode,
+            spinnerLocalModel, spinnerLocalThreads, spinnerLocalLang,
+        )) {
             spinner.isEnabled = enabled
+        }
+        for (btn in listOf(
+            btnLocalDownloadRuntime, btnLocalImportRuntime,
+            btnLocalDownloadModel, btnLocalImportModel, btnLocalDeleteModel,
+        )) {
+            btn.isEnabled = enabled
         }
         for (box in revealChecks().map { it.second }) box.isEnabled = enabled
         for (box in listOf(switchVoiceInput, checkStrip, checkComposing, checkLockServer)) {
             box.isEnabled = enabled
         }
-        if (enabled) applyServerLock()
+        if (enabled) {
+            applyServerLock()
+            setLocalTaskBusy(localTaskRunning)
+        }
     }
 
     /**
@@ -1299,6 +1314,7 @@ class VoiceSettingsActivity : ComponentActivity() {
      */
     override fun onDestroy() {
         localTaskCancelled.set(true)
+        LocalAsrManager.cancelActiveDownload()
         voiceSelfTest?.cancel()
         voiceSelfTest = null
         // 页面销毁后任何排队任务都不该再碰 Prefs
@@ -1324,6 +1340,11 @@ class VoiceSettingsActivity : ComponentActivity() {
         autosaveHandler.removeCallbacks(autosaveRunnable)
         if (ConfigBackupManager.importing) {
             textSaveHint.text = TEXT_SAVE_BLOCKED_IMPORTING
+            btnSave.isEnabled = true
+            return
+        }
+        if (localTaskRunning) {
+            textSaveHint.text = "离线引擎或模型正在下载 / 导入，请稍候或先取消"
             btnSave.isEnabled = true
             return
         }
@@ -1987,7 +2008,11 @@ class VoiceSettingsActivity : ComponentActivity() {
         btnLocalDeleteModel.setOnClickListener { confirmDeleteCurrentLocalModel() }
         btnLocalCancelTask.setOnClickListener {
             localTaskCancelled.set(true)
+            LocalAsrManager.cancelActiveDownload()
             textLocalProgress.text = "正在取消…"
+        }
+        BackgroundIo.runLong {
+            if (!localTaskRunning) LocalAsrManager.cleanupStaleTemps(applicationContext)
         }
     }
 
@@ -2010,6 +2035,9 @@ class VoiceSettingsActivity : ComponentActivity() {
 
         bindingLocalSpinners = true
         try {
+            spinnerLocalModel.resetUserInteracted()
+            spinnerLocalThreads.resetUserInteracted()
+            spinnerLocalLang.resetUserInteracted()
             val labels = if (installedLocalModels.isEmpty()) {
                 listOf(TEXT_LOCAL_NO_MODEL)
             } else {
@@ -2071,15 +2099,17 @@ class VoiceSettingsActivity : ComponentActivity() {
         if (localTaskRunning) return
         localTaskCancelled.set(false)
         setLocalTaskBusy(true, initialMsg)
-        BackgroundIo.runLong {
-            val res = work({ localTaskCancelled.get() }) { msg ->
-                runOnUiThread {
-                    if (!isDestroyed && !isFinishing) {
-                        textLocalProgress.visibility = View.VISIBLE
-                        textLocalProgress.text = msg
+        Thread({
+            val res = runCatching {
+                work({ localTaskCancelled.get() }) { msg ->
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing) {
+                            textLocalProgress.visibility = View.VISIBLE
+                            textLocalProgress.text = msg
+                        }
                     }
                 }
-            }
+            }.getOrElse { Result.failure(it) }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 val okMsg = res.getOrNull()
@@ -2098,7 +2128,9 @@ class VoiceSettingsActivity : ComponentActivity() {
                     textLocalProgress.text = msg
                 }
             }
-        }
+        }, "jinn-local-asr-dl").apply {
+            isDaemon = true
+        }.start()
     }
 
     private fun runLocalDownloadRuntime() {
@@ -2162,7 +2194,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         runLocalBackgroundTask("正在准备下载 $label…") { cancelled, report ->
             LocalAsrManager.downloadModel(applicationContext, modelId, urls, cancelled, report)
                 .map { installed ->
-                    prefs.localAsrModel = installed.id
+                    if (!cancelled()) prefs.localAsrModel = installed.id
                     "模型已安装：${installed.id}（${installed.archLabel}）"
                 }
         }
@@ -2175,7 +2207,7 @@ class VoiceSettingsActivity : ComponentActivity() {
                 ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
             stream.use { LocalAsrManager.importModelArchive(applicationContext, displayName, it, cancelled, report) }
                 .map { installed ->
-                    prefs.localAsrModel = installed.id
+                    if (!cancelled()) prefs.localAsrModel = installed.id
                     "模型导入成功：${installed.id}（${installed.archLabel}）"
                 }
         }

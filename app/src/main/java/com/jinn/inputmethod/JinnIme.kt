@@ -172,6 +172,8 @@ class JinnIme : InputMethodService() {
      * 之类的时序下把一次真实的会话边界 configure 也吞掉。
      */
     private var createConfiguredScheme: ShuangpinScheme? = null
+    /** 配置变更重建视图时若重放了未上屏拼音，供紧随其后的 onStartInputView(restarting=true) 跳过一次清空 */
+    private var replayedComposingInCreate: Boolean = false
 
     /**
      * 语音键盘树与拼音键盘树（MEM-06）。
@@ -2147,13 +2149,16 @@ class JinnIme : InputMethodService() {
         // 每次 fallback 落到「默认模式是不是 PINYIN_EN」上，等于用默认模式覆盖用户手选的
         // `prefs.keyboardEnglish`（关掉 26 键英文默认后，用户上次切过的英文态被静默打回中文）。
         // 首次创建的初值由上面的 `configure(...)` 给出，本来就按用户偏好。
+        replayedComposingInCreate = false
         if (oldKeyboard != null) {
             pinyinKeyboard?.replayViewState(
                 english = oldKeyboard.isEnglishMode(),
                 caps = oldKeyboard.capsModeForReplay(),
                 layer = oldKeyboard.layerForReplay(),
             )
+            val savedComposing = oldKeyboard.composingForReplay()
             pinyinKeyboard?.replayComposing(oldKeyboard.composingForReplay())
+            replayedComposingInCreate = savedComposing.text.isNotEmpty()
         }
 
         // 双模式容器：默认语音键盘，键盘模式时切到拼音键盘
@@ -3900,7 +3905,9 @@ class JinnIme : InputMethodService() {
         //     （换肤 / 符号顺序），重建之后用户又开了面板而 onFinishInputView 未必来，
         //     这时跳过就等于把上一个框的面板带进下一个框（L-110 的同型）。
         val currentScheme = prefs.effectiveShuangpinScheme
-        val pristine = pinyinKeyboard?.isSessionPristine() ?: false
+        val replayed = replayedComposingInCreate
+        replayedComposingInCreate = false
+        val pristine = (pinyinKeyboard?.isSessionPristine() ?: false) || (restarting && replayed)
         if (createConfiguredScheme == currentScheme && pristine) {
             createConfiguredScheme = null
             perf?.mark("configure（建视图时已套）")
@@ -4078,6 +4085,7 @@ class JinnIme : InputMethodService() {
         pinyinKeyboard?.commitComposing()
         // 会话边界：「建视图时已 configure 过」的凭据只对**这一次**首弹有效（见 createConfiguredScheme）
         createConfiguredScheme = null
+        replayedComposingInCreate = false
         // 会话边界：搜索面板必须退出，跨输入框残留会让下一次输入被路由进搜索框
         pinyinKeyboard?.hideSearchPanel()
         // 剪贴板面板同理（BUG.md L-110）：键盘收起后再弹出，它会带着上一个输入框的历史条目
@@ -4155,6 +4163,7 @@ class JinnIme : InputMethodService() {
         // 窗口隐藏 = 会话结束：「建视图时已 configure 过」的凭据不再代表本视图的现状
         // （与 onFinishInputView 同一处口径，两处都清是幂等的）
         createConfiguredScheme = null
+        replayedComposingInCreate = false
         // 按住态的收尾（BUG.md L-1442 的第二面）：窗口隐藏不保证派发 ACTION_CANCEL，
         // 而 `onFinishInputView` 也不一定来（本条 KDoc 上一段就是为了这件事）。
         // 这是「隐藏但视图可能被复用」的最后一道：清掉退格连删与字母键按住计数，

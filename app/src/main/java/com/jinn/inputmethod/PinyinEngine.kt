@@ -2165,12 +2165,14 @@ object PinyinEngine {
         val displayPinyin: String,
         val sidebarSyllables: List<String>,
         val keySpanByCandidate: Map<String, Int>,
+        val pinyinByCandidate: Map<String, String> = emptyMap(),
     )
 
     fun queryT9(digits: String, lockedSyllables: List<String> = emptyList()): T9QueryResult =
         T9Pinyin.query(digits, lockedSyllables)
 
     internal fun t9ValidSyllables(): Set<String> = validSyllables
+    internal fun t9IsValidSyllable(syl: String): Boolean = validSyllables.contains(syl)
     internal fun t9PhrasesFor(key: String): Array<String>? = phrasesFor(key)
     internal fun t9BasePhraseFreq(key: String, word: String): Int {
         val simp = toSimplified(word)
@@ -2645,25 +2647,25 @@ object PinyinEngine {
             ?: wordToPinyin[simpLast] ?: return emptyList()
         val wordBytes = simpLast.toByteArray(Charsets.UTF_8)
         val pinyinBytes = lastPinyin.toByteArray(Charsets.UTF_8).size
-        // 预测按「用户权重 + 内置词频」降序出词（L-1484）：不再在字典序前几键提前截断。
-        // 为防极短单字母前缀扫描过多键，设置宽松键扫描上限 2000。
-        data class ScoredPred(val raw: String, val disp: String, val suffixKey: String, val score: Double)
+        // 预测按「用户权重 + 内置词频」降序出词（L-1484）：按单个索引独立配额，避免单音节前缀
+        // （如 ni/bu/yi）提前截断高频词，或基础索引耗尽预算饿死可选词库与运行时短语表。
+        data class ScoredPred(val disp: String, val suffixKey: String, val score: Double)
         val bestByDisp = LinkedHashMap<String, ScoredPred>()
-        var scannedKeys = 0
-        val keyScanLimit = 2000
+        val perIndexKeyScanLimit = 10_000
 
         fun recordPred(rawSuffix: String, suffixKey: String, freq: Int) {
+            if (!isLoadableWord(rawSuffix)) return
             val disp = toDisplay(rawSuffix)
             val userW = UserFrequency.weightOf(toSimplified(disp))
             val score = userW * 100_000.0 + freq.toDouble()
             val prev = bestByDisp[disp]
             if (prev == null || score > prev.score) {
-                bestByDisp[disp] = ScoredPred(rawSuffix, disp, suffixKey, score)
+                bestByDisp[disp] = ScoredPred(disp, suffixKey, score)
             }
         }
 
         for (idx in baseAndOptionalIndexes()) {
-            if (scannedKeys >= keyScanLimit) break
+            var scannedKeys = 0
             idx.forEachRangeWithPrefix(lastPinyin) { keyIndex, keyByteLen, wordsFrom, wordsTo ->
                 if (keyByteLen > pinyinBytes) {
                     scannedKeys++
@@ -2677,17 +2679,18 @@ object PinyinEngine {
                         }
                     }
                 }
-                scannedKeys < keyScanLimit
+                scannedKeys < perIndexKeyScanLimit
             }
         }
 
         // 运行时表：键数量小（可选包并入项），沿用有序 List 二分定位前缀区
         var lo = lowerBound(sortedPhraseKeys, lastPinyin)
-        while (lo < sortedPhraseKeys.size && scannedKeys < keyScanLimit) {
+        var scannedRuntime = 0
+        while (lo < sortedPhraseKeys.size && scannedRuntime < perIndexKeyScanLimit) {
             val key = sortedPhraseKeys[lo]
             if (!key.startsWith(lastPinyin)) break
             if (key.length > lastPinyin.length) {
-                scannedKeys++
+                scannedRuntime++
                 val tmp = ArrayList<String>(4)
                 addLongerSuffixes(phrasesFor(key), simpLast, tmp)
                 val sk = key.substring(lastPinyin.length)
@@ -2699,14 +2702,8 @@ object PinyinEngine {
         }
         if (bestByDisp.isEmpty()) return emptyList()
         val sorted = bestByDisp.values.sortedByDescending { it.score }
-        val filtered = filterRareChars(Array(sorted.size) { sorted[it].raw })
-        val allowedSet = HashSet<String>(filtered.size * 2)
-        for (w in filtered) allowedSet.add(w)
         val out = ArrayList<String>(MAX_PREDICTIONS)
-        val seenDisp = HashSet<String>(MAX_PREDICTIONS * 2)
         for (item in sorted) {
-            if (item.raw !in allowedSet) continue
-            if (!seenDisp.add(item.disp)) continue
             out.add(item.disp)
             noteCandidateKeys(listOf(item.disp), item.suffixKey, clearTrueKey = false)
             if (out.size >= MAX_PREDICTIONS) break
@@ -2715,8 +2712,9 @@ object PinyinEngine {
     }
 
     private fun phraseBaseline(key: String, word: String, index: Int): Double {
+        if (index == 0) return 2.5
         val freq = baseIndex?.freqOfWord(key, toSimplified(word)) ?: 0
-        return if (freq > 0) 1.2 + (freq / 255.0) * 1.3 else maxOf(0.0, 2.5 - index * 0.5)
+        return if (freq > 0) 0.55 + (freq / 255.0) * 0.90 else maxOf(0.0, 1.0 - (index - 1) * 0.2)
     }
 
     /** 参与预测的索引：基础索引在前、可选索引在后（与旧 keysStartingWith 的顺序一致） */

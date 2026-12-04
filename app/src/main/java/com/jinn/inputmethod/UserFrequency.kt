@@ -544,7 +544,8 @@ internal object UserFrequency {
         return Array(words.size) { words[order[it]] }
     }
 
-    private fun defaultPosBaseline(index: Int): Double = maxOf(0.0, 2.5 - index * 0.5)
+    private fun defaultPosBaseline(index: Int): Double =
+        if (index == 0) 2.5 else maxOf(0.0, 1.45 - (index - 1) * 0.25)
 
     // ── 排序 ──
 

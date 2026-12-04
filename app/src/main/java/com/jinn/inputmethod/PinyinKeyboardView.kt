@@ -400,6 +400,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
      */
     fun floatingLetterRowCount(): Int {
         if (directionPanelVisible) return DIRECTION_PANEL_ROWS
+        if (!clipboardActive && !galleryActive && !passwordPad &&
+            (layer == LAYER_DIGIT || (layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode))
+        ) {
+            return LETTER_ROW_COUNT
+        }
         var rows = 0
         for (i in 0 until viewLetters.childCount) {
             val row = viewLetters.getChildAt(i) ?: continue
@@ -474,6 +479,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 方向面板在场上时也要按同一行高重排：它是「顶替字母行」的一态，
         // 只改字母行会让展开 / 收起时键盘高度跳一下（L-1290 同源）
         if (directionPanelVisible) directionPanel?.let { applyDirectionRowHeights(it) }
+        styleNineKeyPads()
         requestLayout()
     }
 
@@ -806,6 +812,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var t9PinyinPad: T9PinyinPadView? = null
     private val t9LockedSyllables = ArrayList<String>()
     private var t9KeySpanByCandidate: Map<String, Int> = emptyMap()
+    private var t9PinyinByCandidate: Map<String, String> = emptyMap()
     private var lastT9DisplayPinyin: String = ""
     private val isT9Mode: Boolean get() = scheme == ShuangpinScheme.QUANPIN_T9
     private val btnSymbol: TextView
@@ -1677,6 +1684,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 return@setOnClickListener
             }
             layer = if (layer == LAYER_DIGIT) LAYER_LETTER else LAYER_DIGIT
+            if (layer == LAYER_DIGIT) {
+                commitComposing()
+            }
             // 数字键同样在字母区里，面板打开时一并收起（否则切了层却什么都看不到）
             hidePanelForLayerSwitch()
             refreshKeyLabels()
@@ -1748,6 +1758,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 composing.clear()
                 t9LockedSyllables.clear()
                 t9KeySpanByCandidate = emptyMap()
+                t9PinyinByCandidate = emptyMap()
                 lastT9DisplayPinyin = ""
                 lastPredictions = emptyList()
                 refreshCandidateBar()
@@ -1924,14 +1935,29 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * （后续按键出拼音候选）；大写锁定与符号层同样丢失，用户得重新切一遍。
      * `configure` 明说 layer / capsMode 是用户显式手选的状态、不清 —— 重建路径必须与之一致。
      */
+    /** 配置变更重建视图前暂存的未上屏拼音快照（含 T9 锁定音节与方案，L-1446） */
+    data class ComposingReplay(
+        val text: String,
+        val t9Locked: List<String>,
+        val scheme: ShuangpinScheme,
+    )
+
     /** 读取当前可重放的未上屏拼音串（配置变更重建视图时恢复用，L-1446） */
-    fun composingForReplay(): String = if (isPanelSearch() || passwordPad) "" else composing.toString()
+    fun composingForReplay(): ComposingReplay = if (isPanelSearch() || passwordPad) {
+        ComposingReplay("", emptyList(), scheme)
+    } else {
+        ComposingReplay(composing.toString(), t9LockedSyllables.toList(), scheme)
+    }
 
     /** 恢复配置变更重建视图前暂存的未上屏拼音串（L-1446） */
-    fun replayComposing(saved: String) {
-        if (saved.isEmpty() || passwordPad || englishMode || layer != LAYER_LETTER) return
+    fun replayComposing(saved: ComposingReplay) {
+        if (saved.text.isEmpty() || saved.scheme != scheme || passwordPad || englishMode || layer != LAYER_LETTER) return
         composing.clear()
-        composing.append(saved)
+        composing.append(saved.text)
+        t9LockedSyllables.clear()
+        if (isT9Mode) {
+            t9LockedSyllables.addAll(saved.t9Locked)
+        }
         refreshCandidateBar()
     }
 
@@ -1939,6 +1965,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         englishMode = english
         capsMode = caps
         this.layer = layer
+        refreshKeyLabels()
         refreshCandidateBar()
         invalidate()
     }
@@ -1979,6 +2006,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         composing.clear()
         t9LockedSyllables.clear()
         t9KeySpanByCandidate = emptyMap()
+        t9PinyinByCandidate = emptyMap()
         lastT9DisplayPinyin = ""
         lastPredictions = emptyList()
         clearPhraseChain()   // 换输入框：连选链不得跨框残留
@@ -2797,7 +2825,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
             composing.clear()
             t9LockedSyllables.clear()
             t9KeySpanByCandidate = emptyMap()
+            t9PinyinByCandidate = emptyMap()
             lastT9DisplayPinyin = ""
+            lastCandidates = emptyList()
+            lastCommittedWord = ""
+            lastCommittedPinyin = ""
+            clearPhraseChain()
         }
         // 收起键盘时预测态不自动上屏，仅清空回到拼音态
         lastPredictions = emptyList()
@@ -2823,6 +2856,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         composing.clear()
         t9LockedSyllables.clear()
         t9KeySpanByCandidate = emptyMap()
+        t9PinyinByCandidate = emptyMap()
         lastT9DisplayPinyin = ""
         lastCandidates = emptyList()
         lastPredictions = emptyList()
@@ -2959,12 +2993,17 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "空格取首候选: \"$first\" (拼音=${composing})")
                 // 自造词链与点选同源（BUG.md 功能总览：空格取首候选同样是明确选词）。
                 // 必须在 consumePinyin 之前取全串与消耗量 —— 它会改写 composing。
+                val t9MatchedKey = if (isT9Mode) t9PinyinByCandidate[first] else null
                 val phraseFull = when {
-            shuangpinMode -> Shuangpin.toQuanpin(composing.toString(), scheme)
-            isT9Mode -> lastT9DisplayPinyin.replace("'", "")
-            else -> composing.toString()
-        }
-                val phraseUse = PinyinEngine.consumption(phraseFull, first)
+                    shuangpinMode -> Shuangpin.toQuanpin(composing.toString(), scheme)
+                    isT9Mode -> t9MatchedKey.orEmpty()
+                    else -> composing.toString()
+                }
+                val phraseUse = if (isT9Mode) {
+                    PinyinEngine.Consumption(phraseFull.length, 0)
+                } else {
+                    PinyinEngine.consumption(phraseFull, first)
+                }
                 learnChoice(first)                      // 空格取首候选同样是明确选择
                 listener?.onCommitText(first)
                 val fully = consumePinyin(first)
@@ -3128,11 +3167,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 搜索模式：优先删拼音串末尾，否则删搜索框文本
         if (isPanelSearch()) {
             if (composing.isNotEmpty()) {
-                if (isT9Mode && !englishMode && t9LockedSyllables.isNotEmpty()) {
-                    t9LockedSyllables.removeAt(t9LockedSyllables.lastIndex)
-                } else {
-                    composing.deleteCharAt(composing.length - 1)
-                }
+                deleteOneComposingChar()
                 refreshCandidateBar()
             } else {
                 searchPanel?.backspaceSearch()
@@ -3141,11 +3176,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
         if (composing.isNotEmpty()) {
             clearPhraseChain()   // 退格删拼音：用户改主意，连选链作废
-            if (isT9Mode && !englishMode && t9LockedSyllables.isNotEmpty()) {
-                t9LockedSyllables.removeAt(t9LockedSyllables.lastIndex)
-            } else {
-                composing.deleteCharAt(composing.length - 1)
-            }
+            deleteOneComposingChar()
             refreshCandidateBar()
             if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "退格删拼音: ${composing}")
         } else if (lastPredictions.isNotEmpty() && predictionsEnabled()) {
@@ -3926,6 +3957,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         if (isT9Mode && !englishMode) {
             val t9 = PinyinEngine.queryT9(input, t9LockedSyllables)
             t9KeySpanByCandidate = t9.keySpanByCandidate
+            t9PinyinByCandidate = t9.pinyinByCandidate
             lastT9DisplayPinyin = t9.displayPinyin
             t9PinyinPad?.updateSidebar(false, t9LockedSyllables, t9.sidebarSyllables)
             activeDisplay = t9.displayPinyin.ifEmpty { input }
@@ -4201,12 +4233,17 @@ class PinyinKeyboardView @JvmOverloads constructor(
             return
         }
         if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "候选上屏: \"$candidate\" (拼音=${composing})")
+        val t9MatchedKey = if (isT9Mode) t9PinyinByCandidate[candidate] else null
         val phraseFull = when {
             shuangpinMode -> Shuangpin.toQuanpin(composing.toString(), scheme)
-            isT9Mode -> lastT9DisplayPinyin.replace("'", "")
+            isT9Mode -> t9MatchedKey.orEmpty()
             else -> composing.toString()
         }
-        val phraseUse = PinyinEngine.consumption(phraseFull, candidate)
+        val phraseUse = if (isT9Mode) {
+            PinyinEngine.Consumption(phraseFull.length, 0)
+        } else {
+            PinyinEngine.consumption(phraseFull, candidate)
+        }
         learnChoice(candidate)          // 用户词频：这是**明确选择**，学习它
         listener?.onCommitText(candidate)
         // 残码重匹配：全部消费才进入智能预测态，否则候选栏立即显示残码的新候选
@@ -4282,6 +4319,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 composing.clear()
                 t9LockedSyllables.clear()
                 t9KeySpanByCandidate = emptyMap()
+                t9PinyinByCandidate = emptyMap()
                 lastT9DisplayPinyin = ""
                 return true
             }
@@ -5969,8 +6007,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
             onLockSyllable = { syl ->
-                t9LockedSyllables.add(syl)
-                refreshCandidateBar()
+                if (PinyinEngine.t9IsValidSyllable(syl)) {
+                    t9LockedSyllables.add(syl)
+                    refreshCandidateBar()
+                }
             },
             onUnlockLastSyllable = {
                 if (t9LockedSyllables.isNotEmpty()) {
@@ -6004,6 +6044,40 @@ class PinyinKeyboardView @JvmOverloads constructor(
         return pad
     }
 
+    private fun t9LockedSpanInComposing(): Int {
+        var cursor = 0
+        for (syl in t9LockedSyllables) {
+            val sd = T9Pinyin.digitsOf(syl)
+            if (sd.isEmpty()) continue
+            var p = cursor
+            var matched = 0
+            while (p < composing.length && (composing[p] == '\'' || composing[p] == '1')) p++
+            while (p < composing.length && matched < sd.length) {
+                if (composing[p] == '\'' || composing[p] == '1') break
+                if (composing[p] != sd[matched]) break
+                p++
+                matched++
+            }
+            if (matched != sd.length) break
+            while (p < composing.length && (composing[p] == '\'' || composing[p] == '1')) p++
+            cursor = p
+        }
+        return cursor
+    }
+
+    private fun deleteOneComposingChar() {
+        if (isT9Mode && !englishMode && t9LockedSyllables.isNotEmpty()) {
+            val lockedEnd = t9LockedSpanInComposing()
+            if (composing.length <= lockedEnd) {
+                t9LockedSyllables.removeAt(t9LockedSyllables.lastIndex)
+            } else {
+                composing.deleteCharAt(composing.length - 1)
+            }
+        } else {
+            composing.deleteCharAt(composing.length - 1)
+        }
+    }
+
     private fun onT9KeyTapped(digit: Char) {
         if (digit == '1') {
             if (composing.isEmpty()) {
@@ -6014,12 +6088,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     commitComposing()
                     listener?.onCommitText(p)
                 }
-            } else if (composing.last() != '\'') {
+            } else if (composing.last() != '\'' && composing.length < T9Pinyin.MAX_T9_KEYS) {
                 composing.append('\'')
                 refreshCandidateBar()
             }
             return
         }
+        if (composing.length >= T9Pinyin.MAX_T9_KEYS) return
         lastPredictions = emptyList()
         composing.append(digit)
         refreshCandidateBar()
@@ -6047,7 +6122,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             pad.visibility = View.VISIBLE
             return
         }
-        if (layer == LAYER_LETTER && isT9Mode && !englishMode) {
+        if (layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode) {
             val pad = ensureT9PinyinPad()
             styleNineKeyPads()
             if (composing.isEmpty()) pad.updateSidebar(true, emptyList(), emptyList())
@@ -6221,6 +6296,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         composing.clear()
         t9LockedSyllables.clear()
         t9KeySpanByCandidate = emptyMap()
+        t9PinyinByCandidate = emptyMap()
         lastT9DisplayPinyin = ""
         lastCandidates = emptyList()
         lastPredictions = emptyList()
@@ -6419,6 +6495,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         backspaceHandler.removeCallbacksAndMessages(null)
         backspaceHeld = false
         backspaceTapCount = 0
+        digitNumpad?.stopBackspaceRepeat()
+        t9PinyinPad?.stopBackspaceRepeat()
         // 按下态也要复位：清理点里的「键盘收起」不保证收到 ACTION_CANCEL（那条路径才会关掉它），
         // 不复位的话退格键会停在按下外观，直到用户再点它一次
         btnBackspace.isPressed = false
