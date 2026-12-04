@@ -40,6 +40,7 @@ import io
 import lzma
 import os
 import re
+import struct
 import sys
 import time
 
@@ -276,7 +277,8 @@ def build_parts(all_chars):
             raise SystemExit("第 %d 部分产出为空（键 %d / 条 %d）：源文件异常，已中止，未写出任何产物"
                              % (part, n_keys, n_words))
         if part == 1:
-            xz = lzma.compress(build_index_bytes(text), filters=XZ_FILTERS)
+            raw = attach_word_freqs(build_index_bytes(text), byk)
+            xz = lzma.compress(raw, filters=XZ_FILTERS)
             write_bytes(os.path.join(A, "pinyin_index.bin.xz"), xz)
             log("第 1 部分（内置索引）：%d 键 / %d 条；xz %.3f MB；字集外 %d 条；%.1fs" % (
                 n_keys, n_words, len(xz) / 1048576, n_out, time.time() - t0))
@@ -286,6 +288,23 @@ def build_parts(all_chars):
             write_bytes(os.path.join(RELEASE, "dict_part%d.txt.xz" % part), xz)
             log("第 %d 部分（下载包）：%d 键 / %d 条；xz %.3f MB；字集外 %d 条；%.1fs" % (
                 part, n_keys, n_words, len(xz) / 1048576, n_out, time.time() - t0))
+
+
+def attach_word_freqs(base_raw, byk):
+    """为内置索引附加 u16 相对词频段（L-1484 / L-1485），写入头部 reserved(18..22) 为总词数。"""
+    freqs = []
+    for k in sorted(byk):
+        items = sorted(byk[k].items(), key=lambda kv: (-kv[1], kv[0]))
+        for _, f in items:
+            freqs.append(f)
+    max_f = max(freqs) if freqs else 0
+    if max_f > 0:
+        q16 = [max(1, min(65535, round(65535 * f / max_f))) if f > 0 else 0 for f in freqs]
+    else:
+        q16 = [0] * len(freqs)
+    buf = bytearray(base_raw)
+    struct.pack_into("<I", buf, 18, len(q16))
+    return bytes(buf) + struct.pack(f"<{len(q16)}H", *q16)
 
 
 def write_bytes(path, data):

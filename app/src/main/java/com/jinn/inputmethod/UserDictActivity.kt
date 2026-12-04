@@ -1350,7 +1350,7 @@ class UserDictActivity : ComponentActivity() {
 · 不联网、不上传、不进系统备份与设备迁移
 · 其他应用受 UID 隔离，无 root 不可读；离线取证镜像读不到明文词条
   （本机已 root、或有人以本应用身份调用系统密钥库时不在此列）
-· 默认关闭；关闭即删文件"""
+· 默认关闭；关闭即删 user_picks.txt（user_freq.txt 由词频学习开关管理）"""
 
         /**
          * 退一档机型（本机 Keymaster 不支持 `setUnlockedDeviceRequired`）追加的一行。

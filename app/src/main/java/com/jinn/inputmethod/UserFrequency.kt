@@ -510,6 +510,42 @@ internal object UserFrequency {
         }
     }
 
+    /** 查询单个词当前的用户权重（未开启或未学习返回 0.0） */
+    fun weightOf(word: String): Double = if (!enabled) 0.0 else entries[word]?.weight ?: 0.0
+
+    /**
+     * 按「用户权重 + 内置词频基线」稳定重排候选（L-1485）。
+     *
+     * 解决「内置词没有基线权重时，选中 1 次生僻词即超过全部 0 权重的常用词置顶」：
+     * 无任何学习记录时零开销原样返回；有学习记录时把基线权重（默按原始序位递减，
+     * 或由调用方传入内置词频换算值）与用户权重相加后再稳定降序。
+     */
+    fun rankWithBaseline(
+        words: Array<String>,
+        keyOf: (String) -> String,
+        baseWeightOf: ((String, Int) -> Double)? = null,
+    ): Array<String> {
+        if (!enabled || entries.isEmpty() || words.size < 2) return words
+        val weights = DoubleArray(words.size)
+        var anyKnown = false
+        for (i in words.indices) {
+            val w = entries[keyOf(words[i])]?.weight
+            if (w != null) {
+                weights[i] = w
+                anyKnown = true
+            }
+        }
+        if (!anyKnown) return words
+        for (i in words.indices) {
+            val base = baseWeightOf?.invoke(words[i], i) ?: defaultPosBaseline(i)
+            weights[i] += base
+        }
+        val order = words.indices.sortedByDescending { weights[it] }
+        return Array(words.size) { words[order[it]] }
+    }
+
+    private fun defaultPosBaseline(index: Int): Double = maxOf(0.0, 2.5 - index * 0.5)
+
     // ── 排序 ──
 
     /**

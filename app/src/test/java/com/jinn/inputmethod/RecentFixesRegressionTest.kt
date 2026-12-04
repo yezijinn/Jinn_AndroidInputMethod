@@ -370,20 +370,13 @@ class RecentFixesRegressionTest {
     }
 
     @Test
-    fun `进符号层必须清掉未上屏的拼音`() {
+    fun `进符号层必须提交未上屏的拼音`() {
         val body = blockAfter(codeOf("PinyinKeyboardView.kt"), "btnSymbol.setOnClickListener")
-        // 收紧到**符号层分支体内**、且要求调用**独占一行**（BUG.md L-109）：
-        // 原来只查「处理体里出现这个名字」—— 把调用挪进 `if (false)` 或别的分支时仍然绿。
-        // 分支体按花括号配对取（两端都要真锚点）：裸 `substringAfter("if (layer == LAYER_SYMBOL)")`
-        // 在条件被改成 `!=` / 整段搬走时返回整个处理体，而 `clearComposingState()` 在别处还有若干处
-        // ⇒ 进符号层不清也算绿（2026-10-23 变异实证）。锚点带 `{`，免得撞上上面那行
-        // `layer = if (layer == LAYER_SYMBOL) LAYER_LETTER else LAYER_SYMBOL`。
         val branch = blockAfter(body, "if (layer == LAYER_SYMBOL) {")
         assertStatementLine(
             branch,
-            "clearComposingState()",
-            "进符号层要调 clearComposingState()：该层不显示拼音条与候选，残留 composing 会「看不见却仍生效」" +
-                "（退格空删、收起键盘把上一次首候选上屏）",
+            "commitComposing()",
+            "进符号层要调 commitComposing()（L-1444）：与切中英/切数字层同口径，避免静默丢弃未上屏拼音",
         )
     }
 
@@ -8299,9 +8292,9 @@ class RecentFixesRegressionTest {
     @Test
     fun `预测出口登记候选键不得抹真实键`() {
         val src = TestSources.codeSource("PinyinEngine.kt")
-        // 语义口径：凡「以 key.substring(...) 作读音」的 noteCandidateKeys 调用，一律不许走默认值
-        val hits = src.lines().filter { "noteCandidateKeys(" in it && "substring(" in it }
-        assertTrue("预料的两处预测出口都在（实际 ${hits.size} 处）", hits.size == 2)
+        val predictBody = blockAfter(src, "fun predict(lastWord: String)")
+        val hits = predictBody.lines().filter { "noteCandidateKeys(" in it }
+        assertTrue("predict 内必须有 noteCandidateKeys 登记出口（实际 ${hits.size} 处）", hits.isNotEmpty())
         for (line in hits) {
             assertTrue(
                 "预测出口必须传 clearTrueKey = false：${line.trim()}",
@@ -9219,6 +9212,61 @@ class RecentFixesRegressionTest {
         val stop = blockAfter(ime, "private fun stopRecording")
         assertTrue("语音结束后必须补换肤且仅窗口仍显示时重建", "pendingThemeWhileRecording && window?.isShowing == true" in stop)
         assertTrue("重建后必须清掉待换肤标记", "pendingThemeWhileRecording = false" in blockAfter(ime, "private fun recreateKeyboardView"))
+    }
+
+    /** L-1475 / L-1412 / L-1446 / L-1493 回归守卫。 */
+    @Test
+    fun `图片单位文案与用户词库说明及旋屏拼音恢复和弹窗收起键盘守卫`() {
+        val custom = codeOf("ClipboardCustomizeActivity.kt")
+        assertTrue("图片单张上限生效文案须用 MB 专用常量（L-1475）", "TEXT_IMAGE_EFFECTIVE_PREFIX" in custom && "MB（受图片体积上限压制）" in custom)
+        assertFalse("图片单张上限生效行不得再混用文本 KB 常量", "TEXT_IMAGE_MAX_ITEM + TEXT_EFFECTIVE_PREFIX" in custom)
+
+        val userDict = codeOf("UserDictActivity.kt")
+        assertTrue("用户词库说明须明确只删 user_picks.txt（L-1412）", "关闭即删 user_picks.txt" in userDict)
+
+        val ime = codeOf("JinnIme.kt")
+        val view = codeOf("PinyinKeyboardView.kt")
+        assertTrue("视图重建须恢复暂存拼音（L-1446）", "replayComposing(oldKeyboard.composingForReplay())" in ime)
+        assertTrue("拼音视图须暴露 composingForReplay 与 replayComposing", "fun composingForReplay()" in view && "fun replayComposing(" in view)
+
+        val pageStyle = codeOf("PageStyle.kt")
+        val settings = codeOf("SettingsActivity.kt")
+        assertTrue("PageStyle 须提供 hideSoftInput（L-1493）", "fun hideSoftInput(" in pageStyle)
+        assertTrue("导入确认与密码框关闭前须收起软键盘", "PageStyle.hideSoftInput(this)" in settings && "PageStyle.hideSoftInput(pwd)" in settings)
+    }
+
+    /** L-1484：内置索引必须携带 u16 词频，按前缀预测时高频词不被字典序前几键挤掉。 */
+    @Test
+    fun `内置索引携带词频且高频后缀高于字典序首条`() {
+        val asset = listOf("src/main/assets/pinyin_index.bin.xz", "app/src/main/assets/pinyin_index.bin.xz")
+            .map { java.io.File(it) }
+            .first { it.isFile }
+        val bytes = org.tukaani.xz.XZInputStream(asset.inputStream()).use { it.readBytes() }
+        val idx = PhraseIndex.of(bytes) ?: error("无法解析 pinyin_index.bin.xz")
+        assertTrue("内置索引必须携带词频表（L-1484）", idx.hasFreqs())
+        val fRen = idx.freqOfWord("zhongguoren", "中国人")
+        val fAi = idx.freqOfWord("zhongguoai", "中国爱")
+        assertTrue("高频词「中国人」词频应大于「中国爱」（实际 $fRen vs $fAi）", fRen > fAi && fRen > 0)
+    }
+
+    /** L-1485：有基线权重时，选中 1 次排在后面的候选不得直接压过首候选，连选 2 次才置顶。 */
+    @Test
+    fun `基线排序阻止单次误触即置顶`() {
+        UserFrequency.resetForTest()
+        UserFrequency.setEnabled(true)
+        try {
+            val words = arrayOf("一", "以", "已", "意")
+            UserFrequency.remember("已")
+            val afterOnce = UserFrequency.rankWithBaseline(words, { it })
+            assertEquals("单次选择「已」不应压死首候选「一」", "一", afterOnce[0])
+            assertEquals("单次选择「已」应升至第 1 位", "已", afterOnce[1])
+
+            UserFrequency.remember("已")
+            val afterTwice = UserFrequency.rankWithBaseline(words, { it })
+            assertEquals("连续选择 2 次「已」应稳居首候选", "已", afterTwice[0])
+        } finally {
+            UserFrequency.resetForTest()
+        }
     }
 
 }

@@ -1026,6 +1026,7 @@ class SettingsActivity : ComponentActivity() {
                     val chars = CharArray(pwd1.text.length) { pwd1.text[it] }
                     pwd1.text.clear()
                     pwd2.text.clear()
+                    PageStyle.hideSoftInput(pwd2)
                     dialog.dismiss()
                     doExportConfig(cbClipboard.isChecked, cbDicts.isChecked, chars)
                 }
@@ -1252,6 +1253,7 @@ class SettingsActivity : ComponentActivity() {
                 // Editable 直接转 CharArray，不产生不可擦除的 String 副本；成功才清框
                 val chars = CharArray(pwd.text.length) { pwd.text[it] }
                 pwd.text.clear()
+                PageStyle.hideSoftInput(pwd)
                 dialog.dismiss()
                 unlockConfigBackup(uri, chars)
             }
@@ -1384,6 +1386,7 @@ class SettingsActivity : ComponentActivity() {
             addView(cbClipboard, lpOf(4))
             addView(cbDicts, lpOf(2))
         }
+        PageStyle.hideSoftInput(this)
         val dialog = AlertDialog.Builder(this)
             .setTitle(TEXT_IMPORT_CONFIG)
             .setView(box)

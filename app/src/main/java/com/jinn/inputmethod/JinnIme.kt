@@ -2153,6 +2153,7 @@ class JinnIme : InputMethodService() {
                 caps = oldKeyboard.capsModeForReplay(),
                 layer = oldKeyboard.layerForReplay(),
             )
+            pinyinKeyboard?.replayComposing(oldKeyboard.composingForReplay())
         }
 
         // 双模式容器：默认语音键盘，键盘模式时切到拼音键盘

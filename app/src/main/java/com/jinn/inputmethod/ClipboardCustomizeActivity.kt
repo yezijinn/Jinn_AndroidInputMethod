@@ -393,8 +393,8 @@ class ClipboardCustomizeActivity : Activity() {
         val itemClamp = if (effItem < draft.imageMaxItemMb) TEXT_FAV_CLAMPED_SUFFIX else ""
         card4.addView(
             makeHint(
-                TEXT_IMAGE_MAX_ITEM + TEXT_EFFECTIVE_PREFIX + effItem +
-                    TEXT_EFFECTIVE_SUFFIX + itemClamp,
+                TEXT_IMAGE_MAX_ITEM + TEXT_IMAGE_EFFECTIVE_PREFIX + effItem +
+                    TEXT_IMAGE_EFFECTIVE_SUFFIX + itemClamp,
             ),
         )
         card4.addView(makeHint(TEXT_IMAGE_HINT))
@@ -840,6 +840,8 @@ class ClipboardCustomizeActivity : Activity() {
         const val TEXT_IMAGE_MAX_ITEMS = "图片张数上限"
         const val TEXT_IMAGE_MAX_TOTAL = "图片体积上限"
         const val TEXT_IMAGE_MAX_ITEM = "单张图片上限"
+        const val TEXT_IMAGE_EFFECTIVE_PREFIX = "：实际生效 "
+        const val TEXT_IMAGE_EFFECTIVE_SUFFIX = " MB（受图片体积上限压制）"
         const val TEXT_IMAGE_HINT =
             "图片文本独立统计淘汰：调小只删最旧非收藏图片，不动文本" +
                 "图片独立备份「剪贴板历史管理→图片→导出全部图片」"
