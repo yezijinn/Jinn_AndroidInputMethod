@@ -2406,13 +2406,14 @@ object PinyinEngine {
         words.addAll(fuzzyChars)
         val result = words
 
-        // - 未完成音节的前缀联想（如 nih → 你 + h 前缀字）
-        //    partial 非空；或末尾音节是「伪完整音节」（如 nim 的 m，本身合法但也是
-        //    更长音节前缀，用户意图是 ni+m… 补全）时也触发补全。
-        //    ⚠ 「末尾」一律取**截断前**的真实末尾：用户刚敲的是最后那个音节，
-        //    用被截断后的第 8 个会给出别的音节的单字（BUG.md L-1282）
+        // - 未完成音节的前缀联想（如 nih → 你 + h 补全词）
+        //    partial 非空；或末尾音节是「单字母伪完整音节」（如 nim 的 m，长度仅 1 且是更长音节前缀，
+        //    用户意图是 ni+m… 补全）时才触发补全。
+        //    ⚠ 绝不把 2 字母及以上的合法完整音节（如 hulu 里的 lu、nima 里的 ma）判成伪完整音节：
+        //    否则输入 hulu 会触发 huluan/huluo 补全顶掉「葫芦/呼噜」，还会把 lu 单字混进候选。
         val realLast = allSyllables.lastOrNull()
         val lastIsFakeComplete = realLast != null &&
+            realLast.length == 1 &&
             partial.isEmpty() && isTruePrefixOfSyllable(realLast)
         // 补全词要在出口保住组首（见 keepCompletionHead）；未走补全时恒为空表，出口零开销
         var completionWords: List<String> = emptyList()
@@ -2446,17 +2447,14 @@ object PinyinEngine {
             // [keepCompletionHead] 兑现：组内词频重排不得把学过的单字顶到补全词之前。
             for (w in completionWords) syllableCounts.getOrPut(w) { syllables.size }
             result.addAll(asList)
-            // 3b. 单字前缀联想（原有逻辑，保持；末尾同样取真实末尾音节）。
-            // 与补全词同组登记：末尾残码还没敲完，不该把联想字判进「未登记」组而落到所有
-            // 音节数组之后。组内相对次序仍由 result 的拼装顺序决定（联想字在精确单字之后）。
-            if (realLast != null) {
-                val tailChars = displayTake(charsFor(realLast), MAX_CHARS)
-                for (c in tailChars) syllableCounts.getOrPut(c) { syllables.size }
-                result.addAll(tailChars)
+            // 3b. 单字前缀联想：多音节输入下严禁混入后音节单字（如 hulu 不得出 lu 单字、
+            // dajiah 不得出 jia / h* 单字），单字只保留首音节；仅在首音节本身尚未敲完
+            // （syllables 为空，如只敲了 "n" / "zh" / "nia"）时按前缀出单字。
+            if (syllables.isEmpty() && partial.isNotEmpty()) {
+                val prefixChars = displayTake(matchCharsByPrefix(partial), MAX_CHARS)
+                for (c in prefixChars) syllableCounts.getOrPut(c) { 1 }
+                result.addAll(prefixChars)
             }
-            val prefixChars = displayTake(matchCharsByPrefix(partial), MAX_CHARS)
-            for (c in prefixChars) syllableCounts.getOrPut(c) { syllables.size }
-            result.addAll(prefixChars)
         }
 
         // 单音节候选按「词频混合序」重排（[MIX_ORDER_ASSET]）：词与字不再固定「词先于字」，
@@ -3200,8 +3198,8 @@ object PinyinEngine {
         //    例：nim 的 segment 返回 [ni, m]（m 是合法音节），但用户意图是 ni+m… 补全
         val last = syllables.last()
         val effPartial = if (partial.isNotEmpty()) partial
-        else if (isTruePrefixOfSyllable(last)) last
-        else return emptyList()   // 末尾真完整（如 nimen 的 men），不进补全
+        else if (last.length == 1 && isTruePrefixOfSyllable(last)) last
+        else return emptyList()   // 末尾为完整多字母音节（如 hulu 的 lu、nimen 的 men），不进补全
         val effSyllables = if (partial.isNotEmpty()) syllables else syllables.dropLast(1)
         if (effSyllables.isEmpty()) return emptyList()
         if (effSyllables.size + 1 > MAX_SYLLABLES) return emptyList()  // 防超长组合爆炸

@@ -9611,4 +9611,86 @@ class RecentFixesRegressionTest {
         }
     }
 
+    /** 多音节候选层级与首音节单字唯一性守卫（hulu / dajiahao 实库端到端验证）。 */
+    @Test
+    fun `多音节候选按完整词递减且单字只出首音节并支持连选记新词`() {
+        UserFrequency.resetForTest()
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 11 }, "AES")
+        val tmpDir = java.nio.file.Files.createTempDirectory("jinn_hulu_dajiahao").toFile()
+        val phraseFile = File(tmpDir, UserPhrases.FILE_NAME)
+        fun readAssetBytes(name: String): ByteArray {
+            for (p in listOf("src/main/assets/$name", "app/src/main/assets/$name")) {
+                val f = File(p)
+                if (f.isFile) return org.tukaani.xz.XZInputStream(f.inputStream()).use { it.readBytes() }
+            }
+            error("未找到资产 $name")
+        }
+        fun readAssetText(name: String): String = String(readAssetBytes("$name.xz"), Charsets.UTF_8)
+        try {
+            UserPhrases.setKeyForTest(key)
+            UserPhrases.loadFromFile(phraseFile, enabled = true)
+            PinyinEngine.resetForTest()
+            PinyinEngine.loadFromIndexBytes(
+                readAssetBytes("pinyin_index.bin.xz"),
+                readAssetText("pinyin_chars.txt"),
+                readAssetText("pinyin_syllables.txt"),
+                readAssetText("common_chars.txt"),
+            )
+
+            // 1. hulu：先出完整 2 字词（葫芦/呼噜），不得混入 huluan/huluo 假补全，单字只出 hu 不得出 lu（如 路/录/陆/绿/鹿）
+            val hulu = PinyinEngine.query("hulu").candidates
+            assertEquals("hulu 首候选必须是完整 2 字词 葫芦（实际 ${hulu.take(10)}）", "葫芦", hulu.firstOrNull())
+            assertTrue("hulu 须包含 呼噜（实际 ${hulu.take(10)}）", "呼噜" in hulu.take(10))
+            assertFalse("hulu 不得被假补全 胡乱 抢位（实际 ${hulu.take(10)}）", "胡乱" in hulu)
+            val idxHulu = hulu.indexOf("葫芦")
+            val idxHuChar = hulu.indexOf("湖")
+            assertTrue("hulu 须含首音节 hu 单字「湖」且排在 2 字词之后", idxHuChar > idxHulu && idxHulu >= 0)
+            for (luChar in listOf("路", "录", "陆", "绿", "鹿", "鲁")) {
+                assertFalse("hulu 候选严禁出现第二音节 lu 单字「$luChar」（实际 ${hulu.take(30)}）", luChar in hulu)
+            }
+
+            // 2. dajiahao：3 字词 → 前 2 字 dajia 词 → 仅首音节 da 单字（不含 jia / hao 单字）
+            val djh = PinyinEngine.query("dajiahao").candidates
+            val idx3 = djh.indexOf("大家好")
+            val idx2 = djh.indexOf("大家")
+            val idx1 = djh.indexOf("大")
+            assertTrue("dajiahao 须按 3字词(大家好) > 2字词(大家) > 首音节单字(大) 排序（实际 $idx3/$idx2/$idx1）", idx3 in 0 until idx2 && idx2 < idx1)
+            for (badChar in listOf("家", "加", "假", "好", "号", "豪")) {
+                assertFalse("dajiahao 候选严禁出现后音节单字「$badChar」", badChar in djh)
+            }
+
+            // 3. 路径 A：选 2 字词「打架」→ 消费 5 字符余 hao → 选「豪」→ 记忆 3 字新词「打架豪」→ 下次输入 dajiahao 召回
+            assertEquals(5, PinyinEngine.consumption("dajiahao", "打架").quanpinChars)
+            val restHao = PinyinEngine.query("hao").candidates
+            assertTrue("余码 hao 立即出单字「豪」", "豪" in restHao)
+            UserPhrases.offer("打架豪", "dajiahao")
+            val djhWithUser = PinyinEngine.query("dajiahao").candidates
+            assertTrue("记忆新词「打架豪」应出现在 dajiahao 的 3 字词组中（实际 ${djhWithUser.take(10)}）", "打架豪" in djhWithUser)
+            assertTrue("新词「打架豪」应排在 2 字词「大家」之前", djhWithUser.indexOf("打架豪") < djhWithUser.indexOf("大家"))
+
+            // 4. 路径 B：选首音节单字「打」→ 消费 2 字符余 jiahao → 2 字词 + 仅 jia 单字（无 hao 单字）→ 选「家」余 hao → 选「豪」记「打家豪」
+            assertEquals(2, PinyinEngine.consumption("dajiahao", "打").quanpinChars)
+            val jh = PinyinEngine.query("jiahao").candidates
+            assertTrue("余码 jiahao 应含 2 字词且含 jia 单字「家」", "家" in jh)
+            for (haoChar in listOf("好", "号", "豪")) {
+                assertFalse("jiahao 候选严禁出现第二音节 hao 单字「$haoChar」", haoChar in jh)
+            }
+            assertEquals(3, PinyinEngine.consumption("jiahao", "家").quanpinChars)
+            UserPhrases.offer("打家豪", "dajiahao")
+            val djhWithUser2 = PinyinEngine.query("dajiahao").candidates
+            assertTrue("连选 3 单字记忆的新词「打家豪」应出现在 dajiahao 3 字词组中", "打家豪" in djhWithUser2)
+
+            // 5. 半截输入 dajiah（partial="h"）同样不得混入 jia 或 h* 单字
+            val djhPartial = PinyinEngine.query("dajiah").candidates
+            for (badChar in listOf("家", "加", "好", "和", "会")) {
+                assertFalse("dajiah 候选严禁混入后音节/残码单字「$badChar」", badChar in djhPartial)
+            }
+        } finally {
+            UserPhrases.setKeyForTest(null)
+            PinyinEngine.resetForTest()
+            UserFrequency.resetForTest()
+            tmpDir.deleteRecursively()
+        }
+    }
+
 }
