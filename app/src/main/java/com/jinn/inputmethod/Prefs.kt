@@ -186,9 +186,18 @@ class Prefs(private val appContext: Context) {
         }
         set(value) = sp.edit { putInt(KEY_SHUANGPIN_SCHEME, value) }
 
-    /** 当前生效的输入方案：没启用双拼就是全拼，启用则取设置页选定的那套 */
+    /** 全拼下是否使用 9 键布局（false = 26 键全拼，true = 9 键全拼；双拼开启时本项不生效） */
+    var useT9Quanpin: Boolean
+        get() = boolOr(KEY_T9_QUANPIN, false)
+        set(value) = sp.edit { putBoolean(KEY_T9_QUANPIN, value) }
+
+    /** 当前生效的输入方案：启用双拼则取设置页选定的双拼方案；否则按全拼布局选 9 键或 26 键全拼 */
     val effectiveShuangpinScheme: ShuangpinScheme
-        get() = if (useShuangpin) ShuangpinScheme.of(shuangpinScheme) else ShuangpinScheme.QUANPIN
+        get() = when {
+            useShuangpin -> ShuangpinScheme.of(shuangpinScheme)
+            useT9Quanpin -> ShuangpinScheme.QUANPIN_T9
+            else -> ShuangpinScheme.QUANPIN
+        }
 
     /** 键盘是否默认英文模式（字母直通，不查候选） */
     var keyboardEnglish: Boolean
@@ -1942,6 +1951,7 @@ class Prefs(private val appContext: Context) {
         put(KEY_STRIP_PUNC, stripTrailingPunc)
         put(KEY_COMPOSING, useComposing)
         put(KEY_SHUANGPIN, useShuangpin)
+        put(KEY_T9_QUANPIN, useT9Quanpin)
         put(KEY_SHUANGPIN_SCHEME, shuangpinScheme)
         put(KEY_KB_ENGLISH, keyboardEnglish)
         put(KEY_AUTO_SHOW_KB, autoShowKeyboard)
@@ -2211,6 +2221,7 @@ class Prefs(private val appContext: Context) {
                 KEY_STRIP_PUNC -> asBool(v)?.let { stripTrailingPunc = it; ok() } ?: bad(key)
                 KEY_COMPOSING -> asBool(v)?.let { useComposing = it; ok() } ?: bad(key)
                 KEY_SHUANGPIN -> asBool(v)?.let { useShuangpin = it; ok() } ?: bad(key)
+                KEY_T9_QUANPIN -> asBool(v)?.let { useT9Quanpin = it; ok() } ?: bad(key)
                 KEY_SHUANGPIN_SCHEME -> asInt(v)?.let { shuangpinScheme = it; ok() } ?: bad(key)
                 KEY_KB_ENGLISH -> asBool(v)?.let { keyboardEnglish = it; ok() } ?: bad(key)
                 KEY_AUTO_SHOW_KB -> asBool(v)?.let { autoShowKeyboard = it; ok() } ?: bad(key)
@@ -2662,6 +2673,7 @@ class Prefs(private val appContext: Context) {
         private const val KEY_COMPOSING = "composing"
         /** 是否启用双拼（2026-09-20 起由设置页「输入方案」下拉写；老版本由面板按钮写） */
         private const val KEY_SHUANGPIN = "shuangpin"
+        private const val KEY_T9_QUANPIN = "t9_quanpin"
         private const val KEY_SHUANGPIN_SCHEME = "shuangpin_scheme"
         private const val KEY_KB_ENGLISH = "kb_english"
         private const val KEY_AUTO_SHOW_KB = "auto_show_keyboard"
