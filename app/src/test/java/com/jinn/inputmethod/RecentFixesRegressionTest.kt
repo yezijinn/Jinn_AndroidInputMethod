@@ -9235,7 +9235,7 @@ class RecentFixesRegressionTest {
         assertTrue("导入确认与密码框关闭前须收起软键盘", "PageStyle.hideSoftInput(this)" in settings && "PageStyle.hideSoftInput(pwd)" in settings)
     }
 
-    /** L-1484：内置索引必须携带 u16 词频，按前缀预测时高频词不被字典序前几键挤掉。 */
+    /** L-1484：内置索引必须携带 u8 词频，按前缀预测时高频词不被字典序前几键挤掉。 */
     @Test
     fun `内置索引携带词频且高频后缀高于字典序首条`() {
         val asset = listOf("src/main/assets/pinyin_index.bin.xz", "app/src/main/assets/pinyin_index.bin.xz")
@@ -9246,7 +9246,7 @@ class RecentFixesRegressionTest {
         assertTrue("内置索引必须携带词频表（L-1484）", idx.hasFreqs())
         val fRen = idx.freqOfWord("zhongguoren", "中国人")
         val fAi = idx.freqOfWord("zhongguoai", "中国爱")
-        assertTrue("高频词「中国人」词频应大于「中国爱」（实际 $fRen vs $fAi）", fRen > fAi && fRen > 0)
+        assertTrue("高频词「中国人」词频应大于「中国爱」且落在 1..255（实际 $fRen vs $fAi）", fRen > fAi && fRen in 1..255)
     }
 
     /** L-1485：有基线权重时，选中 1 次排在后面的候选不得直接压过首候选，连选 2 次才置顶。 */

@@ -50,10 +50,10 @@ internal class PhraseIndex private constructor(
      */
     val sourceStamp: Long get() = stampOf(buf, 22)
 
-    /** 是否携带构建期写入的 u16 相对词频表（L-1484 / L-1485） */
+    /** 是否携带构建期写入的 u8 相对词频表（L-1484 / L-1485） */
     fun hasFreqs(): Boolean = freqsStart >= 0
 
-    /** 查询 (key, word) 在词库中的 u16 相对词频（1..65535）；无词频表或未命中返回 0 */
+    /** 查询 (key, word) 在词库中的 u8 相对词频（1..255）；无词频表或未命中返回 0 */
     fun freqOfWord(key: String, word: String): Int {
         if (freqsStart < 0 || wordBaseOffsets == null) return 0
         val i = indexOf(key) ?: return 0
@@ -65,20 +65,20 @@ internal class PhraseIndex private constructor(
         for (p in from until to) {
             if (buf.get(p) == SEP) {
                 if (p - segStart == wb.size && regionEquals(buf, segStart, wb)) {
-                    return u16(buf, freqsStart + (wordBaseOffsets[i] + ordinal) * 2)
+                    return buf.get(freqsStart + wordBaseOffsets[i] + ordinal).toInt() and 0xFF
                 }
                 segStart = p + 1
                 ordinal++
             }
         }
         if (segStart < to && to - segStart == wb.size && regionEquals(buf, segStart, wb)) {
-            return u16(buf, freqsStart + (wordBaseOffsets[i] + ordinal) * 2)
+            return buf.get(freqsStart + wordBaseOffsets[i] + ordinal).toInt() and 0xFF
         }
         return 0
     }
 
     /**
-     * 在词区区间内收集「以 [wordBytes] 开头且更长」的后缀及其 u16 词频（L-1484）。
+     * 在词区区间内收集「以 [wordBytes] 开头且更长」的后缀及其 u8 词频（L-1484）。
      * 无词频表时 freq 传 0。
      */
     fun collectLongerSuffixesWithFreq(
@@ -96,7 +96,7 @@ internal class PhraseIndex private constructor(
             if (buf.get(p) == SEP) {
                 val len = p - segStart
                 if (len > wordBytes.size && regionEquals(buf, segStart, wordBytes)) {
-                    val freq = if (baseIdx >= 0) u16(buf, freqsStart + (baseIdx + ordinal) * 2) else 0
+                    val freq = if (baseIdx >= 0) buf.get(freqsStart + baseIdx + ordinal).toInt() and 0xFF else 0
                     onMatch(decode(segStart + wordBytes.size, len - wordBytes.size), freq)
                     added++
                 }
@@ -107,7 +107,7 @@ internal class PhraseIndex private constructor(
         if (segStart < wordsTo) {
             val len = wordsTo - segStart
             if (len > wordBytes.size && regionEquals(buf, segStart, wordBytes)) {
-                val freq = if (baseIdx >= 0) u16(buf, freqsStart + (baseIdx + ordinal) * 2) else 0
+                val freq = if (baseIdx >= 0) buf.get(freqsStart + baseIdx + ordinal).toInt() and 0xFF else 0
                 onMatch(decode(segStart + wordBytes.size, len - wordBytes.size), freq)
                 added++
             }
@@ -604,8 +604,8 @@ internal class PhraseIndex private constructor(
             // 段长校验必须用 Long 累加：keysLen / wordsLen / keyCount 都来自外部字节，
             // 直接 Int 相加会在「超大声明值」上溢出成负数、绕过校验，随后在切片时抛数组越界
             // （本方法的行为是「结构不自洽就返回 null」，绝不抛异常，调用方靠它决定是否回退）。
-            // 总长是精确可算的：header + keysLen + keyCount(u8) + wordsLen + keyCount(u16×2) + freqCount(u16×2)。
-            val need = HEADER_SIZE.toLong() + keysLen + wordsLen + keyCount.toLong() * 3 + freqCount.toLong() * 2
+            // 总长是精确可算的：header + keysLen + keyCount(u8) + wordsLen + keyCount(u16×2) + freqCount(u8)。
+            val need = HEADER_SIZE.toLong() + keysLen + wordsLen + keyCount.toLong() * 3 + freqCount.toLong()
             if (need != buf.capacity().toLong()) return null
 
             var p = HEADER_SIZE
