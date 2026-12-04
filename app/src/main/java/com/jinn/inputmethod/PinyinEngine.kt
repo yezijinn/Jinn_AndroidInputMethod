@@ -818,6 +818,7 @@ object PinyinEngine {
         sortedPhraseKeys = phrasesByPinyin.keys.sorted()
         sortedValidSyllables = validSyllables.sorted()
         buildSyllablePrefixes()
+        completionCache.clear()
         // 合并结果缓存是「运行时 ∪ 基础索引 ∪ 可选索引」的派生视图，上述任一来源变了都必须失效。
         // 放在这里而不是只写在各个写入点：基础索引不走 loadPhrasesReader，索引补试 / 可选包
         // 延迟并入都要经过本方法，缓存漏失效会让某个键一直返回上一份候选。
