@@ -1,7 +1,7 @@
 # 精灵输入法
 
 A lightweight Android IME: QWERTY full pinyin / Shuangpin (8 schemes), clipboard history, optional
-dictionaries. Pinyin, clipboard and dictionaries run on-device, no server needed; APK ~3.3MB with no bundled speech data.
+dictionaries. Pinyin, clipboard and dictionaries run on-device, no server needed; APK ~4.0MB with no bundled speech data.
 
 English ｜ [中文](README.md)
 

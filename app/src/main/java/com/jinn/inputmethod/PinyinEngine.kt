@@ -2227,7 +2227,9 @@ object PinyinEngine {
                 phrasesFor(k2)?.let { found ->
                     // 先按用户权重整表稳定重排，再截 12：学过但原本排在 13 名之后的词才能进池
                     // （未学习时 rank 原样返回，零行为变化）。
-                    val ranked = UserFrequency.rank(found) { toSimplified(it) }
+                    val ranked = UserFrequency.rankWithBaseline(found, { toSimplified(it) }) { w, i ->
+                        phraseBaseline(k2, w, i)
+                    }
                     val shown = displayTake(ranked.asList(), MAX_PHRASES)
                     for (w in shown) syllableCounts.getOrPut(w) { k }
                     words.addAll(shown)
@@ -2282,7 +2284,9 @@ object PinyinEngine {
                     for (k2 in phraseKeysOf(variantKey)) {
                         phrasesFor(k2)?.let { found ->
                             // 模糊分支同口径：先整表按用户权重重排，再截 12
-                            val ranked = UserFrequency.rank(found) { toSimplified(it) }
+                            val ranked = UserFrequency.rankWithBaseline(found, { toSimplified(it) }) { w, i ->
+                        phraseBaseline(k2, w, i)
+                    }
                             val shown = displayTake(ranked.asList(), MAX_PHRASES)
                             for (w in shown) syllableCounts.getOrPut(w) { k }
                             fuzzyWords.addAll(shown)
@@ -2503,7 +2507,7 @@ object PinyinEngine {
             )
             .forEach { e ->
                 // rank 已返回一份全新数组，asList 只是视图，不再整份拷贝一次
-                out.addAll(UserFrequency.rank(e.value.toTypedArray()) { toSimplified(it) }.asList())
+                out.addAll(UserFrequency.rankWithBaseline(e.value.toTypedArray(), { toSimplified(it) }).asList())
             }
         return out
     }
@@ -2609,63 +2613,80 @@ object PinyinEngine {
         // 延续词在 zhangguo* 键区下），而 candidatePinyin 存的是用户实际输入的键。
         val lastPinyin = candidateTruePinyin[lastWord] ?: candidatePinyin[lastWord]
             ?: wordToPinyin[simpLast] ?: return emptyList()
-        val out = LinkedHashSet<String>()
         val wordBytes = simpLast.toByteArray(Charsets.UTF_8)
         val pinyinBytes = lastPinyin.toByteArray(Charsets.UTF_8).size
+        // 预测按「用户权重 + 内置词频」降序出词（L-1484）：不再在字典序前几键提前截断。
+        // 为防极短单字母前缀扫描过多键，设置宽松键扫描上限 2000。
+        data class ScoredPred(val raw: String, val disp: String, val suffixKey: String, val score: Double)
+        val bestByDisp = LinkedHashMap<String, ScoredPred>()
+        var scannedKeys = 0
+        val keyScanLimit = 2000
 
-        // 扫描顺序与旧的 keysStartingWith 保持一致（影响 take(N) 的先后）：
-        // 基础索引 → 各可选索引 → 运行时表（可选包并入项）。
-        //
-        // 索引侧走「区间枚举 + 字节级后缀收集」（吸收 librime `Prism::ExpandSearch` 的 Match 思路）：
-        // 不实例化键字符串，只对命中的词解码后缀。旧写法在短前缀下会一次性建出数千个 String
-        // （实测 keysWithPrefix("ni") = 6185 键 / 2.18ms），这条路径将来若给单字候选开预测会直接踩到。
+        fun recordPred(rawSuffix: String, suffixKey: String, freq: Int) {
+            val disp = toDisplay(rawSuffix)
+            val userW = UserFrequency.weightOf(toSimplified(disp))
+            val score = userW * 100_000.0 + freq.toDouble()
+            val prev = bestByDisp[disp]
+            if (prev == null || score > prev.score) {
+                bestByDisp[disp] = ScoredPred(rawSuffix, disp, suffixKey, score)
+            }
+        }
+
         for (idx in baseAndOptionalIndexes()) {
-            if (out.size >= PREDICT_COLLECT_LIMIT) break
+            if (scannedKeys >= keyScanLimit) break
             idx.forEachRangeWithPrefix(lastPinyin) { keyIndex, keyByteLen, wordsFrom, wordsTo ->
                 if (keyByteLen > pinyinBytes) {
-                    val before = out.size
-                    idx.collectLongerSuffixes(wordsFrom, wordsTo, wordBytes, out)
-                    if (out.size > before) {
-                        // 后缀词的读音 = 本区间键去掉已选词的键前缀（hunandaxue − hunan = daxue）。
-                        // 不登记的话，追加候选进台账时没有读音（2026-10-18 出现过）。
-                        val key = idx.keyAt(keyIndex)
-                        if (key != null && key.startsWith(lastPinyin)) {
-                            // 必须先转显示形再登记：繁体模式下 pred 是繁体，登记简体同样查不到（BUG.md L-42 同型）
-                            val added = out.toList().subList(before, out.size).map { toDisplay(it) }
-                            // `clearTrueKey = false`：这里登记的是索引里的**真实键**（延续词在词库中的读音），
-                            // 不是模糊分支的变体键；默认值会顺手抹掉模糊命中的真实键 ⇒ 下一级预测扫错键区
-                            // （BUG.md L-1467）。与补全出口同一口径。
-                            noteCandidateKeys(added, key.substring(lastPinyin.length), clearTrueKey = false)
+                    scannedKeys++
+                    var suffixKey: String? = null
+                    idx.collectLongerSuffixesWithFreq(keyIndex, wordsFrom, wordsTo, wordBytes) { suffix, freq ->
+                        val sk = suffixKey ?: idx.keyAt(keyIndex)?.let {
+                            if (it.startsWith(lastPinyin)) it.substring(lastPinyin.length) else ""
+                        }.orEmpty().also { suffixKey = it }
+                        if (sk.isNotEmpty()) {
+                            recordPred(suffix, sk, freq)
                         }
                     }
                 }
-                out.size < PREDICT_COLLECT_LIMIT    // false = 提前结束扫描
+                scannedKeys < keyScanLimit
             }
         }
 
         // 运行时表：键数量小（可选包并入项），沿用有序 List 二分定位前缀区
         var lo = lowerBound(sortedPhraseKeys, lastPinyin)
-        while (lo < sortedPhraseKeys.size && out.size < PREDICT_COLLECT_LIMIT) {
+        while (lo < sortedPhraseKeys.size && scannedKeys < keyScanLimit) {
             val key = sortedPhraseKeys[lo]
             if (!key.startsWith(lastPinyin)) break
             if (key.length > lastPinyin.length) {
-                val before = out.size
-                addLongerSuffixes(phrasesFor(key), simpLast, out)
-                if (out.size > before) {
-                    // 运行时表同理：读音 = 键去掉已选词前缀；同样先转显示形、同样不抹真实键（见上）
-                    val added = out.toList().subList(before, out.size).map { toDisplay(it) }
-                    noteCandidateKeys(added, key.substring(lastPinyin.length), clearTrueKey = false)
+                scannedKeys++
+                val tmp = ArrayList<String>(4)
+                addLongerSuffixes(phrasesFor(key), simpLast, tmp)
+                val sk = key.substring(lastPinyin.length)
+                for (suffix in tmp) {
+                    recordPred(suffix, sk, 0)
                 }
             }
             lo++
         }
-        // 出口统一过一遍档位过滤：索引路径（collectLongerSuffixes）此前绕过了过滤，
-        // 与运行时路径（addLongerSuffixes → phrasesFor 内的 filterRareChars）以及 query 的
-        // 不一致，档位关着时预测候选仍可能带出档外词并可上屏。
-        // 收集上限用 PREDICT_COLLECT_LIMIT（2 倍）正是为此：前几个候选被过滤后仍有后续候选
-        // 可回填，不会「无故变少/变空」；位图未就绪时原样返回，零开销。
-        // 最后再过 displayTake：「只使用繁体字」开启时预测一样给繁体。
-        return displayTake(filterRareChars(out.toTypedArray()).toList(), MAX_PREDICTIONS)
+        if (bestByDisp.isEmpty()) return emptyList()
+        val sorted = bestByDisp.values.sortedByDescending { it.score }
+        val filtered = filterRareChars(Array(sorted.size) { sorted[it].raw })
+        val allowedSet = HashSet<String>(filtered.size * 2)
+        for (w in filtered) allowedSet.add(w)
+        val out = ArrayList<String>(MAX_PREDICTIONS)
+        val seenDisp = HashSet<String>(MAX_PREDICTIONS * 2)
+        for (item in sorted) {
+            if (item.raw !in allowedSet) continue
+            if (!seenDisp.add(item.disp)) continue
+            out.add(item.disp)
+            noteCandidateKeys(listOf(item.disp), item.suffixKey, clearTrueKey = false)
+            if (out.size >= MAX_PREDICTIONS) break
+        }
+        return out
+    }
+
+    private fun phraseBaseline(key: String, word: String, index: Int): Double {
+        val freq = baseIndex?.freqOfWord(key, toSimplified(word)) ?: 0
+        return if (freq > 0) (freq / 65535.0) * 2.5 else maxOf(0.0, 2.5 - index * 0.5)
     }
 
     /** 参与预测的索引：基础索引在前、可选索引在后（与旧 keysStartingWith 的顺序一致） */
@@ -3173,7 +3194,9 @@ object PinyinEngine {
                     // 截断若在重排之前，学过的长尾词（原序 13 名之后）在这条路径永远进不了候选 ——
                     // 同一批词敲全与敲残码给出两个不同集合，学习成果对补全无效。
                     // `rank` 只动次序不动集合：未学习时原样返回，候选与历史逐字一致。
-                    for (w in UserFrequency.rank(words) { toSimplified(it) }.take(MAX_PHRASES)) {
+                    for (w in UserFrequency.rankWithBaseline(words, { toSimplified(it) }) { w, i ->
+                        phraseBaseline(key, w, i)
+                    }.take(MAX_PHRASES)) {
                         result.add(w)
                         owner[w] = key
                     }

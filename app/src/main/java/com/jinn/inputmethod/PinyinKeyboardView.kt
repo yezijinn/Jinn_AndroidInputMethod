@@ -1647,11 +1647,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
             // （密码模式里连点中英 / 符号层入口，用户会以为切过去了）
             KeyFeedback.fire(TapSound.G_FUNC)
             layer = if (layer == LAYER_SYMBOL) LAYER_LETTER else LAYER_SYMBOL
-            // 进符号层前清掉未上屏的拼音：该层不显示拼音条与候选，残留的 composing
-            // 不可见却仍然生效 —— 退格先删它（屏幕上毫无变化），收起键盘 / 切中英时
-            // 还会把上一次的首候选直接上屏。与 btnShift 的清理口径一致。
+            // 进符号层前提交未上屏的拼音（L-1444）：与切中英 / 切数字层同口径，
+            // 避免打字中途点符号把已打拼音静默丢弃。
             if (layer == LAYER_SYMBOL) {
-                clearComposingState()
+                commitComposing()
                 // 剪贴板面板打开时字母区是 GONE：符号键区被面板盖住，而候选栏上的红色
                 // 「返回」也被符号分组标签顶替 —— 用户既点不到符号键、也没有退出口，
                 // 只能再点一次「符号」回头。与方向面板同一条互斥规则
@@ -1915,6 +1914,17 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * （后续按键出拼音候选）；大写锁定与符号层同样丢失，用户得重新切一遍。
      * `configure` 明说 layer / capsMode 是用户显式手选的状态、不清 —— 重建路径必须与之一致。
      */
+    /** 读取当前可重放的未上屏拼音串（配置变更重建视图时恢复用，L-1446） */
+    fun composingForReplay(): String = if (isPanelSearch() || passwordPad) "" else composing.toString()
+
+    /** 恢复配置变更重建视图前暂存的未上屏拼音串（L-1446） */
+    fun replayComposing(saved: String) {
+        if (saved.isEmpty() || passwordPad || englishMode || layer != LAYER_LETTER) return
+        composing.clear()
+        composing.append(saved)
+        refreshCandidateBar()
+    }
+
     fun replayViewState(english: Boolean, caps: Boolean, layer: Int) {
         englishMode = english
         capsMode = caps

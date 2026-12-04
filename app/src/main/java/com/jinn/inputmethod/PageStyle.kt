@@ -1,8 +1,10 @@
 package com.jinn.inputmethod
 
+import android.app.Activity
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -64,4 +66,17 @@ internal object PageStyle {
     /** dp → px（各页原先各自内联 `resources.displayMetrics.density` 相乘） */
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
+
+    /** 弹确认对话框或关闭输入对话框前收起软键盘，避免悬浮键盘窗口挡住底部确认按钮（L-1493） */
+    fun hideSoftInput(activity: Activity) {
+        val token = activity.currentFocus?.windowToken ?: activity.window?.decorView?.windowToken ?: return
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(token, 0)
+    }
+
+    /** 基于已知控件收起软键盘（适用于 Dialog 内部按钮回调中当前焦点在 Dialog 窗口的场景，L-1493） */
+    fun hideSoftInput(view: View) {
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(view.windowToken, 0)
+    }
 }
