@@ -2686,7 +2686,7 @@ object PinyinEngine {
 
     private fun phraseBaseline(key: String, word: String, index: Int): Double {
         val freq = baseIndex?.freqOfWord(key, toSimplified(word)) ?: 0
-        return if (freq > 0) (freq / 65535.0) * 2.5 else maxOf(0.0, 2.5 - index * 0.5)
+        return if (freq > 0) 1.2 + (freq / 255.0) * 1.3 else maxOf(0.0, 2.5 - index * 0.5)
     }
 
     /** 参与预测的索引：基础索引在前、可选索引在后（与旧 keysStartingWith 的顺序一致） */

@@ -291,20 +291,25 @@ def build_parts(all_chars):
 
 
 def attach_word_freqs(base_raw, byk):
-    """为内置索引附加 u16 相对词频段（L-1484 / L-1485），写入头部 reserved(18..22) 为总词数。"""
+    """为内置索引附加 u8（1..255 线性映射）相对词频段（L-1484 / L-1485），写入头部 reserved(18..22) 为总词数。"""
     freqs = []
     for k in sorted(byk):
         items = sorted(byk[k].items(), key=lambda kv: (-kv[1], kv[0]))
         for _, f in items:
             freqs.append(f)
-    max_f = max(freqs) if freqs else 0
-    if max_f > 0:
-        q16 = [max(1, min(65535, round(65535 * f / max_f))) if f > 0 else 0 for f in freqs]
+    pos = [f for f in freqs if f > 0]
+    if pos:
+        min_f, max_f = min(pos), max(pos)
+        span = max_f - min_f
+        if span > 0:
+            q8 = bytes(max(1, min(255, 1 + round(254 * (f - min_f) / span))) if f > 0 else 0 for f in freqs)
+        else:
+            q8 = bytes(255 if f > 0 else 0 for f in freqs)
     else:
-        q16 = [0] * len(freqs)
+        q8 = bytes(len(freqs))
     buf = bytearray(base_raw)
-    struct.pack_into("<I", buf, 18, len(q16))
-    return bytes(buf) + struct.pack(f"<{len(q16)}H", *q16)
+    struct.pack_into("<I", buf, 18, len(q8))
+    return bytes(buf) + q8
 
 
 def write_bytes(path, data):
