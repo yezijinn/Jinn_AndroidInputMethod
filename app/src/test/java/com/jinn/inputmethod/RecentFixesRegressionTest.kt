@@ -4576,8 +4576,8 @@ class RecentFixesRegressionTest {
             Regex("""<com\.jinn\.inputmethod\.UserAwareSpinner""").findAll(layoutOf("activity_settings.xml")).count(),
         )
         assertEquals(
-            "语音页迁入的 3 个下拉（语言 / 默认键盘样式 / 识别后端）同样必须是 UserAwareSpinner",
-            3,
+            "语音页的 6 个下拉（语言 / 默认键盘样式 / 识别后端 / 离线模型 / 线程 / 语种）同样必须是 UserAwareSpinner",
+            6,
             Regex("""<com\.jinn\.inputmethod\.UserAwareSpinner""").findAll(layoutOf("activity_voice_settings.xml")).count(),
         )
         assertEquals(
@@ -9359,6 +9359,118 @@ class RecentFixesRegressionTest {
         val syncMode = blockAfter(view, "private fun syncKeyboardContentMode()")
         assertTrue("数字层必须切换为九宫格数字盘（全方案通用）", "if (layer == LAYER_DIGIT)" in syncMode && "ensureDigitNumpad()" in syncMode)
         assertTrue("双拼下 isT9Mode 必须恒为 false", "scheme == ShuangpinScheme.QUANPIN_T9" in view)
+    }
+
+    /** 本地完全离线语音模型自动探测（流式/离线多家族开源模型与 int8 优先）。 */
+    @Test
+    fun `离线语音多家族开源模型自动探测与int8优先`() {
+        val base = java.nio.file.Files.createTempDirectory("jinn_local_asr_test").toFile()
+        try {
+            fun mkModel(dirName: String, vararg files: String): File {
+                val d = File(base, dirName)
+                d.mkdirs()
+                for (f in files) {
+                    val target = File(d, f)
+                    target.parentFile?.mkdirs()
+                    target.writeBytes(byteArrayOf(1, 2, 3, 4))
+                }
+                return d
+            }
+
+            // 1. 流式 Zipformer CTC（同时含 int8 与 fp32，优先 int8）
+            val dStreamCtc = mkModel(
+                "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01",
+                "tokens.txt", "model.onnx", "model.int8.onnx",
+            )
+            val rStreamCtc = LocalAsrModelDetector.detect(dStreamCtc, numThreads = 3)
+            assertTrue("应识别为流式模型", rStreamCtc is DetectedLocalModel.Streaming)
+            val cfgStream = (rStreamCtc as DetectedLocalModel.Streaming).config
+            assertTrue("同目录有 int8 时应优先 int8", cfgStream.modelConfig.zipformer2Ctc.model.endsWith("model.int8.onnx"))
+            assertEquals(3, cfgStream.modelConfig.numThreads)
+
+            // 2. 流式 Transducer
+            val dStreamTr = mkModel(
+                "sherpa-onnx-streaming-zipformer-bilingual-zh-en",
+                "tokens.txt", "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx",
+            )
+            val rStreamTr = LocalAsrModelDetector.detect(dStreamTr)
+            assertTrue("应识别为流式 Transducer", rStreamTr is DetectedLocalModel.Streaming)
+            assertTrue((rStreamTr as DetectedLocalModel.Streaming).config.modelConfig.transducer.encoder.endsWith("encoder.int8.onnx"))
+
+            // 3. SenseVoice
+            val dSv = mkModel("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8", "tokens.txt", "model.int8.onnx")
+            val rSv = LocalAsrModelDetector.detect(dSv, language = "zh") as DetectedLocalModel.Offline
+            assertEquals("SenseVoice", rSv.archLabel)
+            assertEquals("zh", rSv.config.modelConfig.senseVoice.language)
+            assertTrue(rSv.config.modelConfig.senseVoice.useInverseTextNormalization)
+
+            // 4. Paraformer
+            val dPf = mkModel("sherpa-onnx-paraformer-zh-small", "tokens.txt", "model.int8.onnx")
+            val rPf = LocalAsrModelDetector.detect(dPf) as DetectedLocalModel.Offline
+            assertEquals("Paraformer", rPf.archLabel)
+            assertTrue(rPf.config.modelConfig.paraformer.model.endsWith("model.int8.onnx"))
+
+            // 5. Whisper
+            val dWh = mkModel("sherpa-onnx-whisper-tiny", "tokens.txt", "tiny-encoder.int8.onnx", "tiny-decoder.int8.onnx")
+            val rWh = LocalAsrModelDetector.detect(dWh, language = "auto") as DetectedLocalModel.Offline
+            assertEquals("Whisper", rWh.archLabel)
+            assertEquals("zh", rWh.config.modelConfig.whisper.language)
+
+            // 6. Moonshine v2 (.ort)
+            val dMoon = mkModel("sherpa-onnx-moonshine-base-zh-quantized", "tokens.txt", "encoder_model.ort", "decoder_model_merged.ort")
+            val rMoon = LocalAsrModelDetector.detect(dMoon) as DetectedLocalModel.Offline
+            assertEquals("Moonshine v2", rMoon.archLabel)
+            assertTrue(rMoon.config.modelConfig.moonshine.mergedDecoder.endsWith("decoder_model_merged.ort"))
+
+            // 7. TeleSpeech CTC
+            val dTele = mkModel("sherpa-onnx-telespeech-ctc-int8-zh", "tokens.txt", "model.int8.onnx")
+            val rTele = LocalAsrModelDetector.detect(dTele) as DetectedLocalModel.Offline
+            assertEquals("TeleSpeech CTC", rTele.archLabel)
+            assertEquals("telespeech_ctc", rTele.config.modelConfig.modelType)
+
+            // 8. 缺 tokens.txt 的损坏目录应返回 null
+            val dBad = mkModel("broken_model", "model.int8.onnx")
+            assertNull("缺 tokens.txt 应判无效", LocalAsrModelDetector.detect(dBad))
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    /** 本地离线后端路由、非在线属性、前置检查、音频解码转换与防混淆规则守卫。 */
+    @Test
+    fun `本地离线语音后端路由与音频转换及混淆规则`() {
+        assertEquals(VoiceBackend.LOCAL, VoiceBackend.of("local"))
+        assertFalse("本地离线后端不是在线服务", VoiceBackend.isOnline(VoiceBackend.LOCAL))
+        assertNull("前置就绪时返回 null", VoiceTestPreflight.check(VoiceBackend.LOCAL, "", "", "", "", localAsrReadyError = null))
+        assertEquals(
+            "未安装离线引擎",
+            VoiceTestPreflight.check(VoiceBackend.LOCAL, "", "", "", "", localAsrReadyError = "未安装离线引擎"),
+        )
+
+        // float32 小端字节数组转 FloatArray 校验
+        val bb = java.nio.ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0.25f).putFloat(-0.5f).putFloat(1.0f)
+        val floats = LocalAsrClient.bytesToFloatArray(bb.array())
+        assertEquals(3, floats.size)
+        assertEquals(0.25f, floats[0], 1e-6f)
+        assertEquals(-0.5f, floats[1], 1e-6f)
+        assertEquals(1.0f, floats[2], 1e-6f)
+
+        // 预设、sanitizeId 与 URL 校验
+        assertTrue("至少提供 5 套内置开源离线模型预设", LocalAsrManager.PRESETS.size >= 5)
+        assertEquals("sherpa-onnx-whisper-tiny", LocalAsrManager.sanitizeId("https://example.com/a/sherpa-onnx-whisper-tiny.tar.bz2"))
+        assertTrue(LocalAsrManager.validateDownloadUrl("https://example.com/m.tar.bz2").isSuccess)
+        assertTrue(LocalAsrManager.validateDownloadUrl("ftp://example.com/m.tar.bz2").isFailure)
+        assertEquals("arm64-v8a", LocalAsrManager.pickSupportedAbi(arrayOf("arm64-v8a", "armeabi-v7a")))
+
+        // 工厂、IME、混淆规则接线守卫
+        val factory = codeOf("SpeechClients.kt")
+        assertTrue("SpeechClients 缺少 LOCAL 分支", "VoiceBackend.LOCAL -> LocalAsrClient(prefs, onState, onMessage)" in factory)
+        val ime = codeOf("JinnIme.kt")
+        assertTrue("renderLink 缺少 LOCAL 标签", "VoiceBackend.LOCAL -> TEXT_LOCAL_ONLINE" in ime)
+        assertTrue("离线提示缺少 LOCAL 分支", "VoiceBackend.LOCAL -> TEXT_LOCAL_OFFLINE" in ime)
+        val proguard = TestSources.rawSource("proguard-rules.pro", "app/proguard-rules.pro")
+        assertTrue("proguard-rules.pro 必须保留 Sherpa-ONNX JNI 类", "-keep class com.k2fsa.sherpa.onnx.** { *; }" in proguard)
     }
 
 }

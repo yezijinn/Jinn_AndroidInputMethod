@@ -1,7 +1,7 @@
 # 精灵输入法
 
-A lightweight Android IME: QWERTY full pinyin / Shuangpin (8 schemes), clipboard history, optional
-dictionaries. Pinyin, clipboard and dictionaries run on-device, no server needed; APK ~3.7MB with no bundled speech data.
+A lightweight Android IME: QWERTY & 9-key T9 full pinyin, Shuangpin (8 schemes), 9-key numpad, clipboard history, optional
+dictionaries. Pinyin, clipboard and dictionaries run on-device, no server needed; APK ~3.8MB with no bundled speech data (on-demand local offline Sherpa-ONNX models supported).
 
 English ｜ [中文](README.md)
 

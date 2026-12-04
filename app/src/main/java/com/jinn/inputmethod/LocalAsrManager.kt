@@ -1,0 +1,1240 @@
+package com.jinn.inputmethod
+
+import android.content.Context
+import android.os.Build
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineDolphinModelConfig
+import com.k2fsa.sherpa.onnx.OfflineFireRedAsrCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineFireRedAsrModelConfig
+import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
+import com.k2fsa.sherpa.onnx.OfflineMedAsrCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineOmnilingualAsrCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.OfflineWenetCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import com.k2fsa.sherpa.onnx.OfflineZipformerCtcModelConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineNeMoCtcModelConfig
+import com.k2fsa.sherpa.onnx.OnlineParaformerModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+import java.util.zip.GZIPInputStream
+import java.util.zip.Inflater
+import java.util.zip.ZipInputStream
+
+/** 开源离线语音模型预设条目（纯数据，供页面列表与一键下载使用）。 */
+internal data class LocalAsrPreset(
+    val id: String,
+    val title: String,
+    val sizeMb: Int,
+    val summary: String,
+    val archiveName: String,
+    val urls: List<String>,
+)
+
+/** 本机已安装的离线模型元数据。 */
+internal data class InstalledLocalModel(
+    val id: String,
+    val dir: File,
+    val archLabel: String,
+    val streaming: Boolean,
+    val bytes: Long,
+)
+
+/** 自动识别出的模型结构与对应的 Sherpa-ONNX 原生配置。 */
+internal sealed class DetectedLocalModel {
+    abstract val archLabel: String
+
+    data class Streaming(
+        override val archLabel: String,
+        val config: OnlineRecognizerConfig,
+    ) : DetectedLocalModel()
+
+    data class Offline(
+        override val archLabel: String,
+        val config: OfflineRecognizerConfig,
+    ) : DetectedLocalModel()
+}
+
+/**
+ * 通用开源离线模型目录自动识别器（纯 JVM 可测，不依赖 Android Context）。
+ *
+ * 根据目录内实际文件（`.onnx` / `.ort` / `tokens.txt` 等）及目录名自动匹配对应的
+ * Sherpa-ONNX 模型配置，兼容流式 Zipformer / Paraformer / NeMo CTC 与离线 SenseVoice /
+ * Paraformer / Whisper / Moonshine / Zipformer / TeleSpeech / FireRedAsr / Wenet / Dolphin /
+ * FunASR-Nano 等多家族开源模型；同族同时存在 `.int8.onnx` 与 `.onnx` 时优先选用 int8。
+ */
+internal object LocalAsrModelDetector {
+
+    fun detect(
+        modelDir: File,
+        numThreads: Int = 2,
+        language: String = "",
+    ): DetectedLocalModel? {
+        if (!modelDir.isDirectory) return null
+        val threads = numThreads.coerceIn(1, 4)
+        val lang = language.trim().lowercase(Locale.ROOT).takeUnless { it == "auto" }.orEmpty()
+        val allFiles = collectFiles(modelDir)
+        if (allFiles.isEmpty()) return null
+
+        val dirHint = (modelDir.name + " " + allFiles.joinToString(" ") { it.name }).lowercase(Locale.ROOT)
+        val tokens = allFiles.firstOrNull { it.name.equals("tokens.txt", ignoreCase = true) }
+            ?: allFiles.firstOrNull { it.name.endsWith("tokens.txt", ignoreCase = true) }
+
+        val onnxFiles = allFiles.filter { it.name.endsWith(".onnx", ignoreCase = true) }
+        val ortFiles = allFiles.filter { it.name.endsWith(".ort", ignoreCase = true) }
+
+        fun pickModel(predicate: (File) -> Boolean): File? {
+            val hits = onnxFiles.filter(predicate)
+            return hits.firstOrNull { ".int8." in it.name.lowercase(Locale.ROOT) }
+                ?: hits.firstOrNull { ".fp16." in it.name.lowercase(Locale.ROOT) }
+                ?: hits.firstOrNull()
+        }
+
+        val encoderOnnx = pickModel { "encoder" in it.name.lowercase(Locale.ROOT) && "adaptor" !in it.name.lowercase(Locale.ROOT) }
+        val decoderOnnx = pickModel { "decoder" in it.name.lowercase(Locale.ROOT) }
+        val joinerOnnx = pickModel { "joiner" in it.name.lowercase(Locale.ROOT) }
+        val singleOnnx = pickModel {
+            val n = it.name.lowercase(Locale.ROOT)
+            "model" in n || (onnxFiles.size == 1)
+        } ?: pickModel { true }
+
+        // 1. FunASR-Nano（无 tokens.txt，含 encoder_adaptor + llm + embedding + tokenizer 目录）
+        val adaptor = pickModel { "encoder_adaptor" in it.name.lowercase(Locale.ROOT) }
+        val llm = pickModel { it.name.lowercase(Locale.ROOT).startsWith("llm") }
+        val emb = pickModel { "embedding" in it.name.lowercase(Locale.ROOT) }
+        if (adaptor != null && llm != null && emb != null) {
+            val tokDir = modelDir.listFiles()?.firstOrNull { it.isDirectory && File(it, "tokenizer.json").isFile }
+                ?: modelDir
+            return DetectedLocalModel.Offline(
+                archLabel = "FunASR-Nano",
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        funasrNano = OfflineFunAsrNanoModelConfig(
+                            encoderAdaptor = adaptor.absolutePath,
+                            llm = llm.absolutePath,
+                            embedding = emb.absolutePath,
+                            tokenizer = tokDir.absolutePath,
+                            language = lang,
+                        ),
+                        numThreads = threads,
+                        tokens = "",
+                    ),
+                ),
+            )
+        }
+
+        // 其余全部模型族均需 tokens.txt
+        if (tokens == null) return null
+        val tokensPath = tokens.absolutePath
+
+        // 2. Moonshine v2（encoder_model.ort + decoder_model_merged.ort）
+        val moonEncOrt = ortFiles.firstOrNull { "encoder" in it.name.lowercase(Locale.ROOT) }
+        val moonDecOrt = ortFiles.firstOrNull { "merged" in it.name.lowercase(Locale.ROOT) || "decoder" in it.name.lowercase(Locale.ROOT) }
+        if (moonEncOrt != null && moonDecOrt != null) {
+            return DetectedLocalModel.Offline(
+                archLabel = "Moonshine v2",
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        moonshine = OfflineMoonshineModelConfig(
+                            encoder = moonEncOrt.absolutePath,
+                            mergedDecoder = moonDecOrt.absolutePath,
+                        ),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                    ),
+                ),
+            )
+        }
+
+        // 3. Moonshine v1（preprocess + encode + uncached_decode + cached_decode）
+        val moonPre = pickModel { "preprocess" in it.name.lowercase(Locale.ROOT) }
+        val moonEnc = pickModel { it.name.lowercase(Locale.ROOT).startsWith("encode") }
+        val moonUncached = pickModel { "uncached" in it.name.lowercase(Locale.ROOT) }
+        val moonCached = pickModel { "cached" in it.name.lowercase(Locale.ROOT) && "uncached" !in it.name.lowercase(Locale.ROOT) }
+        if (moonPre != null && moonEnc != null && moonUncached != null && moonCached != null) {
+            return DetectedLocalModel.Offline(
+                archLabel = "Moonshine",
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        moonshine = OfflineMoonshineModelConfig(
+                            preprocessor = moonPre.absolutePath,
+                            encoder = moonEnc.absolutePath,
+                            uncachedDecoder = moonUncached.absolutePath,
+                            cachedDecoder = moonCached.absolutePath,
+                        ),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                    ),
+                ),
+            )
+        }
+
+        // 4. 流式模型判定（目录名含 streaming，或 encoder 文件名含 chunk-）
+        val isStreaming = "streaming" in dirHint ||
+            (encoderOnnx != null && "chunk-" in encoderOnnx.name.lowercase(Locale.ROOT))
+
+        if (isStreaming) {
+            if (encoderOnnx != null && decoderOnnx != null && joinerOnnx != null) {
+                val mType = when {
+                    "zipformer2" in dirHint || "chunk-" in encoderOnnx.name.lowercase(Locale.ROOT) -> "zipformer2"
+                    "zipformer" in dirHint -> "zipformer"
+                    else -> ""
+                }
+                return DetectedLocalModel.Streaming(
+                    archLabel = "流式 Transducer",
+                    config = OnlineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        modelConfig = OnlineModelConfig(
+                            transducer = OnlineTransducerModelConfig(
+                                encoder = encoderOnnx.absolutePath,
+                                decoder = decoderOnnx.absolutePath,
+                                joiner = joinerOnnx.absolutePath,
+                            ),
+                            tokens = tokensPath,
+                            numThreads = threads,
+                            modelType = mType,
+                        ),
+                        enableEndpoint = false,
+                    ),
+                )
+            }
+            if (encoderOnnx != null && decoderOnnx != null && "paraformer" in dirHint) {
+                return DetectedLocalModel.Streaming(
+                    archLabel = "流式 Paraformer",
+                    config = OnlineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        modelConfig = OnlineModelConfig(
+                            paraformer = OnlineParaformerModelConfig(
+                                encoder = encoderOnnx.absolutePath,
+                                decoder = decoderOnnx.absolutePath,
+                            ),
+                            tokens = tokensPath,
+                            numThreads = threads,
+                            modelType = "paraformer",
+                        ),
+                        enableEndpoint = false,
+                    ),
+                )
+            }
+            if (singleOnnx != null) {
+                val modelCfg = if ("nemo" in dirHint) {
+                    OnlineModelConfig(
+                        neMoCtc = OnlineNeMoCtcModelConfig(model = singleOnnx.absolutePath),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                    )
+                } else {
+                    OnlineModelConfig(
+                        zipformer2Ctc = OnlineZipformer2CtcModelConfig(model = singleOnnx.absolutePath),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                    )
+                }
+                return DetectedLocalModel.Streaming(
+                    archLabel = if ("nemo" in dirHint) "流式 NeMo CTC" else "流式 Zipformer CTC",
+                    config = OnlineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        modelConfig = modelCfg,
+                        enableEndpoint = false,
+                    ),
+                )
+            }
+        }
+
+        // 5. 离线 Transducer / Zipformer / NeMo Parakeet（encoder + decoder + joiner）
+        if (encoderOnnx != null && decoderOnnx != null && joinerOnnx != null) {
+            val isNemo = "nemo" in dirHint || "parakeet" in dirHint
+            return DetectedLocalModel.Offline(
+                archLabel = if (isNemo) "NeMo Transducer" else "Zipformer Transducer",
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        transducer = OfflineTransducerModelConfig(
+                            encoder = encoderOnnx.absolutePath,
+                            decoder = decoderOnnx.absolutePath,
+                            joiner = joinerOnnx.absolutePath,
+                        ),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                        modelType = if (isNemo) "nemo_transducer" else "transducer",
+                    ),
+                ),
+            )
+        }
+
+        // 6. 离线双文件（Whisper / FireRedAsr）
+        if (encoderOnnx != null && decoderOnnx != null) {
+            if ("fire-red" in dirHint || "firered" in dirHint) {
+                return DetectedLocalModel.Offline(
+                    archLabel = "FireRedASR",
+                    config = OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        modelConfig = OfflineModelConfig(
+                            fireRedAsr = OfflineFireRedAsrModelConfig(
+                                encoder = encoderOnnx.absolutePath,
+                                decoder = decoderOnnx.absolutePath,
+                            ),
+                            tokens = tokensPath,
+                            numThreads = threads,
+                        ),
+                    ),
+                )
+            }
+            val whisperLang = lang.ifEmpty { if (".en" in dirHint) "en" else "zh" }
+            return DetectedLocalModel.Offline(
+                archLabel = "Whisper",
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        whisper = OfflineWhisperModelConfig(
+                            encoder = encoderOnnx.absolutePath,
+                            decoder = decoderOnnx.absolutePath,
+                            language = whisperLang,
+                            task = "transcribe",
+                        ),
+                        tokens = tokensPath,
+                        numThreads = threads,
+                    ),
+                ),
+            )
+        }
+
+        // 7. 离线单文件（SenseVoice / Paraformer / Zipformer-CTC / TeleSpeech / Wenet / Dolphin / FireRedCTC / NeMo）
+        if (singleOnnx != null) {
+            val p = singleOnnx.absolutePath
+            val (label, cfg) = when {
+                "sense-voice" in dirHint || "sensevoice" in dirHint -> "SenseVoice" to OfflineModelConfig(
+                    senseVoice = OfflineSenseVoiceModelConfig(
+                        model = p,
+                        language = lang,
+                        useInverseTextNormalization = true,
+                    ),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "telespeech" in dirHint -> "TeleSpeech CTC" to OfflineModelConfig(
+                    teleSpeech = p,
+                    tokens = tokensPath,
+                    numThreads = threads,
+                    modelType = "telespeech_ctc",
+                )
+                "zipformer" in dirHint -> "Zipformer CTC" to OfflineModelConfig(
+                    zipformerCtc = OfflineZipformerCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "wenet" in dirHint -> "WeNet CTC" to OfflineModelConfig(
+                    wenetCtc = OfflineWenetCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "dolphin" in dirHint -> "Dolphin CTC" to OfflineModelConfig(
+                    dolphin = OfflineDolphinModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "fire-red" in dirHint || "firered" in dirHint -> "FireRedASR CTC" to OfflineModelConfig(
+                    fireRedAsrCtc = OfflineFireRedAsrCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "omnilingual" in dirHint -> "Omnilingual CTC" to OfflineModelConfig(
+                    omnilingual = OfflineOmnilingualAsrCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "medasr" in dirHint -> "MedASR CTC" to OfflineModelConfig(
+                    medasr = OfflineMedAsrCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                "nemo" in dirHint || "parakeet" in dirHint -> "NeMo CTC" to OfflineModelConfig(
+                    nemo = OfflineNemoEncDecCtcModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                )
+                else -> "Paraformer" to OfflineModelConfig(
+                    paraformer = OfflineParaformerModelConfig(model = p),
+                    tokens = tokensPath,
+                    numThreads = threads,
+                    modelType = "paraformer",
+                )
+            }
+            return DetectedLocalModel.Offline(
+                archLabel = label,
+                config = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                    modelConfig = cfg,
+                ),
+            )
+        }
+
+        return null
+    }
+
+    private fun collectFiles(root: File, depth: Int = 0): List<File> {
+        if (depth > 3) return emptyList()
+        val out = ArrayList<File>()
+        val children = root.listFiles() ?: return out
+        for (c in children) {
+            if (c.isFile) out += c
+            else if (c.isDirectory && !c.name.startsWith(".")) out += collectFiles(c, depth + 1)
+        }
+        return out
+    }
+}
+
+/**
+ * 本地离线语音运行库（Sherpa-ONNX v2.0.3 `.so`）与开源模型包管理器。
+ *
+ * 目录固定在 `context.noBackupFilesDir/offline_asr/`：
+ *  - 自动排除在 Android Auto Backup 与换机迁移之外，不挤占 25MB 系统备份配额；
+ *  - 主 APK 不打包任何 `.so` 与权重，严格守住 `< 5MB` 体积上限；
+ *  - 运行库按设备 ABI 用 HTTP Range 从官方 `.aar` 仅拉取所需 2 个 `.so`（arm64 约 10.7MB），
+ *    落盘后置只读（`setReadOnly()`）满足 Android 14 动态代码加载安全策略。
+ */
+internal object LocalAsrManager {
+
+    private const val TAG = "LocalAsrManager"
+    const val ROOT_DIR_NAME = "offline_asr"
+    private const val RUNTIME_DIR_NAME = "runtime"
+    private const val MODELS_DIR_NAME = "models"
+
+    const val RUNTIME_VERSION = "2.0.3"
+    const val LIB_ORT = "libonnxruntime.so"
+    const val LIB_JNI = "libsherpa-onnx-jni.so"
+    private const val MIN_SO_BYTES = 64 * 1024L
+    private const val MAX_ARCHIVE_FILES = 512
+
+    private val SUPPORTED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+    private val RUNTIME_AAR_URLS = listOf(
+        "https://hf-mirror.com/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-$RUNTIME_VERSION.aar",
+        "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-$RUNTIME_VERSION.aar",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$RUNTIME_VERSION/sherpa-onnx-$RUNTIME_VERSION.aar",
+    )
+
+    private const val GH_MODELS_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+
+    val PRESETS: List<LocalAsrPreset> = listOf(
+        LocalAsrPreset(
+            id = "streaming-zipformer-small-ctc-zh-int8",
+            title = "Zipformer 超轻量流式中文（21 MB，推荐）",
+            sizeMb = 21,
+            summary = "体积最小，支持边说边出字，低配机型也能流畅跑",
+            archiveName = "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "zipformer-ctc-small-zh-int8",
+            title = "Zipformer 离线中文小模型（51 MB）",
+            sizeMb = 51,
+            summary = "整句离线识别，中文清晰度高、速度较快",
+            archiveName = "sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "paraformer-zh-small",
+            title = "FunASR Paraformer 中文高准版（78 MB）",
+            sizeMb = 78,
+            summary = "阿里开源 Paraformer，普通话与中英混说准确率高",
+            archiveName = "sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "moonshine-base-zh-quant",
+            title = "Moonshine Base 中文量化版（100 MB）",
+            sizeMb = 100,
+            summary = "开源轻量端侧编码解码模型，离线短句响应快",
+            archiveName = "sherpa-onnx-moonshine-base-zh-quantized-2026-02-27.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-moonshine-base-zh-quantized-2026-02-27.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "whisper-tiny",
+            title = "OpenAI Whisper Tiny 多语种（116 MB）",
+            sizeMb = 116,
+            summary = "开源 Whisper，支持 99 种语言离线转写",
+            archiveName = "sherpa-onnx-whisper-tiny.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-whisper-tiny.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "sense-voice-small-int8",
+            title = "SenseVoice 中英粤日韩全能版（166 MB）",
+            sizeMb = 166,
+            summary = "支持中/英/粤/日/韩，自带标点与数字反正则化",
+            archiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2"),
+        ),
+        LocalAsrPreset(
+            id = "telespeech-ctc-zh-int8",
+            title = "TeleSpeech 中文多方言版（183 MB）",
+            sizeMb = 183,
+            summary = "支持普通话及多种中文方言离线识别",
+            archiveName = "sherpa-onnx-telespeech-ctc-int8-zh-2024-06-04.tar.bz2",
+            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-telespeech-ctc-int8-zh-2024-06-04.tar.bz2"),
+        ),
+    )
+
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    @Volatile
+    private var nativeLoaded = false
+
+    fun pickSupportedAbi(abis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray()): String? =
+        abis.firstOrNull { it in SUPPORTED_ABIS }
+
+    fun rootDir(context: Context): File = File(context.noBackupFilesDir, ROOT_DIR_NAME)
+
+    fun runtimeDir(context: Context, abi: String? = pickSupportedAbi()): File? {
+        val a = abi ?: return null
+        return File(File(rootDir(context), RUNTIME_DIR_NAME), a)
+    }
+
+    fun modelsDir(context: Context): File = File(rootDir(context), MODELS_DIR_NAME)
+
+    fun isRuntimeInstalled(context: Context): Boolean {
+        val dir = runtimeDir(context) ?: return false
+        val ort = File(dir, LIB_ORT)
+        val jni = File(dir, LIB_JNI)
+        return ort.isFile && ort.length() >= MIN_SO_BYTES && jni.isFile && jni.length() >= MIN_SO_BYTES
+    }
+
+    fun listInstalledModels(context: Context): List<InstalledLocalModel> {
+        val dir = modelsDir(context)
+        if (!dir.isDirectory) return emptyList()
+        val out = ArrayList<InstalledLocalModel>()
+        for (sub in dir.listFiles().orEmpty()) {
+            if (!sub.isDirectory || sub.name.endsWith(".tmp") || sub.name.startsWith(".")) continue
+            val det = LocalAsrModelDetector.detect(sub) ?: continue
+            val bytes = StorageUsage.measure(sub).first
+            out += InstalledLocalModel(
+                id = sub.name,
+                dir = sub,
+                archLabel = det.archLabel,
+                streaming = det is DetectedLocalModel.Streaming,
+                bytes = bytes,
+            )
+        }
+        return out.sortedBy { it.id }
+    }
+
+    fun resolveModelDir(context: Context, modelId: String): File? {
+        val clean = sanitizeId(modelId)
+        if (clean.isEmpty()) return null
+        val dir = File(modelsDir(context), clean)
+        return if (dir.isDirectory && LocalAsrModelDetector.detect(dir) != null) dir else null
+    }
+
+    /** 检查离线引擎与指定模型是否同时就绪；null = 可直接识别，非 null = 可读原因。 */
+    fun checkReady(context: Context, modelId: String): String? {
+        if (pickSupportedAbi() == null) return "当前设备 CPU 架构暂不支持离线推理引擎"
+        if (!isRuntimeInstalled(context)) return "未安装离线语音引擎，请先在「语音转为文字」页下载或导入引擎"
+        val installed = listInstalledModels(context)
+        if (installed.isEmpty()) return "未安装任何离线语音模型，请先下载开源模型或导入本地模型包"
+        if (modelId.isBlank()) return "尚未选中离线语音模型，请在页面中选择已安装模型"
+        if (resolveModelDir(context, modelId) == null) return "已选离线模型文件不完整或不存在，请重新选择或重新导入"
+        return null
+    }
+
+    fun isReady(context: Context, modelId: String): Boolean = checkReady(context, modelId) == null
+
+    /**
+     * 按依赖拓扑顺序动态加载本机 `.so`（`libonnxruntime.so` → `libsherpa-onnx-jni.so`）。
+     * 加载前强制置只读以通过 Android 14（targetSdk 34）动态代码加载安全检查。
+     */
+    @Synchronized
+    fun ensureRuntimeLoaded(context: Context): String? {
+        if (nativeLoaded) return null
+        val dir = runtimeDir(context) ?: return "不支持当前设备架构"
+        val ort = File(dir, LIB_ORT)
+        val jni = File(dir, LIB_JNI)
+        if (!ort.isFile || !jni.isFile) return "离线语音引擎未安装"
+        return try {
+            if (ort.canWrite()) ort.setReadOnly()
+            if (jni.canWrite()) jni.setReadOnly()
+            System.load(ort.absolutePath)
+            System.load(jni.absolutePath)
+            nativeLoaded = true
+            Diagnostics.i(TAG, "离线推理引擎已加载 abi=${dir.name} ver=$RUNTIME_VERSION")
+            null
+        } catch (t: Throwable) {
+            Diagnostics.e(TAG, "加载离线推理引擎失败: ${t.javaClass.simpleName} ${t.message}", t)
+            "离线引擎加载失败：${SpeechErrorText.scrub(t.message) ?: t.javaClass.simpleName}"
+        }
+    }
+
+    fun deleteModel(context: Context, modelId: String): Boolean {
+        val clean = sanitizeId(modelId)
+        if (clean.isEmpty()) return false
+        val target = File(modelsDir(context), clean)
+        return target.exists() && target.deleteRecursively()
+    }
+
+    fun deleteRuntime(context: Context): Boolean {
+        val dir = runtimeDir(context) ?: return false
+        return dir.exists() && dir.deleteRecursively()
+    }
+
+    /** 校验自定义下载 URL：只放行 https（以及本机/局域网调试用的 http）。 */
+    fun validateDownloadUrl(raw: String): Result<String> {
+        val u = raw.trim()
+        if (u.isEmpty()) return Result.failure(IllegalArgumentException("下载地址不能为空"))
+        val lower = u.lowercase(Locale.ROOT)
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+            return Result.failure(IllegalArgumentException("下载地址须以 https:// 或 http:// 开头"))
+        }
+        return Result.success(u)
+    }
+
+    fun sanitizeId(raw: String): String {
+        val base = raw.trim()
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .removeSuffix(".tar.bz2")
+            .removeSuffix(".tar.gz")
+            .removeSuffix(".tgz")
+            .removeSuffix(".tar")
+            .removeSuffix(".zip")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.', '_', '-')
+        return base.take(80)
+    }
+
+    /**
+     * 一键下载当前 ABI 所需的离线推理运行库（优先通过 HTTP Range 仅拉取 2 个 `.so`，约 10.7MB）。
+     */
+    fun downloadRuntime(
+        context: Context,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Result<Unit> {
+        val abi = pickSupportedAbi() ?: return Result.failure(IOException("不支持当前设备 CPU 架构"))
+        val destDir = runtimeDir(context, abi) ?: return Result.failure(IOException("无法确定运行库目录"))
+        var lastError: Throwable? = null
+        for ((idx, url) in RUNTIME_AAR_URLS.withIndex()) {
+            if (isCancelled()) return Result.failure(IOException("已取消"))
+            onProgress("正在连接镜像 ${idx + 1}/${RUNTIME_AAR_URLS.size}（$abi）…")
+            val r = runCatching {
+                downloadAbiViaHttpRange(url, abi, destDir, isCancelled, onProgress)
+            }
+            if (r.isSuccess) {
+                File(destDir, "version.txt").writeText(RUNTIME_VERSION)
+                return Result.success(Unit)
+            }
+            val ex = r.exceptionOrNull()
+            if (isCancelled()) return Result.failure(IOException("已取消"))
+            Diagnostics.w(TAG, "Range 拉取运行库失败(mirror=${idx + 1}): ${ex?.message}")
+            // Range 不支持时回退到整包流式解压
+            if (ex is RangeNotSupportedException) {
+                val fb = runCatching {
+                    val req = Request.Builder().url(url).header("User-Agent", "JinnIME/1.0").build()
+                    http.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                        val body = resp.body ?: throw IOException("空响应体")
+                        extractRuntimeFromZipStream(body.byteStream(), abi, destDir, isCancelled, onProgress)
+                    }
+                }
+                if (fb.isSuccess) {
+                    File(destDir, "version.txt").writeText(RUNTIME_VERSION)
+                    return Result.success(Unit)
+                }
+                lastError = fb.exceptionOrNull()
+            } else {
+                lastError = ex
+            }
+        }
+        return Result.failure(lastError ?: IOException("下载运行库失败"))
+    }
+
+    /** 从本地 `.aar` 或 `.zip` 导入当前 ABI 的运行库 `.so`。 */
+    fun importRuntimeArchive(
+        context: Context,
+        inputStream: InputStream,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Result<Unit> {
+        val abi = pickSupportedAbi() ?: return Result.failure(IOException("不支持当前设备 CPU 架构"))
+        val destDir = runtimeDir(context, abi) ?: return Result.failure(IOException("无法确定运行库目录"))
+        return runCatching {
+            extractRuntimeFromZipStream(inputStream, abi, destDir, isCancelled, onProgress)
+            File(destDir, "version.txt").writeText("local")
+        }
+    }
+
+    /** 从网络 URL 列表下载并解压开源模型包（支持 `.tar.bz2` / `.tar.gz` / `.zip`）。 */
+    fun downloadModel(
+        context: Context,
+        modelId: String,
+        urls: List<String>,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Result<InstalledLocalModel> {
+        val cleanId = sanitizeId(modelId).ifEmpty { "model_${System.currentTimeMillis()}" }
+        var lastError: Throwable? = null
+        for ((idx, url) in urls.withIndex()) {
+            if (isCancelled()) return Result.failure(IOException("已取消"))
+            val safeUrl = validateDownloadUrl(url).getOrElse { return Result.failure(it) }
+            onProgress("正在下载模型（源 ${idx + 1}/${urls.size}）…")
+            val r = runCatching {
+                val req = Request.Builder().url(safeUrl).header("User-Agent", "JinnIME/1.0").build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                    val body = resp.body ?: throw IOException("空响应体")
+                    val total = body.contentLength()
+                    val counting = ProgressInputStream(body.byteStream(), total, isCancelled) { done, all ->
+                        val msg = if (all > 0) {
+                            val pct = ((done * 100L) / all).coerceIn(0, 100)
+                            "下载中 ${formatMb(done)} / ${formatMb(all)}（$pct%）"
+                        } else {
+                            "下载并解压中 ${formatMb(done)}…"
+                        }
+                        onProgress(msg)
+                    }
+                    extractAndInstallModel(context, cleanId, counting, isCancelled, onProgress)
+                }
+            }
+            if (r.isSuccess) return r
+            if (isCancelled()) return Result.failure(IOException("已取消"))
+            lastError = r.exceptionOrNull()
+            Diagnostics.w(TAG, "下载模型失败(src=${idx + 1}): ${lastError?.message}")
+        }
+        return Result.failure(lastError ?: IOException("下载模型失败"))
+    }
+
+    /** 从本地文件流导入模型包（支持 `.tar.bz2` / `.tar.gz` / `.tar` / `.zip`）。 */
+    fun importModelArchive(
+        context: Context,
+        displayName: String,
+        inputStream: InputStream,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Result<InstalledLocalModel> {
+        val id = sanitizeId(displayName).ifEmpty { "custom_${System.currentTimeMillis()}" }
+        return runCatching {
+            extractAndInstallModel(context, id, inputStream, isCancelled, onProgress)
+        }
+    }
+
+    // ── HTTP Range 选择性提取 `.aar` 中的目标 ABI `.so` ──
+
+    private class RangeNotSupportedException(msg: String) : IOException(msg)
+
+    internal data class RemoteZipEntry(
+        val name: String,
+        val method: Int,
+        val crc32: Long,
+        val compSize: Long,
+        val uncompSize: Long,
+        val localHeaderOffset: Long,
+    )
+
+    private fun downloadAbiViaHttpRange(
+        url: String,
+        abi: String,
+        destDir: File,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ) {
+        val probeReq = Request.Builder()
+            .url(url)
+            .header("User-Agent", "JinnIME/1.0")
+            .header("Range", "bytes=0-0")
+            .build()
+        val totalLen = http.newCall(probeReq).execute().use { resp ->
+            if (resp.code != 206) throw RangeNotSupportedException("HTTP ${resp.code}")
+            val cr = resp.header("Content-Range").orEmpty()
+            cr.substringAfterLast('/').toLongOrNull()
+                ?: throw RangeNotSupportedException("缺少 Content-Range")
+        }
+        if (isCancelled()) throw IOException("已取消")
+
+        val tailSize = minOf(65536L, totalLen)
+        val tailStart = totalLen - tailSize
+        val tailReq = Request.Builder()
+            .url(url)
+            .header("User-Agent", "JinnIME/1.0")
+            .header("Range", "bytes=$tailStart-${totalLen - 1}")
+            .build()
+        val tail = http.newCall(tailReq).execute().use { resp ->
+            if (resp.code != 206) throw RangeNotSupportedException("尾段 Range 失败 HTTP ${resp.code}")
+            resp.body?.bytes() ?: throw IOException("尾段为空")
+        }
+
+        val entries = parseZipCentralDirectory(tail, tailStart)
+        val wanted = listOf("jni/$abi/$LIB_ORT", "jni/$abi/$LIB_JNI")
+        val found = wanted.map { path ->
+            entries[path] ?: throw IOException("引擎包缺少 $path")
+        }
+
+        val tmpDir = File(destDir.parentFile, "${destDir.name}.tmp")
+        tmpDir.deleteRecursively()
+        if (!tmpDir.mkdirs()) throw IOException("无法创建临时目录")
+
+        try {
+            val totalComp = found.sumOf { it.compSize }
+            var doneComp = 0L
+            for (entry in found) {
+                if (isCancelled()) throw IOException("已取消")
+                val fileName = entry.name.substringAfterLast('/')
+                val rangeEnd = minOf(totalLen - 1, entry.localHeaderOffset + 30 + 512 + entry.compSize)
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "JinnIME/1.0")
+                    .header("Range", "bytes=${entry.localHeaderOffset}-$rangeEnd")
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (resp.code != 206) throw RangeNotSupportedException("分段下载失败 HTTP ${resp.code}")
+                    val raw = resp.body?.byteStream() ?: throw IOException("响应体为空")
+                    val hdr = ByteArray(30)
+                    readFully(raw, hdr)
+                    val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+                    if (bb.int != 0x04034b50) throw IOException("ZIP 本地头损坏")
+                    val nameLen = bb.getShort(26).toInt() and 0xFFFF
+                    val extraLen = bb.getShort(28).toInt() and 0xFFFF
+                    skipFully(raw, (nameLen + extraLen).toLong())
+
+                    val outFile = File(tmpDir, fileName)
+                    val baseDone = doneComp
+                    val counted = ProgressInputStream(
+                        LimitedInputStream(raw, entry.compSize),
+                        entry.compSize,
+                        isCancelled,
+                    ) { d, _ ->
+                        val sum = baseDone + d
+                        val pct = if (totalComp > 0) ((sum * 100L) / totalComp).coerceIn(0, 100) else 0L
+                        onProgress("下载离线引擎 ${formatMb(sum)} / ${formatMb(totalComp)}（$pct%）")
+                    }
+                    inflateEntryToFile(counted, entry, outFile, isCancelled)
+                    doneComp += entry.compSize
+                }
+            }
+            commitRuntimeDir(tmpDir, destDir)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    internal fun parseZipCentralDirectory(tail: ByteArray, tailStartOffset: Long): Map<String, RemoteZipEntry> {
+        var eocd = -1
+        for (i in tail.size - 22 downTo 0) {
+            if (tail[i] == 0x50.toByte() && tail[i + 1] == 0x4B.toByte() &&
+                tail[i + 2] == 0x05.toByte() && tail[i + 3] == 0x06.toByte()
+            ) {
+                eocd = i
+                break
+            }
+        }
+        if (eocd < 0) throw IOException("未找到 ZIP EOCD 记录")
+        val bb = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
+        val totalEntries = bb.getShort(eocd + 10).toInt() and 0xFFFF
+        val cdOffset = bb.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
+        var pos = (cdOffset - tailStartOffset).toInt()
+        if (pos < 0 || pos >= tail.size) throw IOException("ZIP 中央目录超出尾段窗口")
+
+        val out = HashMap<String, RemoteZipEntry>(totalEntries * 2)
+        for (idx in 0 until totalEntries) {
+            if (pos + 46 > tail.size) break
+            if (bb.getInt(pos) != 0x02014b50) break
+            val method = bb.getShort(pos + 10).toInt() and 0xFFFF
+            val crc = bb.getInt(pos + 16).toLong() and 0xFFFFFFFFL
+            val compSize = bb.getInt(pos + 20).toLong() and 0xFFFFFFFFL
+            val uncompSize = bb.getInt(pos + 24).toLong() and 0xFFFFFFFFL
+            val nameLen = bb.getShort(pos + 28).toInt() and 0xFFFF
+            val extraLen = bb.getShort(pos + 30).toInt() and 0xFFFF
+            val commentLen = bb.getShort(pos + 32).toInt() and 0xFFFF
+            val lhOff = bb.getInt(pos + 42).toLong() and 0xFFFFFFFFL
+            val name = String(tail, pos + 46, nameLen, Charsets.UTF_8)
+            out[name] = RemoteZipEntry(name, method, crc, compSize, uncompSize, lhOff)
+            pos += 46 + nameLen + extraLen + commentLen
+        }
+        return out
+    }
+
+    private fun inflateEntryToFile(
+        src: InputStream,
+        entry: RemoteZipEntry,
+        outFile: File,
+        isCancelled: () -> Boolean,
+    ) {
+        val crc = CRC32()
+        var written = 0L
+        val first4 = ByteArray(4)
+        var first4Filled = 0
+        FileOutputStream(outFile).use { fos ->
+            if (entry.method == 0) {
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    if (isCancelled()) throw IOException("已取消")
+                    val n = src.read(buf)
+                    if (n <= 0) break
+                    if (first4Filled < 4) {
+                        val take = minOf(4 - first4Filled, n)
+                        System.arraycopy(buf, 0, first4, first4Filled, take)
+                        first4Filled += take
+                    }
+                    crc.update(buf, 0, n)
+                    fos.write(buf, 0, n)
+                    written += n
+                }
+            } else if (entry.method == 8) {
+                val inflater = Inflater(true)
+                try {
+                    val inBuf = ByteArray(32 * 1024)
+                    val outBuf = ByteArray(64 * 1024)
+                    while (!inflater.finished()) {
+                        if (isCancelled()) throw IOException("已取消")
+                        if (inflater.needsInput()) {
+                            val n = src.read(inBuf)
+                            if (n <= 0) break
+                            inflater.setInput(inBuf, 0, n)
+                        }
+                        val k = inflater.inflate(outBuf)
+                        if (k > 0) {
+                            if (first4Filled < 4) {
+                                val take = minOf(4 - first4Filled, k)
+                                System.arraycopy(outBuf, 0, first4, first4Filled, take)
+                                first4Filled += take
+                            }
+                            crc.update(outBuf, 0, k)
+                            fos.write(outBuf, 0, k)
+                            written += k
+                        } else if (inflater.needsDictionary()) {
+                            throw IOException("不支持加密 ZIP")
+                        }
+                    }
+                } finally {
+                    inflater.end()
+                }
+            } else {
+                throw IOException("不支持的 ZIP 压缩方式: ${entry.method}")
+            }
+        }
+        if (written != entry.uncompSize) throw IOException("文件体积校验失败（$written != ${entry.uncompSize}）")
+        if (crc.value != entry.crc32) throw IOException("文件 CRC32 校验失败")
+        verifyElfHeader(first4, outFile.name)
+    }
+
+    private fun extractRuntimeFromZipStream(
+        input: InputStream,
+        abi: String,
+        destDir: File,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ) {
+        val tmpDir = File(destDir.parentFile, "${destDir.name}.tmp")
+        tmpDir.deleteRecursively()
+        if (!tmpDir.mkdirs()) throw IOException("无法创建临时目录")
+        try {
+            val wantedSuffixes = setOf("jni/$abi/$LIB_ORT", "jni/$abi/$LIB_JNI", LIB_ORT, LIB_JNI)
+            var foundOrt = false
+            var foundJni = false
+            ZipInputStream(BufferedInputStream(input, 64 * 1024)).use { zis ->
+                while (true) {
+                    if (isCancelled()) throw IOException("已取消")
+                    val entry = zis.nextEntry ?: break
+                    val norm = entry.name.replace('\\', '/').trimStart('/')
+                    if (!entry.isDirectory && (norm in wantedSuffixes || norm.endsWith("/$abi/$LIB_ORT") || norm.endsWith("/$abi/$LIB_JNI"))) {
+                        val fileName = norm.substringAfterLast('/')
+                        // 若已精确命中 jni/<abi>/ 则不覆盖
+                        val outFile = File(tmpDir, fileName)
+                        if (!outFile.exists() || "/$abi/" in norm) {
+                            onProgress("正在解压 $fileName…")
+                            val first4 = copyStreamCheckingElf(zis, outFile, isCancelled)
+                            verifyElfHeader(first4, fileName)
+                            if (fileName == LIB_ORT) foundOrt = true
+                            if (fileName == LIB_JNI) foundJni = true
+                        }
+                    }
+                    zis.closeEntry()
+                }
+            }
+            if (!foundOrt || !foundJni) {
+                throw IOException("安装包中未找到 $abi 架构的 $LIB_ORT 与 $LIB_JNI")
+            }
+            commitRuntimeDir(tmpDir, destDir)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    private fun commitRuntimeDir(tmpDir: File, destDir: File) {
+        val ort = File(tmpDir, LIB_ORT)
+        val jni = File(tmpDir, LIB_JNI)
+        if (!ort.isFile || !jni.isFile || ort.length() < MIN_SO_BYTES || jni.length() < MIN_SO_BYTES) {
+            throw IOException("运行库文件不完整")
+        }
+        ort.setReadOnly()
+        jni.setReadOnly()
+        destDir.parentFile?.mkdirs()
+        if (destDir.exists()) destDir.deleteRecursively()
+        if (!tmpDir.renameTo(destDir)) {
+            destDir.mkdirs()
+            ort.copyTo(File(destDir, LIB_ORT), overwrite = true).setReadOnly()
+            jni.copyTo(File(destDir, LIB_JNI), overwrite = true).setReadOnly()
+        }
+        File(destDir, LIB_ORT).setReadOnly()
+        File(destDir, LIB_JNI).setReadOnly()
+    }
+
+    // ── 模型包解压（自动识别 .zip / .tar.bz2 / .tar.gz / .tar） ──
+
+    internal fun extractAndInstallModel(
+        context: Context,
+        modelId: String,
+        inputStream: InputStream,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): InstalledLocalModel {
+        val parent = modelsDir(context)
+        parent.mkdirs()
+        val tmpDir = File(parent, "$modelId.tmp")
+        tmpDir.deleteRecursively()
+        if (!tmpDir.mkdirs()) throw IOException("无法创建模型临时目录")
+
+        try {
+            val bis = BufferedInputStream(inputStream, 64 * 1024)
+            bis.mark(8)
+            val magic = ByteArray(4)
+            val readMagic = bis.read(magic)
+            bis.reset()
+            if (readMagic < 2) throw IOException("文件为空或已损坏")
+
+            val isZip = magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte()
+            val isBz2 = readMagic >= 3 && magic[0] == 'B'.code.toByte() && magic[1] == 'Z'.code.toByte() && magic[2] == 'h'.code.toByte()
+            val isGz = magic[0] == 0x1F.toByte() && magic[1] == 0x8B.toByte()
+
+            if (isZip) {
+                extractZip(bis, tmpDir, isCancelled, onProgress)
+            } else {
+                val tarSource: InputStream = when {
+                    isBz2 -> BZip2CompressorInputStream(bis, true)
+                    isGz -> GZIPInputStream(bis)
+                    else -> bis
+                }
+                extractTar(tarSource, tmpDir, isCancelled, onProgress)
+            }
+
+            // 如果解压后只有单个顶层子目录，将其提升为模型根，方便识别
+            val children = tmpDir.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+            val effectiveSrc = if (children.size == 1 && children[0].isDirectory) children[0] else tmpDir
+            val detected = LocalAsrModelDetector.detect(effectiveSrc)
+                ?: throw IOException("压缩包内未识别到有效的 Sherpa-ONNX 模型文件（缺少 tokens.txt 或 .onnx/.ort）")
+
+            val finalDir = File(parent, modelId)
+            if (finalDir.exists()) finalDir.deleteRecursively()
+            if (!effectiveSrc.renameTo(finalDir)) {
+                effectiveSrc.copyRecursively(finalDir, overwrite = true)
+            }
+            val bytes = StorageUsage.measure(finalDir).first
+            return InstalledLocalModel(
+                id = modelId,
+                dir = finalDir,
+                archLabel = detected.archLabel,
+                streaming = detected is DetectedLocalModel.Streaming,
+                bytes = bytes,
+            )
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    private fun extractZip(
+        src: InputStream,
+        destRoot: File,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ) {
+        val rootCanonical = destRoot.canonicalPath + File.separator
+        var fileCount = 0
+        ZipInputStream(src).use { zis ->
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val entry = zis.nextEntry ?: break
+                val cleanName = entry.name.replace('\\', '/').trimStart('/')
+                if (cleanName.isNotEmpty() && !entry.isDirectory) {
+                    fileCount++
+                    if (fileCount > MAX_ARCHIVE_FILES) throw IOException("压缩包文件数超过上限")
+                    val out = File(destRoot, cleanName)
+                    if (!out.canonicalPath.startsWith(rootCanonical)) throw IOException("非法压缩包路径：$cleanName")
+                    out.parentFile?.mkdirs()
+                    onProgress("正在解压 ${out.name}…")
+                    copyStream(zis, out, isCancelled)
+                }
+                zis.closeEntry()
+            }
+        }
+    }
+
+    private fun extractTar(
+        src: InputStream,
+        destRoot: File,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ) {
+        val rootCanonical = destRoot.canonicalPath + File.separator
+        var fileCount = 0
+        TarArchiveInputStream(src).use { tis ->
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val entry = tis.nextTarEntry ?: break
+                val cleanName = entry.name.replace('\\', '/').trimStart('/', '.')
+                if (cleanName.isNotEmpty() && entry.isFile) {
+                    fileCount++
+                    if (fileCount > MAX_ARCHIVE_FILES) throw IOException("压缩包文件数超过上限")
+                    val out = File(destRoot, cleanName)
+                    if (!out.canonicalPath.startsWith(rootCanonical)) throw IOException("非法压缩包路径：$cleanName")
+                    out.parentFile?.mkdirs()
+                    onProgress("正在解压 ${out.name}…")
+                    copyStream(tis, out, isCancelled)
+                }
+            }
+        }
+    }
+
+    private fun copyStream(src: InputStream, out: File, isCancelled: () -> Boolean) {
+        val buf = ByteArray(64 * 1024)
+        FileOutputStream(out).use { fos ->
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val n = src.read(buf)
+                if (n <= 0) break
+                fos.write(buf, 0, n)
+            }
+        }
+    }
+
+    private fun copyStreamCheckingElf(src: InputStream, out: File, isCancelled: () -> Boolean): ByteArray {
+        val buf = ByteArray(64 * 1024)
+        val first4 = ByteArray(4)
+        var filled = 0
+        FileOutputStream(out).use { fos ->
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val n = src.read(buf)
+                if (n <= 0) break
+                if (filled < 4) {
+                    val take = minOf(4 - filled, n)
+                    System.arraycopy(buf, 0, first4, filled, take)
+                    filled += take
+                }
+                fos.write(buf, 0, n)
+            }
+        }
+        return first4
+    }
+
+    private fun verifyElfHeader(first4: ByteArray, name: String) {
+        if (first4.size < 4 || first4[0] != 0x7F.toByte() || first4[1] != 'E'.code.toByte() ||
+            first4[2] != 'L'.code.toByte() || first4[3] != 'F'.code.toByte()
+        ) {
+            throw IOException("$name 不是有效的原生 ELF 动态库")
+        }
+    }
+
+    private fun readFully(src: InputStream, dst: ByteArray) {
+        var off = 0
+        while (off < dst.size) {
+            val n = src.read(dst, off, dst.size - off)
+            if (n <= 0) throw IOException("意外的流结尾")
+            off += n
+        }
+    }
+
+    private fun skipFully(src: InputStream, count: Long) {
+        var rem = count
+        val buf = ByteArray(1024)
+        while (rem > 0) {
+            val n = src.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+            if (n <= 0) throw IOException("意外的流结尾")
+            rem -= n
+        }
+    }
+
+    private fun formatMb(bytes: Long): String =
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+    private class LimitedInputStream(
+        private val inner: InputStream,
+        private var remaining: Long,
+    ) : InputStream() {
+        override fun read(): Int {
+            if (remaining <= 0) return -1
+            val b = inner.read()
+            if (b >= 0) remaining--
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0) return -1
+            val ask = minOf(len.toLong(), remaining).toInt()
+            val n = inner.read(b, off, ask)
+            if (n > 0) remaining -= n
+            return n
+        }
+    }
+
+    private class ProgressInputStream(
+        private val inner: InputStream,
+        private val total: Long,
+        private val isCancelled: () -> Boolean,
+        private val onUpdate: (Long, Long) -> Unit,
+    ) : InputStream() {
+        private var readBytes = 0L
+        private var lastReportMs = 0L
+
+        override fun read(): Int {
+            if (isCancelled()) throw IOException("已取消")
+            val b = inner.read()
+            if (b >= 0) report(1)
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (isCancelled()) throw IOException("已取消")
+            val n = inner.read(b, off, len)
+            if (n > 0) report(n.toLong())
+            return n
+        }
+
+        private fun report(delta: Long) {
+            readBytes += delta
+            val now = System.currentTimeMillis()
+            if (now - lastReportMs >= 250L) {
+                lastReportMs = now
+                onUpdate(readBytes, total)
+            }
+        }
+    }
+}

@@ -33,3 +33,6 @@
 -keepclassmembers enum com.jinn.inputmethod.TranslationLanguage { *; }
 -keepclassmembers enum com.jinn.inputmethod.TranslationScope { *; }
 -keepclassmembers enum com.jinn.inputmethod.TranslationProviderId { *; }
+
+# Sherpa-ONNX JNI 桥接类：C++ 层按全限定类名、字段名与签名反射读取配置并构造结果，必须完整保留
+-keep class com.k2fsa.sherpa.onnx.** { *; }

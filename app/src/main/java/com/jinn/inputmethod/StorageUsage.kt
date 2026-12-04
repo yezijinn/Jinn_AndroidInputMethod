@@ -171,6 +171,11 @@ internal object StorageUsage {
             "诊断日志", "运行日志（外部目录 logs/），7 天后自动清理",
             scan(ext?.let { File(it, Diagnostics.LOG_DIR_NAME) }, claimed),
         )
+        // 离线语音运行库与模型（存于 noBackupFilesDir，不随系统备份出机）
+        item(
+            "离线语音引擎与模型", "在「语音转为文字」页下载、导入或删除",
+            scan(File(context.noBackupFilesDir, LocalAsrManager.ROOT_DIR_NAME), claimed),
+        )
 
         // 兜底：dataDir 与外部目录里未被上面认领的部分（code_cache、系统杂项、将来新增的位置）
         val other = ArrayList<Entry>()

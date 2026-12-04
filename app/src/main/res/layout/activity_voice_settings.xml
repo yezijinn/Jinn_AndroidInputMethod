@@ -663,6 +663,131 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- 本地完全离线语音模型卡（Sherpa-ONNX，零网络、零凭据，按需下载或本地导入引擎与开源模型） -->
+            <LinearLayout
+                style="@style/SettingsCard"
+                android:id="@+id/card_local_asr"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/CardHint"
+                    android:id="@+id/text_local_asr_desc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <TextView
+                    style="@style/CardHint"
+                    android:id="@+id/text_local_runtime_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        style="@style/SettingsButton"
+                        android:id="@+id/btn_local_download_runtime"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+
+                    <Space
+                        android:layout_width="8dp"
+                        android:layout_height="1dp" />
+
+                    <Button
+                        style="@style/SettingsButton"
+                        android:id="@+id/btn_local_import_runtime"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/CardHint"
+                    android:id="@+id/text_local_model_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" />
+
+                <com.jinn.inputmethod.UserAwareSpinner
+                    style="@style/SettingsField"
+                    android:id="@+id/spinner_local_model"
+                    android:layout_width="match_parent"
+                    android:spinnerMode="dropdown" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        style="@style/SettingsButton"
+                        android:id="@+id/btn_local_download_model"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+
+                    <Space
+                        android:layout_width="8dp"
+                        android:layout_height="1dp" />
+
+                    <Button
+                        style="@style/SettingsButton"
+                        android:id="@+id/btn_local_import_model"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.jinn.inputmethod.UserAwareSpinner
+                        style="@style/SettingsField"
+                        android:id="@+id/spinner_local_threads"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:spinnerMode="dropdown" />
+
+                    <Space
+                        android:layout_width="8dp"
+                        android:layout_height="1dp" />
+
+                    <com.jinn.inputmethod.UserAwareSpinner
+                        style="@style/SettingsField"
+                        android:id="@+id/spinner_local_lang"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:spinnerMode="dropdown" />
+                </LinearLayout>
+
+                <Button
+                    style="@style/SettingsButton"
+                    android:id="@+id/btn_local_delete_model"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="6dp" />
+
+                <TextView
+                    style="@style/CardHint"
+                    android:id="@+id/text_local_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone" />
+
+                <Button
+                    style="@style/SettingsButton"
+                    android:id="@+id/btn_local_cancel_task"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
             <!-- 语音测试：一次自包含的 3 秒识别，**不依赖 IME 是否正在输入**（自己新建客户端与采集器）。
                  识别正文直接落进 edit_voice_test，结论落 text_voice_test_result —— 用户能在同一个位置
                  看出到底有没有效果。总开关关着也照跑（诊断手段），结论里会注明。

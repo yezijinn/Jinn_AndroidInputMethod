@@ -3494,6 +3494,7 @@ class JinnIme : InputMethodService() {
                         // 百度 / Deepgram 同理：落到 else 会说「自建服务端未连接（host:port）」
                         VoiceBackend.BAIDU -> TEXT_BAIDU_OFFLINE
                         VoiceBackend.DEEPGRAM -> TEXT_DEEPGRAM_OFFLINE
+                        VoiceBackend.LOCAL -> TEXT_LOCAL_OFFLINE
                         else -> getString(R.string.voice_offline_blocked, prefs.host, prefs.port)
                     },
                     Toast.LENGTH_SHORT,
@@ -6022,6 +6023,7 @@ class JinnIme : InputMethodService() {
                     VoiceBackend.AZURE -> TEXT_AZURE_ONLINE
                     VoiceBackend.BAIDU -> TEXT_BAIDU_ONLINE
                     VoiceBackend.DEEPGRAM -> TEXT_DEEPGRAM_ONLINE
+                    VoiceBackend.LOCAL -> TEXT_LOCAL_ONLINE
                     else -> getString(R.string.status_online, prefs.host, prefs.port)
                 }
             }
@@ -6552,6 +6554,8 @@ class JinnIme : InputMethodService() {
         const val TEXT_BAIDU_OFFLINE = "百度语音服务未连接"
         const val TEXT_DEEPGRAM_ONLINE = "Deepgram 语音"
         const val TEXT_DEEPGRAM_OFFLINE = "Deepgram 语音服务未连接"
+        const val TEXT_LOCAL_ONLINE = "本地离线语音"
+        const val TEXT_LOCAL_OFFLINE = "本地离线语音未就绪，请先在设置中下载引擎与模型"
 
         /**
          * 松手后等最终识别结果的兜底超时。
