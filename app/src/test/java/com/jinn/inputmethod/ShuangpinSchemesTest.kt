@@ -175,12 +175,13 @@ class ShuangpinSchemesTest {
     @Test
     fun 输入方案列表_全拼加八套双拼共九项() {
         val all = ShuangpinScheme.ALL
-        assertEquals("应为全拼 + 8 套双拼", 9, all.size)
-        assertEquals("全拼必须排在最前（下拉首项）", ShuangpinScheme.QUANPIN, all.first())
+        assertEquals("应为 26键全拼 + 9键全拼 + 8 套双拼", 10, all.size)
+        assertEquals("26 键全拼必须排在最前（下拉首项）", ShuangpinScheme.QUANPIN, all[0])
+        assertEquals("9 键全拼必须紧随 26 键全拼之后", ShuangpinScheme.QUANPIN_T9, all[1])
         assertEquals(
             "其余八项即 SHUANGPIN_ONLY（顺序一致）",
             ShuangpinScheme.SHUANGPIN_ONLY,
-            all.drop(1),
+            all.drop(2),
         )
         // 每套双拼都必须有键位表，否则下拉里会出现选不了的空方案
         assertTrue("存在缺键位表的方案", ShuangpinScheme.SHUANGPIN_ONLY.all { it.table != null })

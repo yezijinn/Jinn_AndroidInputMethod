@@ -74,6 +74,8 @@ class PanelRebuildWorkTest {
             Triple("clipboardPanel", "ClipboardPanelView(", "ensureClipboardPanel"),
             Triple("galleryPanel", "GalleryPanelView(", "ensureGalleryPanel"),
             Triple("searchPanel", "SearchPanelView(", "ensureSearchPanel"),
+            Triple("digitNumpad", "DigitNumpadView(", "ensureDigitNumpad"),
+            Triple("t9PinyinPad", "T9PinyinPadView(", "ensureT9PinyinPad"),
         )) {
             assertTrue(
                 "$field 必须是可空字段（null = 还没建过，MEM-05）",
@@ -87,8 +89,8 @@ class PanelRebuildWorkTest {
             assertTrue("$ensure 必须是那个构造点", ctor in body)
         }
         assertTrue(
-            "contentArea.addView 只该有两个面板装载点（剪贴板 / 图库）",
-            Regex("""contentArea\.addView\(""").findAll(v).count() == 2,
+            "contentArea.addView 只该有四个懒加载面板/键盘装载点（剪贴板 / 图库 / 九宫格数字盘 / 九键全拼）",
+            Regex("""contentArea\.addView\(""").findAll(v).count() == 4,
         )
     }
 

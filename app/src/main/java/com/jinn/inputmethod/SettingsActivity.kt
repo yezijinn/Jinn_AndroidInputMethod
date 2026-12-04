@@ -355,6 +355,7 @@ class SettingsActivity : ComponentActivity() {
                 if (!spinnerShuangpin.userInteracted) return
                 val scheme = ShuangpinScheme.ALL.getOrNull(position) ?: return
                 prefs.useShuangpin = scheme.isShuangpin
+                prefs.useT9Quanpin = (scheme == ShuangpinScheme.QUANPIN_T9)
                 // 双拼方案记忆：只在选双拼项时写（选全拼不清记忆，再选回双拼时回到上次那套）
                 if (scheme.isShuangpin) prefs.shuangpinScheme = scheme.prefsValue
                 Diagnostics.i(TAG, "输入方案: ${scheme.displayName}（双拼=${scheme.isShuangpin}）")

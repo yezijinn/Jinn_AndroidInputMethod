@@ -693,6 +693,7 @@ object PinyinEngine {
             // 模糊音是全局开关，同样要复位：否则上一个测试类打开的组会影响后续所有查询
             fuzzyMask = FuzzyPinyin.NONE
             loaded = false
+            T9Pinyin.invalidateIndex()
             // 可选词库状态一并复位，否则下一个测试类会误以为可选包已加载
             optionalLoaded = false
             optionalLoading = false
@@ -834,6 +835,7 @@ object PinyinEngine {
             }
         }
         syllablePrefixes = built
+        T9Pinyin.invalidateIndex()
     }
 
     // ── 生僻字过滤 ──
@@ -2158,6 +2160,34 @@ object PinyinEngine {
         val isEmpty: Boolean get() = candidates.isEmpty()
     }
 
+    data class T9QueryResult(
+        val candidates: List<String>,
+        val displayPinyin: String,
+        val sidebarSyllables: List<String>,
+        val keySpanByCandidate: Map<String, Int>,
+    )
+
+    fun queryT9(digits: String, lockedSyllables: List<String> = emptyList()): T9QueryResult =
+        T9Pinyin.query(digits, lockedSyllables)
+
+    internal fun t9ValidSyllables(): Set<String> = validSyllables
+    internal fun t9PhrasesFor(key: String): Array<String>? = phrasesFor(key)
+    internal fun t9BasePhraseFreq(key: String, word: String): Int {
+        val simp = toSimplified(word)
+        val base = baseIndex
+        if (base != null) return base.freqOfWord(key, simp)
+        val arr = phrasesByPinyin[key] ?: return 0
+        val idx = arr.indexOfFirst { toSimplified(it) == simp }
+        return if (idx >= 0) maxOf(80, 240 - idx * 20) else 0
+    }
+    internal fun t9DisplayTake(words: List<String>, limit: Int): List<String> = displayTake(words, limit)
+    internal fun t9NoteKeys(words: List<String>, pinyinKey: String) = noteCandidateKeys(words, pinyinKey, clearTrueKey = false)
+    internal fun t9MixRank(syllable: String): Map<String, Int>? = mixOrder?.get(syllable)
+    internal fun t9ReorderByMix(items: Collection<String>, rank: Map<String, Int>): List<String>? = reorderByMix(items, rank)
+    internal fun t9CompleteSuffixes(prefix: String): List<String> = completeSyllablePrefix(prefix)
+    internal fun t9MatchCharsByPrefix(prefix: String): List<String> = matchCharsByPrefix(prefix)
+    internal fun t9PhraseBaseline(key: String, word: String, index: Int): Double = phraseBaseline(key, word, index)
+
     /**
      * 查询拼音串对应的候选。
      * @param input 全拼或双拼转换后的拼音串（小写字母，无空格）
@@ -3239,6 +3269,8 @@ enum class ShuangpinScheme(
 ) {
     /** 26 键全拼（非双拼，输入即全拼） */
     QUANPIN(0, "26 键全拼", "全拼", null),
+    /** 9 键全拼（标准 T9 布局，仅全拼，双拼保持 26 键） */
+    QUANPIN_T9(9, "9 键全拼", "9键全拼", null),
     ZIRANMA(1, "自然码双拼", "自然码", "ZIRANMA"),
     FLYPY(2, "小鹤双拼", "小鹤", "FLYPY"),
     SOGOU(3, "搜狗双拼", "搜狗", "SOGOU"),
@@ -3270,7 +3302,7 @@ enum class ShuangpinScheme(
          * 2026-09-20 起该下拉是全局输入方案（不再只选「哪套双拼」）：选全拼 = 关闭双拼，
          * 选某套双拼 = 记住并启用；按键面板不再提供「全拼 / 双拼」切换按钮。
          */
-        val ALL: List<ShuangpinScheme> = listOf(QUANPIN) + SHUANGPIN_ONLY
+        val ALL: List<ShuangpinScheme> = listOf(QUANPIN, QUANPIN_T9) + SHUANGPIN_ONLY
 
         /** 由持久化取值还原方案；未知取值一律回落到自然码（老配置即 `useShuangpin = true`） */
         fun of(prefsValue: Int): ShuangpinScheme =

@@ -57,7 +57,7 @@ class KeyboardStressTest {
         var lastCommitted = ""
 
         private fun quanpin(): String =
-            if (scheme == ShuangpinScheme.QUANPIN) composing.toString()
+            if (!scheme.isShuangpin) composing.toString()
             else Shuangpin.toQuanpin(composing.toString(), scheme)
 
         /** 按键位对应的 composing 裁剪量：与生产侧 consumePinyin 同一换算（双拼按两键分组映射回键数） */
@@ -229,7 +229,7 @@ class KeyboardStressTest {
 
     @Test
     fun 八套方案的首次建表代价() {
-        val schemes = ShuangpinScheme.entries.filter { it != ShuangpinScheme.QUANPIN }
+        val schemes = ShuangpinScheme.SHUANGPIN_ONLY
         var worst = 0.0
         var worstName = ""
         for (sc in schemes) {

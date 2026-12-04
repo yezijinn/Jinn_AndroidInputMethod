@@ -9269,4 +9269,96 @@ class RecentFixesRegressionTest {
         }
     }
 
+    /** 9 键全拼解码、音节锁定、残码消费与双拼隔离守卫。 */
+    @Test
+    fun `九键全拼词库解码与音节锁定及双拼隔离`() {
+        UserFrequency.resetForTest()
+        UserFrequency.loadForTest(false)
+        PinyinEngine.loadFromTexts(
+            chars = "ni\t你,尼\nmi\t米,迷\nhao\t好,号\nzhong\t中,种\nguo\t国,过\nxi\t西,希\nan\t安,按",
+            phrases = "nihao\t你好|拟好\nzhongguo\t中国\nxian\t西安|先",
+            syllables = "ni\nmi\nhao\nzhong\nguo\nxi\nan",
+        )
+        try {
+            val r1 = PinyinEngine.queryT9("64426")
+            assertTrue("64426 应包含你好（实际 ${r1.candidates}）", "你好" in r1.candidates)
+            assertEquals("64426 顶栏应切分为 ni'hao", "ni'hao", r1.displayPinyin)
+
+            val r2 = PinyinEngine.queryT9("94664486")
+            assertEquals("94664486 首候选应为中国", "中国", r2.candidates.firstOrNull())
+
+            val rSplit = PinyinEngine.queryT9("94'26")
+            assertTrue("94'26 分词应召回西安（实际 ${rSplit.candidates}）", "西安" in rSplit.candidates)
+
+            val rLock = PinyinEngine.queryT9("64426", listOf("mi"))
+            assertTrue("锁定 mi 后顶栏应以 mi' 开头（实际 ${rLock.displayPinyin}）", rLock.displayPinyin.startsWith("mi'"))
+            assertEquals("锁定 mi 后首音节单字 米 消费 2 个按键", 2, rLock.keySpanByCandidate["米"])
+
+            assertEquals("双拼方案仍应严格保持 8 套且不含 9 键全拼", 8, ShuangpinScheme.SHUANGPIN_ONLY.size)
+            assertFalse("9 键全拼不属于双拼方案", ShuangpinScheme.QUANPIN_T9.isShuangpin)
+
+            fun readAssetBytes(name: String): ByteArray {
+                for (p in listOf("src/main/assets/$name", "app/src/main/assets/$name")) {
+                    val f = File(p)
+                    if (f.isFile) return org.tukaani.xz.XZInputStream(f.inputStream()).use { it.readBytes() }
+                }
+                error("未找到资产 $name")
+            }
+            fun readAssetText(name: String): String = String(readAssetBytes("$name.xz"), Charsets.UTF_8)
+
+            PinyinEngine.resetForTest()
+            PinyinEngine.loadFromIndexBytes(
+                readAssetBytes("pinyin_index.bin.xz"),
+                readAssetText("pinyin_chars.txt"),
+                readAssetText("pinyin_syllables.txt"),
+                readAssetText("common_chars.txt"),
+            )
+
+            val prodNihao = PinyinEngine.queryT9("64426")
+            assertEquals("实库 64426 顶栏应为 ni'hao", "ni'hao", prodNihao.displayPinyin)
+            assertEquals("实库 64426 首候选应为 你好", "你好", prodNihao.candidates.firstOrNull())
+            val idxNiHao = prodNihao.candidates.indexOf("你好")
+            val idxMiHan = prodNihao.candidates.indexOf("密函")
+            assertTrue("实库 64426 密函 必须排在 你好 之后（实际 $idxNiHao vs $idxMiHan）", idxMiHan < 0 || idxNiHao < idxMiHan)
+
+            val prodZg = PinyinEngine.queryT9("94664486")
+            assertEquals("实库 94664486 顶栏应为 zhong'guo", "zhong'guo", prodZg.displayPinyin)
+            assertEquals("实库 94664486 首候选应为 中国", "中国", prodZg.candidates.firstOrNull())
+
+            val prodZhong = PinyinEngine.queryT9("94664")
+            assertTrue("实库 94664 前 4 候选应含 中（实际 ${prodZhong.candidates.take(6)}）", "中" in prodZhong.candidates.take(4))
+            assertEquals("实库 94664 中 消费 5 个按键", 5, prodZhong.keySpanByCandidate["中"])
+            assertTrue("实库 94664 前 5 候选应含 隐秘（实际 ${prodZhong.candidates.take(6)}）", "隐秘" in prodZhong.candidates.take(5))
+
+            val prodShuang = PinyinEngine.queryT9("748264")
+            assertEquals("实库 748264 首候选应为 双", "双", prodShuang.candidates.firstOrNull())
+            assertEquals("实库 748264 双 消费 6 个按键", 6, prodShuang.keySpanByCandidate["双"])
+
+            val prodSentence = PinyinEngine.queryT9("9663678244326")
+            assertEquals("实库 9663678244326 首候选应为 我们去吃饭", "我们去吃饭", prodSentence.candidates.firstOrNull())
+            assertEquals("实库 9663678244326 我们去吃饭 消费 13 个按键", 13, prodSentence.keySpanByCandidate["我们去吃饭"])
+        } finally {
+            PinyinEngine.resetForTest()
+            UserFrequency.resetForTest()
+        }
+    }
+
+    /** 九宫格数字盘提交前必须落定拼音，且与全方案通用。 */
+    @Test
+    fun `九宫格数字盘上屏前提交拼音且与全方案通用`() {
+        val view = codeOf("PinyinKeyboardView.kt")
+        val pads = codeOf("NineKeyBoards.kt")
+        assertTrue("DigitNumpadView 必须提供大号九宫格数字按钮", "class DigitNumpadView" in pads)
+        val ensureDigit = blockAfter(view, "private fun ensureDigitNumpad()")
+        assertBefore(
+            ensureDigit,
+            "commitComposing()",
+            "onCommitText(ch)",
+            "九宫格数字盘点击数字前必须先 commitComposing()",
+        )
+        val syncMode = blockAfter(view, "private fun syncKeyboardContentMode()")
+        assertTrue("数字层必须切换为九宫格数字盘（全方案通用）", "if (layer == LAYER_DIGIT)" in syncMode && "ensureDigitNumpad()" in syncMode)
+        assertTrue("双拼下 isT9Mode 必须恒为 false", "scheme == ShuangpinScheme.QUANPIN_T9" in view)
+    }
+
 }

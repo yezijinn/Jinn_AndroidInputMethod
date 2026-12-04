@@ -118,7 +118,8 @@ class PrefsBackupCoverageTest {
         // 2026-11-02 起 123 → 131：新增百度短语音识别 5 键（AK / SK / dev_pid / token / token 过期时刻，
         //                       后两个是派生缓存、刻意不进包）+ Deepgram 3 键（Key / 模型 / 语言）
         // 2026-11-22 起 131 → 132：新增自造词组开关 1 键（换机保留开关）
-        assertEquals("提取到的键常量应是 132 个（改键数请同步本断言）", 132, keyConstants.size)
+        // 2026-12-04 起 132 → 133：新增 9 键全拼布局开关 1 键（t9_quanpin，换机保留）
+        assertEquals("提取到的键常量应是 133 个（改键数请同步本断言）", 133, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -154,6 +155,7 @@ class PrefsBackupCoverageTest {
             "KEY_STRIP_PUNC" to "asBool(v)",
             "KEY_COMPOSING" to "asBool(v)",
             "KEY_SHUANGPIN" to "asBool(v)",
+            "KEY_T9_QUANPIN" to "asBool(v)",
             "KEY_SHUANGPIN_SCHEME" to "asInt(v)",
             "KEY_KB_ENGLISH" to "asBool(v)",
             "KEY_AUTO_SHOW_KB" to "asBool(v)",
