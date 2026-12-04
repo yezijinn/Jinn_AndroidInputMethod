@@ -75,6 +75,20 @@ class VoiceSettingsActivity : ComponentActivity() {
     private lateinit var cardAzureCredentials: View
     private lateinit var cardBaiduCredentials: View
     private lateinit var cardDeepgramCredentials: View
+    private lateinit var cardLocalAsr: View
+    private lateinit var textLocalAsrDesc: TextView
+    private lateinit var textLocalRuntimeStatus: TextView
+    private lateinit var btnLocalDownloadRuntime: Button
+    private lateinit var btnLocalImportRuntime: Button
+    private lateinit var textLocalModelStatus: TextView
+    private lateinit var spinnerLocalModel: UserAwareSpinner
+    private lateinit var btnLocalDownloadModel: Button
+    private lateinit var btnLocalImportModel: Button
+    private lateinit var spinnerLocalThreads: UserAwareSpinner
+    private lateinit var spinnerLocalLang: UserAwareSpinner
+    private lateinit var btnLocalDeleteModel: Button
+    private lateinit var textLocalProgress: TextView
+    private lateinit var btnLocalCancelTask: Button
     private lateinit var spinnerVoiceBackend: UserAwareSpinner
     private lateinit var editXfAppId: EditText
     private lateinit var editXfApiKey: EditText
@@ -257,6 +271,20 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
     }
 
+    private val localTaskCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var localTaskRunning = false
+    private var installedLocalModels: List<InstalledLocalModel> = emptyList()
+    private var bindingLocalSpinners = false
+
+    private val importRuntimeLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) runLocalImportRuntime(uri) }
+
+    private val importModelLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) runLocalImportModel(uri) }
+
     /**
      * 主题应用点：必须早于 `onCreate` 与任何资源解析（放到 `onCreate` 里再 `setTheme` 会先解析一帧再换色）。
      */
@@ -310,6 +338,20 @@ class VoiceSettingsActivity : ComponentActivity() {
         cardAzureCredentials = findViewById(R.id.card_azure_credentials)
         cardBaiduCredentials = findViewById(R.id.card_baidu_credentials)
         cardDeepgramCredentials = findViewById(R.id.card_deepgram_credentials)
+        cardLocalAsr = findViewById(R.id.card_local_asr)
+        textLocalAsrDesc = findViewById(R.id.text_local_asr_desc)
+        textLocalRuntimeStatus = findViewById(R.id.text_local_runtime_status)
+        btnLocalDownloadRuntime = findViewById(R.id.btn_local_download_runtime)
+        btnLocalImportRuntime = findViewById(R.id.btn_local_import_runtime)
+        textLocalModelStatus = findViewById(R.id.text_local_model_status)
+        spinnerLocalModel = findViewById(R.id.spinner_local_model)
+        btnLocalDownloadModel = findViewById(R.id.btn_local_download_model)
+        btnLocalImportModel = findViewById(R.id.btn_local_import_model)
+        spinnerLocalThreads = findViewById(R.id.spinner_local_threads)
+        spinnerLocalLang = findViewById(R.id.spinner_local_lang)
+        btnLocalDeleteModel = findViewById(R.id.btn_local_delete_model)
+        textLocalProgress = findViewById(R.id.text_local_progress)
+        btnLocalCancelTask = findViewById(R.id.btn_local_cancel_task)
         spinnerVoiceBackend = findViewById(R.id.spinner_voice_backend)
         editXfAppId = findViewById(R.id.edit_xf_app_id)
         editXfApiKey = findViewById(R.id.edit_xf_api_key)
@@ -539,6 +581,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             if (show) revealCredentials() else maskCredentials()
             applyCredentialVisibility(revealAll())
         }
+        setupLocalAsrCard()
 
         loadPrefs()
         // 掩码 / 焦点接线必须在 loadPrefs 之后：回填时才有真值可掩，程序化赋值也不会触发焦点回调
@@ -730,6 +773,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         setCredentialText(editDeepgramApiKey, prefs.deepgramApiKey)
         editDeepgramModel.setText(prefs.deepgramModel)
         editDeepgramLanguage.setText(prefs.deepgramLanguage)
+        refreshLocalAsrUi()
         applyBackendVisibility()
         val values = resources.getStringArray(R.array.language_values)
         languageAtLoad = values.indexOf(prefs.language).coerceAtLeast(0)
@@ -773,6 +817,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         cardAzureCredentials.visibility = if (enabled && backend == VoiceBackend.AZURE) View.VISIBLE else View.GONE
         cardBaiduCredentials.visibility = if (enabled && backend == VoiceBackend.BAIDU) View.VISIBLE else View.GONE
         cardDeepgramCredentials.visibility = if (enabled && backend == VoiceBackend.DEEPGRAM) View.VISIBLE else View.GONE
+        cardLocalAsr.visibility = if (enabled && backend == VoiceBackend.LOCAL) View.VISIBLE else View.GONE
     }
 
     /** 下拉当前选中的后端；下标异常时回落配置里的值（导入的未知取值不被静默改写） */
@@ -1253,6 +1298,7 @@ class VoiceSettingsActivity : ComponentActivity() {
      * 漏掉就是「退出页面后麦克风仍被占用」或线程泄漏。
      */
     override fun onDestroy() {
+        localTaskCancelled.set(true)
         voiceSelfTest?.cancel()
         voiceSelfTest = null
         // 页面销毁后任何排队任务都不该再碰 Prefs
@@ -1510,6 +1556,8 @@ class VoiceSettingsActivity : ComponentActivity() {
                 editDeepgramLanguage.error = TEXT_DEEPGRAM_REQUIRED
                 return false
             }
+        } else if (voiceEnabled && backend == VoiceBackend.LOCAL) {
+            // 本地离线模型无需服务端地址或凭据，跳过网络地址校验
         } else if (voiceEnabled) {
             if (host.isBlank()) {
                 Diagnostics.w(TAG, "saveAndRestart: host 为空")
@@ -1861,6 +1909,307 @@ class VoiceSettingsActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { confirmExit() }
     }
 
+    // ── 本地完全离线语音模型卡 ──
+
+    private fun setupLocalAsrCard() {
+        textLocalAsrDesc.text = TEXT_LOCAL_DESC
+        btnLocalImportRuntime.text = TEXT_LOCAL_IMPORT_RUNTIME
+        btnLocalDownloadModel.text = TEXT_LOCAL_DL_MODEL
+        btnLocalImportModel.text = TEXT_LOCAL_IMPORT_MODEL
+        btnLocalDeleteModel.text = TEXT_LOCAL_DELETE_MODEL
+        btnLocalCancelTask.text = TEXT_LOCAL_CANCEL_TASK
+
+        spinnerLocalThreads.adapter = ArrayAdapter(this, R.layout.item_spinner, LOCAL_THREAD_LABELS).also {
+            it.setDropDownViewResource(R.layout.item_spinner_dropdown)
+        }
+        spinnerLocalLang.adapter = ArrayAdapter(this, R.layout.item_spinner, LOCAL_LANG_LABELS).also {
+            it.setDropDownViewResource(R.layout.item_spinner_dropdown)
+        }
+
+        spinnerLocalModel.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long,
+            ) {
+                if (bindingLocalSpinners || !spinnerLocalModel.userInteracted) return
+                val picked = installedLocalModels.getOrNull(position) ?: return
+                if (picked.id != prefs.localAsrModel) {
+                    prefs.localAsrModel = picked.id
+                    Diagnostics.i(TAG, "切换离线模型: ${picked.id} (${picked.archLabel})")
+                    refreshLocalModelStatusOnly()
+                }
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        spinnerLocalThreads.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long,
+            ) {
+                if (bindingLocalSpinners || !spinnerLocalThreads.userInteracted) return
+                val t = (position + 1).coerceIn(1, 4)
+                if (t != prefs.localAsrThreads) {
+                    prefs.localAsrThreads = t
+                    Diagnostics.i(TAG, "离线识别线程数: $t")
+                }
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        spinnerLocalLang.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long,
+            ) {
+                if (bindingLocalSpinners || !spinnerLocalLang.userInteracted) return
+                val lang = LOCAL_LANG_VALUES.getOrNull(position).orEmpty()
+                if (lang != prefs.localAsrLang) {
+                    prefs.localAsrLang = lang
+                    Diagnostics.i(TAG, "离线识别语种: ${lang.ifEmpty { "auto" }}")
+                }
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        btnLocalDownloadRuntime.setOnClickListener { runLocalDownloadRuntime() }
+        btnLocalImportRuntime.setOnClickListener {
+            if (localTaskRunning) return@setOnClickListener
+            runCatching { importRuntimeLauncher.launch(arrayOf("*/*")) }
+                .onFailure { Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show() }
+        }
+        btnLocalDownloadModel.setOnClickListener { showLocalModelDownloadDialog() }
+        btnLocalImportModel.setOnClickListener {
+            if (localTaskRunning) return@setOnClickListener
+            runCatching { importModelLauncher.launch(arrayOf("*/*")) }
+                .onFailure { Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show() }
+        }
+        btnLocalDeleteModel.setOnClickListener { confirmDeleteCurrentLocalModel() }
+        btnLocalCancelTask.setOnClickListener {
+            localTaskCancelled.set(true)
+            textLocalProgress.text = "正在取消…"
+        }
+    }
+
+    private fun refreshLocalAsrUi() {
+        val abi = LocalAsrManager.pickSupportedAbi()
+        val rtReady = LocalAsrManager.isRuntimeInstalled(this)
+        textLocalRuntimeStatus.text = when {
+            abi == null -> "离线引擎：当前设备架构不受支持"
+            rtReady -> "离线引擎：已安装（Sherpa-ONNX ${LocalAsrManager.RUNTIME_VERSION} / $abi）"
+            else -> "离线引擎：未安装（当前架构 $abi，需先下载或导入 .aar/.zip）"
+        }
+        btnLocalDownloadRuntime.text = if (rtReady) TEXT_LOCAL_REDL_RUNTIME else TEXT_LOCAL_DL_RUNTIME
+
+        installedLocalModels = LocalAsrManager.listInstalledModels(this)
+        if (installedLocalModels.isNotEmpty() &&
+            installedLocalModels.none { it.id == prefs.localAsrModel }
+        ) {
+            prefs.localAsrModel = installedLocalModels.first().id
+        }
+
+        bindingLocalSpinners = true
+        try {
+            val labels = if (installedLocalModels.isEmpty()) {
+                listOf(TEXT_LOCAL_NO_MODEL)
+            } else {
+                installedLocalModels.map { m ->
+                    val modeTag = if (m.streaming) "流式" else "离线"
+                    "${m.id}（${m.archLabel} · $modeTag · ${formatLocalSize(m.bytes)}）"
+                }
+            }
+            spinnerLocalModel.adapter = ArrayAdapter(this, R.layout.item_spinner, labels).also {
+                it.setDropDownViewResource(R.layout.item_spinner_dropdown)
+            }
+            val selIdx = installedLocalModels.indexOfFirst { it.id == prefs.localAsrModel }.coerceAtLeast(0)
+            spinnerLocalModel.setSelection(selIdx)
+            spinnerLocalModel.isEnabled = installedLocalModels.isNotEmpty() && !localTaskRunning
+
+            spinnerLocalThreads.setSelection((prefs.localAsrThreads - 1).coerceIn(0, 3))
+            val langIdx = LOCAL_LANG_VALUES.indexOf(prefs.localAsrLang).coerceAtLeast(0)
+            spinnerLocalLang.setSelection(langIdx)
+        } finally {
+            bindingLocalSpinners = false
+        }
+
+        refreshLocalModelStatusOnly()
+        setLocalTaskBusy(localTaskRunning)
+    }
+
+    private fun refreshLocalModelStatusOnly() {
+        val current = installedLocalModels.firstOrNull { it.id == prefs.localAsrModel }
+        textLocalModelStatus.text = if (current == null) {
+            "离线模型：未安装（共 0 个）"
+        } else {
+            val mode = if (current.streaming) "支持实时流式回显" else "整句离线解码"
+            "当前模型：${current.id}（${current.archLabel}，$mode，${formatLocalSize(current.bytes)}；共 ${installedLocalModels.size} 个）"
+        }
+        btnLocalDeleteModel.isEnabled = current != null && !localTaskRunning
+    }
+
+    private fun setLocalTaskBusy(busy: Boolean, progressMsg: String? = null) {
+        localTaskRunning = busy
+        btnLocalDownloadRuntime.isEnabled = !busy
+        btnLocalImportRuntime.isEnabled = !busy
+        btnLocalDownloadModel.isEnabled = !busy
+        btnLocalImportModel.isEnabled = !busy
+        btnLocalDeleteModel.isEnabled = !busy && installedLocalModels.any { it.id == prefs.localAsrModel }
+        spinnerLocalModel.isEnabled = !busy && installedLocalModels.isNotEmpty()
+        btnLocalCancelTask.visibility = if (busy) View.VISIBLE else View.GONE
+        if (progressMsg != null) {
+            textLocalProgress.visibility = View.VISIBLE
+            textLocalProgress.text = progressMsg
+        } else if (!busy) {
+            textLocalProgress.visibility = View.GONE
+        }
+    }
+
+    private fun runLocalBackgroundTask(
+        initialMsg: String,
+        work: (isCancelled: () -> Boolean, report: (String) -> Unit) -> Result<String>,
+    ) {
+        if (localTaskRunning) return
+        localTaskCancelled.set(false)
+        setLocalTaskBusy(true, initialMsg)
+        BackgroundIo.runLong {
+            val res = work({ localTaskCancelled.get() }) { msg ->
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        textLocalProgress.visibility = View.VISIBLE
+                        textLocalProgress.text = msg
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val okMsg = res.getOrNull()
+                if (okMsg != null) {
+                    setLocalTaskBusy(false, okMsg)
+                    refreshLocalAsrUi()
+                    textLocalProgress.visibility = View.VISIBLE
+                    textLocalProgress.text = okMsg
+                    Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
+                } else {
+                    val err = res.exceptionOrNull()?.message ?: "操作失败"
+                    val msg = if (localTaskCancelled.get()) "已取消" else "失败：$err"
+                    setLocalTaskBusy(false, msg)
+                    refreshLocalAsrUi()
+                    textLocalProgress.visibility = View.VISIBLE
+                    textLocalProgress.text = msg
+                }
+            }
+        }
+    }
+
+    private fun runLocalDownloadRuntime() {
+        runLocalBackgroundTask("正在准备下载离线引擎…") { cancelled, report ->
+            LocalAsrManager.downloadRuntime(applicationContext, cancelled, report)
+                .map { "离线引擎已安装，可开始下载或选择模型" }
+        }
+    }
+
+    private fun runLocalImportRuntime(uri: Uri) {
+        runLocalBackgroundTask("正在读取本地引擎包…") { cancelled, report ->
+            val stream = contentResolver.openInputStream(uri)
+                ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
+            stream.use { LocalAsrManager.importRuntimeArchive(applicationContext, it, cancelled, report) }
+                .map { "离线引擎导入成功" }
+        }
+    }
+
+    private fun showLocalModelDownloadDialog() {
+        if (localTaskRunning) return
+        val items = LocalAsrManager.PRESETS.map { "${it.title}\n${it.summary}" } +
+            listOf("从自定义 URL 下载开源模型（.tar.bz2 / .zip）")
+        AlertDialog.Builder(this)
+            .setTitle("选择开源离线语音模型")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which < LocalAsrManager.PRESETS.size) {
+                    val preset = LocalAsrManager.PRESETS[which]
+                    runLocalDownloadModel(preset.id, preset.urls, preset.title)
+                } else {
+                    showCustomModelUrlDialog()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showCustomModelUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "粘贴 .tar.bz2 / .zip 模型直链（支持 Sherpa-ONNX 开源模型）"
+            isSingleLine = true
+        }
+        AlertDialog.Builder(this)
+            .setTitle("自定义模型下载地址")
+            .setView(input)
+            .setPositiveButton("开始下载") { _, _ ->
+                val rawUrl = input.text.toString().trim()
+                val valid = LocalAsrManager.validateDownloadUrl(rawUrl)
+                if (valid.isFailure) {
+                    Toast.makeText(this, valid.exceptionOrNull()?.message ?: "地址非法", Toast.LENGTH_SHORT).show()
+                } else {
+                    val url = valid.getOrThrow()
+                    val id = LocalAsrManager.sanitizeId(url).ifEmpty { "custom_model" }
+                    runLocalDownloadModel(id, listOf(url), id)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun runLocalDownloadModel(modelId: String, urls: List<String>, label: String) {
+        runLocalBackgroundTask("正在准备下载 $label…") { cancelled, report ->
+            LocalAsrManager.downloadModel(applicationContext, modelId, urls, cancelled, report)
+                .map { installed ->
+                    prefs.localAsrModel = installed.id
+                    "模型已安装：${installed.id}（${installed.archLabel}）"
+                }
+        }
+    }
+
+    private fun runLocalImportModel(uri: Uri) {
+        val displayName = queryUriDisplayName(uri) ?: "local_model"
+        runLocalBackgroundTask("正在导入并解压 $displayName…") { cancelled, report ->
+            val stream = contentResolver.openInputStream(uri)
+                ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
+            stream.use { LocalAsrManager.importModelArchive(applicationContext, displayName, it, cancelled, report) }
+                .map { installed ->
+                    prefs.localAsrModel = installed.id
+                    "模型导入成功：${installed.id}（${installed.archLabel}）"
+                }
+        }
+    }
+
+    private fun confirmDeleteCurrentLocalModel() {
+        if (localTaskRunning) return
+        val target = installedLocalModels.firstOrNull { it.id == prefs.localAsrModel } ?: return
+        AlertDialog.Builder(this)
+            .setTitle("删除离线模型")
+            .setMessage("确定删除「${target.id}」（${formatLocalSize(target.bytes)}）？删除后可重新下载或导入。")
+            .setPositiveButton("删除") { _, _ ->
+                LocalAsrManager.deleteModel(applicationContext, target.id)
+                val rem = LocalAsrManager.listInstalledModels(applicationContext)
+                prefs.localAsrModel = rem.firstOrNull()?.id.orEmpty()
+                refreshLocalAsrUi()
+                Toast.makeText(this, "已删除模型：${target.id}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun queryUriDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment
+
+    private fun formatLocalSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> "${bytes / 1024L} KB"
+        else -> "$bytes B"
+    }
+
     private companion object {
         const val TAG = "VoiceSettings"
 
@@ -1888,6 +2237,23 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_BACKEND_AZURE = "Azure（短音频识别）"
         const val TEXT_BACKEND_BAIDU = "百度智能云（短语音识别）"
         const val TEXT_BACKEND_DEEPGRAM = "Deepgram（Pre-recorded）"
+        const val TEXT_BACKEND_LOCAL = "本地离线模型（完全离线）"
+
+        /** 本地完全离线模型卡文案（文案不进 strings.xml） */
+        const val TEXT_LOCAL_DESC = "本机离线推理（Sherpa-ONNX）：下载或导入推理引擎与开源模型后，" +
+            "完全无需网络与接口密钥即可离线转文字。兼容 Zipformer / Paraformer / SenseVoice / " +
+            "Whisper / Moonshine / TeleSpeech 等多类开源模型。"
+        const val TEXT_LOCAL_DL_RUNTIME = "下载离线引擎（~11MB）"
+        const val TEXT_LOCAL_REDL_RUNTIME = "重下离线引擎"
+        const val TEXT_LOCAL_IMPORT_RUNTIME = "导入引擎（.aar/.zip）"
+        const val TEXT_LOCAL_DL_MODEL = "下载开源模型"
+        const val TEXT_LOCAL_IMPORT_MODEL = "导入模型包"
+        const val TEXT_LOCAL_DELETE_MODEL = "删除当前模型"
+        const val TEXT_LOCAL_CANCEL_TASK = "取消下载 / 导入"
+        const val TEXT_LOCAL_NO_MODEL = "尚未安装离线模型"
+        val LOCAL_THREAD_LABELS = arrayOf("1 线程", "2 线程（推荐）", "3 线程", "4 线程")
+        val LOCAL_LANG_VALUES = arrayOf("", "zh", "en", "yue", "ja", "ko")
+        val LOCAL_LANG_LABELS = arrayOf("语种：自动", "语种：中文 (zh)", "语种：英语 (en)", "语种：粤语 (yue)", "语种：日语 (ja)", "语种：韩语 (ko)")
 
         /** 百度短语音识别：API Key / Secret Key / dev_pid（标签走 hint，文案不进 strings.xml） */
         const val TEXT_BAIDU_DESC = "百度智能云「短语音识别标准版」：填 API Key（AK）与 Secret Key（SK），" +
@@ -1970,10 +2336,12 @@ class VoiceSettingsActivity : ComponentActivity() {
         val BACKEND_VALUES = arrayOf(
             VoiceBackend.CAPS, VoiceBackend.XF, VoiceBackend.OAI, VoiceBackend.ALI,
             VoiceBackend.TENCENT, VoiceBackend.AZURE, VoiceBackend.BAIDU, VoiceBackend.DEEPGRAM,
+            VoiceBackend.LOCAL,
         )
         val BACKEND_LABELS = arrayOf(
             TEXT_BACKEND_CAPS, TEXT_BACKEND_XF, TEXT_BACKEND_OAI, TEXT_BACKEND_ALI,
             TEXT_BACKEND_TENCENT, TEXT_BACKEND_AZURE, TEXT_BACKEND_BAIDU, TEXT_BACKEND_DEEPGRAM,
+            TEXT_BACKEND_LOCAL,
         )
 
         /**

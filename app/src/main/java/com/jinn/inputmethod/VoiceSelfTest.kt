@@ -100,6 +100,9 @@ class VoiceSelfTest(
             baiduApiKey = prefs.baiduSpeechApiKey,
             baiduSecretKey = prefs.baiduSpeechSecretKey,
             deepgramApiKey = prefs.deepgramApiKey,
+            localAsrReadyError = if (backend == VoiceBackend.LOCAL) {
+                LocalAsrManager.checkReady(prefs.context, prefs.localAsrModel)
+            } else null,
         )
         if (denied != null) {
             finish(Result("", VoiceTestVerdict.of(null, denied, prefs.voiceInputEnabled)))
@@ -319,7 +322,9 @@ internal object VoiceTestPreflight {
         baiduApiKey: String = "",
         baiduSecretKey: String = "",
         deepgramApiKey: String = "",
+        localAsrReadyError: String? = null,
     ): String? {
+        if (backend == VoiceBackend.LOCAL) return localAsrReadyError
         if (backend == VoiceBackend.OAI) return checkOai(oaiBaseUrl, oaiApiKey, oaiModel)
         if (backend == VoiceBackend.ALI) return checkAli(aliWsUrl, aliApiKey, aliModel)
         if (backend == VoiceBackend.TENCENT) return checkTencent(tencentSecretId, tencentSecretKey)

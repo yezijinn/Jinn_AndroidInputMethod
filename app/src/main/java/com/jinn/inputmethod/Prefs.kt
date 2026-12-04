@@ -36,11 +36,12 @@ object VoiceBackend {
     const val AZURE = "azure"
     const val BAIDU = "baidu"
     const val DEEPGRAM = "deepgram"
+    const val LOCAL = "local"
 
     /** 出厂默认：自建服务端（在线后端要求用户自带凭据，不能默认开） */
     const val DEFAULT = CAPS
 
-    /** 归一：除下列八个合法取值之外的一切（脏配置 / 手改 prefs / 更高版本）都落回 [CAPS] */
+    /** 归一：除下列九个合法取值之外的一切（脏配置 / 手改 prefs / 更高版本）都落回 [CAPS] */
     fun of(raw: String?): String = when (raw) {
         XF -> XF
         OAI -> OAI
@@ -49,15 +50,19 @@ object VoiceBackend {
         AZURE -> AZURE
         BAIDU -> BAIDU
         DEEPGRAM -> DEEPGRAM
+        LOCAL -> LOCAL
         else -> CAPS
     }
 
     /**
      * 是否**在线后端**（讯飞 / OpenAI 兼容 / 阿里百炼 / 腾讯云 / Azure / 百度 / Deepgram）。
      * 单次音频都有 60 秒级上限，到点必须自动收尾（见 `JinnIme.autoStopDelayMs`）；
-     * 自建服务端按连接持有缓冲，可以长跑。
+     * 自建服务端与本地离线模型不走在线配额限流。
      */
-    fun isOnline(raw: String?): Boolean = of(raw) != CAPS
+    fun isOnline(raw: String?): Boolean {
+        val v = of(raw)
+        return v != CAPS && v != LOCAL
+    }
 }
 
 /**
@@ -74,6 +79,8 @@ internal const val MAX_BACKUP_STRING_CHARS = 64 * 1024
  * 配置存储。只暴露真正需要用户改的项，其余走协议默认值。
  */
 class Prefs(private val appContext: Context) {
+
+    internal val context: Context get() = appContext.applicationContext
 
     private val sp = appContext.applicationContext
         .getSharedPreferences("jinn_inputmethod", Context.MODE_PRIVATE)
@@ -1159,8 +1166,25 @@ class Prefs(private val appContext: Context) {
 
         VoiceBackend.DEEPGRAM -> deepgramApiKey.cleanCredential().isNotEmpty()
 
+        VoiceBackend.LOCAL -> LocalAsrManager.isReady(appContext, localAsrModel)
+
         else -> isValidHost(host)
     }
+
+    /** 本地离线语音模型目录 ID（位于 `noBackupFilesDir/offline_asr/models/`） */
+    var localAsrModel: String
+        get() = strOr(KEY_LOCAL_ASR_MODEL, "").orEmpty().trim()
+        set(value) = sp.edit { putString(KEY_LOCAL_ASR_MODEL, LocalAsrManager.sanitizeId(value)) }
+
+    /** 本地离线语音 CPU 推理线程数（1..4，默认 2） */
+    var localAsrThreads: Int
+        get() = intOr(KEY_LOCAL_ASR_THREADS, DEFAULT_LOCAL_ASR_THREADS).coerceIn(1, 4)
+        set(value) = sp.edit { putInt(KEY_LOCAL_ASR_THREADS, value.coerceIn(1, 4)) }
+
+    /** 本地离线语音提示语种（空串=自动，供 SenseVoice / Whisper 等多语种模型使用） */
+    var localAsrLang: String
+        get() = strOr(KEY_LOCAL_ASR_LANG, "").orEmpty().trim()
+        set(value) = sp.edit { putString(KEY_LOCAL_ASR_LANG, value.trim().take(16)) }
 
     /**
      * 拼接后的 WebSocket 地址。
@@ -1967,8 +1991,11 @@ class Prefs(private val appContext: Context) {
         put(KEY_USE_TRADITIONAL, useTraditional)
         put(KEY_FUZZY_PINYIN, fuzzyPinyinMask)
         put(KEY_VOICE_INPUT, voiceInputEnabled)
-        // 后端选择是用户偏好（caps / xf），换机必须带走；默认 caps 与缺键回落同值，故不套守卫
+        // 后端选择是用户偏好（caps / xf / ... / local），换机必须带走；默认 caps 与缺键回落同值，故不套守卫
         put(KEY_VOICE_BACKEND, voiceBackend)
+        put(KEY_LOCAL_ASR_MODEL, localAsrModel)
+        put(KEY_LOCAL_ASR_THREADS, localAsrThreads)
+        put(KEY_LOCAL_ASR_LANG, localAsrLang)
         put(KEY_TRANSLATE_ENABLED, translateEnabled)
         // ⚠ 这两个键只在**用户真的设置过**时才导出（2026-10-03，L-537）：`translateProvider`
         // 的 getter 在键缺失时按「谁有凭据」逐家推导、`translateTarget` 会回落默认 ⇒ 无条件导出
@@ -2247,6 +2274,9 @@ class Prefs(private val appContext: Context) {
                 KEY_VOICE_INPUT -> asBool(v)?.let { voiceInputEnabled = it; ok() } ?: bad(key)
                 // 未知后端取值由 setter 的 VoiceBackend.of 归一回 caps
                 KEY_VOICE_BACKEND -> asString(v)?.let { voiceBackend = it; ok() } ?: bad(key)
+                KEY_LOCAL_ASR_MODEL -> asString(v)?.let { localAsrModel = it; ok() } ?: bad(key)
+                KEY_LOCAL_ASR_THREADS -> asInt(v)?.let { localAsrThreads = it; ok() } ?: bad(key)
+                KEY_LOCAL_ASR_LANG -> asString(v)?.let { localAsrLang = it; ok() } ?: bad(key)
                 KEY_TRANSLATE_ENABLED -> asBool(v)?.let { translateEnabled = it; ok() } ?: bad(key)
                 // 三个枚举型取值都走 setter 里的 of() 归一：脏备份（未知 id / 未知语言）不会带进运行期
                 KEY_TRANSLATE_PROVIDER -> asString(v)?.let { translateProvider = it; ok() } ?: bad(key)
@@ -2712,6 +2742,10 @@ class Prefs(private val appContext: Context) {
          * 见 [VoiceBackend]。
          */
         private const val KEY_VOICE_BACKEND = "voice_backend"
+        private const val KEY_LOCAL_ASR_MODEL = "local_asr_model"
+        private const val KEY_LOCAL_ASR_THREADS = "local_asr_threads"
+        private const val KEY_LOCAL_ASR_LANG = "local_asr_lang"
+        const val DEFAULT_LOCAL_ASR_THREADS = 2
 
         /** 讯飞听写三件凭据（加密落盘，见 [readCredential]） */
         private const val KEY_XF_APP_ID = "xf_app_id"

@@ -197,16 +197,22 @@ class VoiceSettingsPageTest {
             "edit_baidu_secret_key", "edit_baidu_dev_pid", "check_baidu_show",
             "card_deepgram_credentials", "text_deepgram_desc", "edit_deepgram_api_key",
             "edit_deepgram_model", "edit_deepgram_language", "check_deepgram_show",
+            // 2026-12-04：本地完全离线模型卡（第九个后端）
+            "card_local_asr", "text_local_asr_desc", "text_local_runtime_status",
+            "btn_local_download_runtime", "btn_local_import_runtime",
+            "text_local_model_status", "spinner_local_model",
+            "btn_local_download_model", "btn_local_import_model",
+            "spinner_local_threads", "spinner_local_lang", "btn_local_delete_model",
             // 2026-11-01：总开关标题（文案由常量下发）+ 语音测试卡
             "text_voice_master_title", "label_voice_test", "card_voice_test",
             "edit_voice_test", "btn_voice_test", "text_voice_test_result",
         )) {
             assertTrue("新页布局缺少 @+id/$id", "@+id/$id" in layout)
         }
-        // 两个下拉必须带「用户没碰过就不覆盖」的探针（BUG.md L-821）；第三个是识别后端
+        // 六个下拉必须带「用户没碰过就不覆盖」的探针（BUG.md L-821）
         assertEquals(
-            "语言 / 默认键盘样式 / 识别后端必须都用 UserAwareSpinner",
-            3, Regex("""<com\.jinn\.inputmethod\.UserAwareSpinner\b""").findAll(layout).count(),
+            "语音页的 6 个下拉必须都用 UserAwareSpinner",
+            6, Regex("""<com\.jinn\.inputmethod\.UserAwareSpinner\b""").findAll(layout).count(),
         )
 
         val code = TestSources.codeSource("VoiceSettingsActivity.kt")
@@ -628,8 +634,8 @@ class VoiceSettingsPageTest {
                 apply,
         )
         assertEquals(
-            "八张配置卡必须逐张按后端切（少一张就会出现两张同显或全藏）",
-            8, Regex("""\.visibility = if \(enabled && backend == VoiceBackend\.\w+\)""").findAll(apply).count(),
+            "九张配置卡必须逐张按后端切（少一张就会出现两张同显或全藏）",
+            9, Regex("""\.visibility = if \(enabled && backend == VoiceBackend\.\w+\)""").findAll(apply).count(),
         )
         val blocks = TestSources.blockAfter(code, "private fun applyVoiceBlocksVisibility")
         assertTrue("后端选择卡也要随总开关隐藏（关掉语音就没有可配的后端）", "cardVoiceBackend.visibility = visibility" in blocks)

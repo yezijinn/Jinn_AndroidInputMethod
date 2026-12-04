@@ -119,7 +119,8 @@ class PrefsBackupCoverageTest {
         //                       后两个是派生缓存、刻意不进包）+ Deepgram 3 键（Key / 模型 / 语言）
         // 2026-11-22 起 131 → 132：新增自造词组开关 1 键（换机保留开关）
         // 2026-12-04 起 132 → 133：新增 9 键全拼布局开关 1 键（t9_quanpin，换机保留）
-        assertEquals("提取到的键常量应是 133 个（改键数请同步本断言）", 133, keyConstants.size)
+        // 2026-12-04 起 133 → 136：新增本地离线语音模型 3 键（模型 ID / 线程数 / 语种提示）
+        assertEquals("提取到的键常量应是 136 个（改键数请同步本断言）", 136, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -279,6 +280,9 @@ class PrefsBackupCoverageTest {
             "KEY_BAIDU_DEV_PID" to "asInt(v)",
             "KEY_DEEPGRAM_MODEL" to "asString(v)",
             "KEY_DEEPGRAM_LANGUAGE" to "asString(v)",
+            "KEY_LOCAL_ASR_MODEL" to "asString(v)",
+            "KEY_LOCAL_ASR_THREADS" to "asInt(v)",
+            "KEY_LOCAL_ASR_LANG" to "asString(v)",
         )
         for ((key, tool) in pairs) {
             assertTrue(

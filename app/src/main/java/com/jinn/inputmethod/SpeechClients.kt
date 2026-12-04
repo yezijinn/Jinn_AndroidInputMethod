@@ -26,6 +26,7 @@ object SpeechClients {
         VoiceBackend.AZURE -> AzureAsrClient(prefs, onState, onMessage)
         VoiceBackend.BAIDU -> BaiduAsrClient(prefs, onState, onMessage)
         VoiceBackend.DEEPGRAM -> DeepgramAsrClient(prefs, onState, onMessage)
+        VoiceBackend.LOCAL -> LocalAsrClient(prefs, onState, onMessage)
         else -> AsrClient(prefs, onState, onMessage)
     }
 }

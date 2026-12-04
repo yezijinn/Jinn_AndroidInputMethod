@@ -153,6 +153,8 @@ dependencies {
     // 词库解压：词库以 xz 存放（28.0MB → 8.0MB，比 deflate 再省 22%，APK 体积随之下降约 20%），
     // 加载时流式解压、无需落地磁盘，实测解压约 0.6s 且发生在后台加载线程。
     implementation("org.tukaani:xz:1.9")
+    // 离线语音开源模型包解压（.tar.bz2）：零传递运行时依赖，R8 裁剪后仅保留 BZip2 与 Tar 流
+    implementation("org.apache.commons:commons-compress:1.21")
 
     // ── 本地单元测试（src/test/，JVM，无需设备） ──
     testImplementation("junit:junit:4.13.2")
