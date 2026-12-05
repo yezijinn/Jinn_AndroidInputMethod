@@ -371,6 +371,15 @@ class SearchPanelView(context: Context) : LinearLayout(context) {
         if (cur.isNotEmpty()) cur.clear()
     }
 
+    /** 键盘输入路由：对搜索框末尾算式就地求值并替换 */
+    fun calculateSearch() {
+        val cur = editSearch.text ?: return
+        val match = SimpleCalculator.evaluateTrailing(cur.toString()) ?: return
+        val start = (cur.length - match.exprLength).coerceAtLeast(0)
+        cur.replace(start, cur.length, match.result)
+        editSearch.setSelection(cur.length)
+    }
+
     private fun handleItemClick(item: ClipboardDb.Item) {
         if (isPasting) return
         isPasting = true

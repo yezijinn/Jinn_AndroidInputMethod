@@ -92,6 +92,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         fun onBackspace()
         /** 删除键三击：清空已上屏的全部文本 */
         fun onDeleteAll()
+        /** 9 键数字键盘「计算」按钮：对光标前末尾四则算式求值并替换 */
+        fun onCalculateExpression() = Unit
         /**
          * 长按空格请求**开始录音**（26 键按住说话，不切页面）。
          *
@@ -387,9 +389,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 字母行高的覆盖值（px；[floatingStretch] 派生，null = 用用户键高） */
     private var letterRowHeightOverridePx: Int? = null
 
-    /** 底排（符号 / 数字 / 空格那一行）的自然高（px），首次拉伸时抓一次快照 */
-    private var bottomRowNaturalPx = 0
-
     /**
      * 参与悬浮拉伸的行数：字母三行（开着数字行就是四行）。
      *
@@ -538,13 +537,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private fun bottomRowView(): View? = keyboardBody.getChildAt(1)
 
-    private fun bottomRowNaturalHeightPx(): Int {
-        if (bottomRowNaturalPx <= 0) {
-            val row = bottomRowView() ?: return 0
-            bottomRowNaturalPx = row.layoutParams?.height?.takeIf { it > 0 } ?: row.measuredHeight
-        }
-        return bottomRowNaturalPx
-    }
+    private fun bottomRowNaturalHeightPx(): Int =
+        (prefs.bottomHeightDp * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     /**
      * 展开态排数：候选量、栏宽估列与「可用高度允许的排数」三者夹取。
@@ -2164,9 +2158,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
         applyKeyInsets(btnShift)
         applyKeyInsets(btnBackspace)
         applyLetterRowHeight(p.keyHeightDp, density)
+        applyBottomRowHeight(p.bottomHeightDp, density)
         styleNineKeyPads()
         val desc = "圆角=${KeyAppearance.formatDp(p.keyCornerDp)} 间隙=${KeyAppearance.formatDp(p.keyGapDp)}" +
-            " 键高=${KeyAppearance.formatDp(p.keyHeightDp)}"
+            " 键高=${KeyAppearance.formatDp(p.keyHeightDp)} 底栏=${KeyAppearance.formatDp(p.bottomHeightDp)}"
         if (desc != lastAppearanceDesc) {
             lastAppearanceDesc = desc
             Diagnostics.i(TAG, "键盘外观: $desc")
@@ -2205,6 +2200,17 @@ class PinyinKeyboardView @JvmOverloads constructor(
         if (rows < expected) {
             Diagnostics.w(TAG, "键高: 只找到 $rows 行键区（预期 $expected）")
         }
+    }
+
+    /** 底栏（符号 / 数字 / 空格 / 回车行）高度，支持悬浮拉伸倍率 */
+    private fun applyBottomRowHeight(bottomHeightDp: Float, density: Float) {
+        val row = bottomRowView() ?: return
+        val base = (bottomHeightDp * density).roundToInt().coerceAtLeast(1)
+        val px = floatingStretch?.let { (base * it).roundToInt() } ?: base
+        row.layoutParams = (row.layoutParams ?: LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            px,
+        )).apply { height = px }
     }
 
     /**
@@ -5971,6 +5977,14 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
             onBackspaceStep = { deleteOne() },
+            onCalculate = {
+                if (isPanelSearch()) {
+                    searchPanel?.calculateSearch()
+                } else {
+                    commitComposing()
+                    listener?.onCalculateExpression()
+                }
+            },
             onEnterKey = {
                 if (isPanelSearch()) hideSearchPanel() else listener?.onEnter()
             },

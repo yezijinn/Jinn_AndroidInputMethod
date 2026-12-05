@@ -21,6 +21,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * 构建带圆角、内缩间隙与按压水波纹的键盘按键背景（与 `PinyinKeyboardView.buildKeyBackground` 同款）。
@@ -109,113 +111,135 @@ internal fun attachRepeatBackspaceTouch(
 }
 
 /**
- * 需求 2：大号九宫格数字键盘（5 列 × 4 行，总高等于 3 行字母区高度）。
+ * 需求 2：大号九宫格数字键盘（左列 5 符号 + 中间 3×4 数字 + 右列 5 功能，总高等于 3 行字母区高度）。
  * 26 键全拼、8 套双拼、9 键全拼共用同一数字面板，与拼音方案无关。
  */
 internal class DigitNumpadView(
     context: Context,
     private val onCommitDigit: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
+    private val onCalculate: () -> Unit,
     private val onEnterKey: () -> Unit,
     private val onBackToLetter: () -> Unit,
 ) : LinearLayout(context) {
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var stopBackspace: (() -> Unit)? = null
-    private val symbolButtons = ArrayList<TextView>(4)
+    private val symbolButtons = ArrayList<TextView>(5)
     private val digitButtons = ArrayList<TextView>(12)
     private lateinit var btnBackspace: TextView
+    private lateinit var btnCalc: TextView
     private lateinit var btnSpace: TextView
     private lateinit var btnEnter: TextView
     private lateinit var btnBack: TextView
-    private val rowViews = ArrayList<LinearLayout>(4)
+    private val leftRows = ArrayList<TextView>(5)
+    private val centerRows = ArrayList<LinearLayout>(4)
+    private val rightRows = ArrayList<TextView>(5)
 
     init {
-        orientation = VERTICAL
+        orientation = HORIZONTAL
         val padH = (4 * resources.displayMetrics.density).toInt()
         setPadding(padH, 0, padH, 0)
 
-        val rows = listOf(
-            listOf("+", "1", "2", "3", "⌫"),
-            listOf("-", "4", "5", "6", "空格"),
-            listOf("*", "7", "8", "9", "回车"),
-            listOf("/", ".", "0", ":", "返回"),
-        )
-        for ((rIdx, rowLabels) in rows.withIndex()) {
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
-            for ((cIdx, label) in rowLabels.withIndex()) {
-                val weight = when (cIdx) {
-                    0 -> 0.85f
-                    4 -> 0.95f
-                    else -> 1.2f
+        val leftCol = LinearLayout(context).apply { orientation = VERTICAL }
+        for (sym in listOf("+", "-", "*", "/", "@")) {
+            val tv = createKeyView(sym, sym).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
+                setOnClickListener {
+                    KeyFeedback.fire(TapSound.G_DIGIT)
+                    onCommitDigit(sym)
                 }
-                val tv = TextView(context).apply {
-                    text = label
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = when (label) {
-                        "⌫" -> "删除"
-                        "空格" -> "空格"
-                        "回车" -> "回车"
-                        "返回" -> "返回字母键盘"
-                        else -> label
-                    }
-                }
-                when {
-                    cIdx == 0 -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
-                        tv.setOnClickListener {
-                            KeyFeedback.fire(TapSound.G_DIGIT)
-                            onCommitDigit(label)
-                        }
-                        symbolButtons.add(tv)
-                    }
-                    cIdx in 1..3 -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 21f)
-                        tv.typeface = Typeface.DEFAULT_BOLD
-                        tv.setOnClickListener {
-                            KeyFeedback.fire(TapSound.G_DIGIT)
-                            onCommitDigit(label)
-                        }
-                        digitButtons.add(tv)
-                    }
-                    rIdx == 0 -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-                        stopBackspace = attachRepeatBackspaceTouch(tv, uiHandler, onBackspaceStep)
-                        btnBackspace = tv
-                    }
-                    rIdx == 1 -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-                        tv.setOnClickListener {
-                            KeyFeedback.fire(TapSound.G_TEXT)
-                            onCommitDigit(" ")
-                        }
-                        btnSpace = tv
-                    }
-                    rIdx == 2 -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-                        tv.setOnClickListener {
-                            KeyFeedback.fire(TapSound.G_FUNC)
-                            onEnterKey()
-                        }
-                        btnEnter = tv
-                    }
-                    else -> {
-                        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-                        tv.typeface = Typeface.DEFAULT_BOLD
-                        tv.setOnClickListener {
-                            KeyFeedback.fire(TapSound.G_FUNC)
-                            onBackToLetter()
-                        }
-                        btnBack = tv
-                    }
-                }
-                row.addView(tv, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight))
             }
-            rowViews.add(row)
-            addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+            symbolButtons.add(tv)
+            leftRows.add(tv)
+            leftCol.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        }
+        addView(leftCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f))
+
+        val centerCol = LinearLayout(context).apply { orientation = VERTICAL }
+        val digitRows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf(".", "0", ":"),
+        )
+        for (rowLabels in digitRows) {
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            for (label in rowLabels) {
+                val tv = createKeyView(label, label).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 21f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setOnClickListener {
+                        KeyFeedback.fire(TapSound.G_DIGIT)
+                        onCommitDigit(label)
+                    }
+                }
+                digitButtons.add(tv)
+                row.addView(tv, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            centerRows.add(row)
+            centerCol.addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        }
+        addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3.60f))
+
+        val rightCol = LinearLayout(context).apply { orientation = VERTICAL }
+        btnBackspace = createKeyView("⌫", "删除").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
+            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+        }
+        btnCalc = createKeyView("计算", "计算").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_FUNC)
+                onCalculate()
+            }
+        }
+        btnSpace = createKeyView("空格", "空格").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_TEXT)
+                onCommitDigit(" ")
+            }
+        }
+        btnEnter = createKeyView("回车", "回车").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_FUNC)
+                onEnterKey()
+            }
+        }
+        btnBack = createKeyView("返回", "返回字母键盘").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_FUNC)
+                onBackToLetter()
+            }
+        }
+        for (tv in listOf(btnBackspace, btnCalc, btnSpace, btnEnter, btnBack)) {
+            rightRows.add(tv)
+            rightCol.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        }
+        addView(rightCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f))
+    }
+
+    private fun createKeyView(label: String, desc: String): TextView = TextView(context).apply {
+        text = label
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        isClickable = true
+        isFocusable = true
+        contentDescription = desc
+    }
+
+    private fun distributeHeights(views: List<View>, totalHeightPx: Int) {
+        val count = views.size.coerceAtLeast(1)
+        val baseH = (totalHeightPx / count).coerceAtLeast(1)
+        val extra = totalHeightPx - baseH * count
+        for ((i, v) in views.withIndex()) {
+            val h = baseH + if (i < extra) 1 else 0
+            v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
         }
     }
 
@@ -226,18 +250,16 @@ internal class DigitNumpadView(
         insetPx: Int,
         keyFaceAlpha: Float,
     ) {
-        val baseRowH = (totalHeightPx / 4).coerceAtLeast(1)
-        val extra = totalHeightPx - baseRowH * 4
-        for ((i, row) in rowViews.withIndex()) {
-            val h = baseRowH + if (i < extra) 1 else 0
-            row.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
-        }
+        distributeHeights(leftRows, totalHeightPx)
+        distributeHeights(centerRows, totalHeightPx)
+        distributeHeights(rightRows, totalHeightPx)
 
         val ripple = context.getColor(R.color.key_ripple)
         val digitFill = KeyTransparency.withAlpha(skinToken(skin.keyFill, R.color.kb_key), keyFaceAlpha)
         val funcFill = KeyTransparency.withAlpha(skinToken(skin.functionFill, R.color.key_bg), keyFaceAlpha)
         val digitText = skinToken(skin.glyph, R.color.kb_key_text)
         val funcText = skinToken(skin.functionGlyph, R.color.text_primary)
+        val accentText = skinToken(skin.accent, R.color.accent)
         val redText = skinToken(skin.hintRed, R.color.kb_key_hint_red)
 
         for (tv in digitButtons) {
@@ -252,6 +274,8 @@ internal class DigitNumpadView(
             tv.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
             tv.setTextColor(funcText)
         }
+        btnCalc.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
+        btnCalc.setTextColor(accentText)
         btnBack.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
         btnBack.setTextColor(redText)
     }
@@ -271,6 +295,128 @@ internal class DigitNumpadView(
     }
 
     private fun skinToken(override: Int?, tokenRes: Int): Int = skinColor(context, override, tokenRes)
+}
+
+/**
+ * 9 键数字键盘「计算」按钮使用的轻量四则运算求值器（支持 `+ - * × / ÷`、小数、括号与一元正负号）。
+ */
+internal object SimpleCalculator {
+
+    data class EvalMatch(val exprLength: Int, val result: String)
+
+    fun evaluateTrailing(beforeCursor: CharSequence): EvalMatch? {
+        if (beforeCursor.isEmpty()) return null
+        var start = beforeCursor.length
+        while (start > 0 && isExprChar(beforeCursor[start - 1])) {
+            start--
+        }
+        while (start < beforeCursor.length && beforeCursor[start].isWhitespace()) {
+            start++
+        }
+        if (start >= beforeCursor.length) return null
+        val expr = beforeCursor.subSequence(start, beforeCursor.length).toString()
+        val result = evaluate(expr) ?: return null
+        return EvalMatch(beforeCursor.length - start, result)
+    }
+
+    fun evaluate(rawExpr: String): String? {
+        val cleaned = rawExpr.trim().removeSuffix("=").trim()
+        if (cleaned.isEmpty()) return null
+        val parser = Parser(cleaned)
+        val value = parser.parseExpression() ?: return null
+        if (!parser.isAtEnd()) return null
+        val normalized = value.stripTrailingZeros()
+        return if (normalized.compareTo(BigDecimal.ZERO) == 0) "0" else normalized.toPlainString()
+    }
+
+    private fun isExprChar(c: Char): Boolean =
+        c in '0'..'9' || c == '.' || c == '+' || c == '-' || c == '*' || c == '/' ||
+            c == '×' || c == '÷' || c == '(' || c == ')' || c == '=' || c == ' '
+
+    private class Parser(private val s: String) {
+        private var pos = 0
+
+        fun isAtEnd(): Boolean {
+            skipSpaces()
+            return pos >= s.length
+        }
+
+        fun parseExpression(): BigDecimal? {
+            var left = parseTerm() ?: return null
+            while (true) {
+                skipSpaces()
+                val op = peek() ?: break
+                if (op != '+' && op != '-') break
+                pos++
+                val right = parseTerm() ?: return null
+                left = if (op == '+') left.add(right) else left.subtract(right)
+            }
+            return left
+        }
+
+        private fun parseTerm(): BigDecimal? {
+            var left = parseFactor() ?: return null
+            while (true) {
+                skipSpaces()
+                val op = peek() ?: break
+                if (op != '*' && op != '×' && op != '/' && op != '÷') break
+                pos++
+                val right = parseFactor() ?: return null
+                left = if (op == '*' || op == '×') {
+                    left.multiply(right)
+                } else {
+                    if (right.compareTo(BigDecimal.ZERO) == 0) return null
+                    left.divide(right, 10, RoundingMode.HALF_UP)
+                }
+            }
+            return left
+        }
+
+        private fun parseFactor(): BigDecimal? {
+            skipSpaces()
+            val c = peek() ?: return null
+            if (c == '+') {
+                pos++
+                return parseFactor()
+            }
+            if (c == '-') {
+                pos++
+                return parseFactor()?.negate()
+            }
+            if (c == '(') {
+                pos++
+                val inner = parseExpression() ?: return null
+                skipSpaces()
+                if (peek() != ')') return null
+                pos++
+                return inner
+            }
+            val start = pos
+            var hasDigit = false
+            var dots = 0
+            while (pos < s.length) {
+                val ch = s[pos]
+                if (ch in '0'..'9') {
+                    hasDigit = true
+                    pos++
+                } else if (ch == '.') {
+                    dots++
+                    if (dots > 1) return null
+                    pos++
+                } else {
+                    break
+                }
+            }
+            if (!hasDigit) return null
+            return runCatching { BigDecimal(s.substring(start, pos)) }.getOrNull()
+        }
+
+        private fun skipSpaces() {
+            while (pos < s.length && s[pos].isWhitespace()) pos++
+        }
+
+        private fun peek(): Char? = if (pos < s.length) s[pos] else null
+    }
 }
 
 /**
