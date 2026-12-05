@@ -14,9 +14,11 @@
     android:background="?android:attr/selectableItemBackground"
     android:ellipsize="end"
     android:gravity="center_vertical"
-    android:maxLines="1"
-    android:minHeight="44dp"
+    android:maxLines="2"
+    android:minHeight="46dp"
     android:paddingStart="16dp"
     android:paddingEnd="16dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
     android:textColor="@color/text_primary"
-    android:textSize="15sp" />
+    android:textSize="14sp" />

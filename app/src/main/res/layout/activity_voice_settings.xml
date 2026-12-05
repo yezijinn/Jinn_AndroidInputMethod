@@ -63,33 +63,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
-                style="@style/SectionTitle"
-                android:id="@+id/label_voice_server"
-                android:layout_height="wrap_content" />
-
-            <!-- 识别后端：自建 CapsWriter / 讯飞在线。选中哪个，下面就只显示它那张配置卡
-                 （NAS 地址卡 vs 讯飞三件凭据卡，见 VoiceSettingsActivity.applyBackendVisibility）。
-                 该卡随总开关隐藏（关掉语音就没有可配的后端）。 -->
-            <LinearLayout
-                style="@style/SettingsCard"
-                android:id="@+id/card_voice_backend">
-
-                <TextView
-                    style="@style/SettingsLabel"
-                    android:id="@+id/label_voice_backend"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <com.jinn.inputmethod.UserAwareSpinner
-                    style="@style/SettingsField"
-                    android:id="@+id/spinner_voice_backend"
-                    android:layout_width="match_parent"
-                    android:spinnerMode="dropdown" />
-            </LinearLayout>
-
-            <!-- 语音输入总开关：默认关闭；关闭时语音完全沉寂（不建实例、长按空格无效），
-                 下面两张卡都随它显隐。开关变更需重启输入法进程才生效。 -->
+            <!-- 语音输入总开关置顶：关闭时其余配置卡整块隐藏，入口一目了然 -->
             <LinearLayout
                 style="@style/SettingsCard"
                 android:id="@+id/card_voice_master">
@@ -101,12 +75,11 @@
                     android:orientation="horizontal">
 
                     <TextView
+                        style="@style/SettingsFieldTitle"
                         android:id="@+id/text_voice_master_title"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
+                        android:layout_weight="1" />
 
                     <Switch
                         android:id="@+id/switch_voice_input"
@@ -124,7 +97,7 @@
                     android:text="@string/settings_voice_input_desc" />
             </LinearLayout>
 
-            <!-- 授权麦克风：状态 + 单个授权按钮（随总开关整体隐藏） -->
+            <!-- 授权麦克风：已授权时仅留紧凑状态行，未授权才展开授权按钮 -->
             <LinearLayout
                 style="@style/SettingsCard"
                 android:id="@+id/card_mic_permission">
@@ -133,7 +106,6 @@
                     android:id="@+id/text_mic_state"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
                     android:text="@string/settings_grant_mic"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
@@ -142,7 +114,31 @@
                     style="@style/SettingsButton"
                     android:id="@+id/btn_grant"
                     android:layout_width="match_parent"
+                    android:layout_marginTop="6dp"
                     android:text="@string/settings_grant_mic" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/SectionTitle"
+                android:id="@+id/label_voice_server"
+                android:layout_height="wrap_content" />
+
+            <!-- 识别方式：本地离线 / 自建 / 云服务（选中后仅展开对应配置卡） -->
+            <LinearLayout
+                style="@style/SettingsCard"
+                android:id="@+id/card_voice_backend">
+
+                <TextView
+                    style="@style/SettingsLabel"
+                    android:id="@+id/label_voice_backend"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <com.jinn.inputmethod.UserAwareSpinner
+                    style="@style/SettingsField"
+                    android:id="@+id/spinner_voice_backend"
+                    android:layout_width="match_parent"
+                    android:spinnerMode="dropdown" />
             </LinearLayout>
 
             <!-- 服务端：地址 + 端口 + 固定 / 语言 + 默认键盘样式 / 提示词 / 识别选项 -->
@@ -613,12 +609,61 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
+                <!-- 高可见性下载/导入进度条区（置顶显示，避免滚到底部才看到反馈） -->
+                <LinearLayout
+                    android:id="@+id/layout_local_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:padding="8dp"
+                    android:background="@color/card_stroke"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/SettingsFieldTitle"
+                            android:id="@+id/text_local_progress"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
+
+                        <Button
+                            style="@style/SettingsButton"
+                            android:id="@+id/btn_local_cancel_task"
+                            android:layout_width="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:minWidth="64dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <ProgressBar
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:id="@+id/progress_local_task"
+                        android:layout_width="match_parent"
+                        android:layout_height="6dp"
+                        android:layout_marginTop="6dp"
+                        android:max="100"
+                        android:progressTint="@color/accent"
+                        android:indeterminateTint="@color/accent"
+                        android:visibility="gone" />
+                </LinearLayout>
+
                 <TextView
-                    style="@style/CardHint"
                     android:id="@+id/text_local_runtime_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -643,17 +688,25 @@
                         android:layout_weight="1" />
                 </LinearLayout>
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@color/card_stroke" />
+
                 <TextView
-                    style="@style/CardHint"
                     android:id="@+id/text_local_model_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp" />
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
 
                 <com.jinn.inputmethod.UserAwareSpinner
                     style="@style/SettingsField"
                     android:id="@+id/spinner_local_model"
                     android:layout_width="match_parent"
+                    android:layout_marginTop="4dp"
                     android:spinnerMode="dropdown" />
 
                 <LinearLayout
@@ -708,21 +761,7 @@
                     style="@style/SettingsButton"
                     android:id="@+id/btn_local_delete_model"
                     android:layout_width="match_parent"
-                    android:layout_marginTop="6dp" />
-
-                <TextView
-                    style="@style/CardHint"
-                    android:id="@+id/text_local_progress"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:visibility="gone" />
-
-                <Button
-                    style="@style/SettingsButton"
-                    android:id="@+id/btn_local_cancel_task"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="4dp"
                     android:visibility="gone" />
             </LinearLayout>
 

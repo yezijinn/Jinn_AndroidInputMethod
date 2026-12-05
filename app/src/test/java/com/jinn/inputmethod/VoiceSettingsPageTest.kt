@@ -22,7 +22,7 @@ class VoiceSettingsPageTest {
     @Test
     fun `服务商目录的链接与分类必须自洽`() {
         val all = VoiceProviders.ALL
-        assertTrue("服务商目录少于 20 条（调研表要求尽可能齐全）：${all.size}", all.size >= 20)
+        assertEquals("仅收录已接入的 9 家语音识别服务（不放未接入云服务）", 9, all.size)
 
         for (p in all) {
             assertTrue("${p.id} 的文档地址必须 https：${p.docUrl}", p.docUrl.startsWith("https://"))
@@ -38,17 +38,6 @@ class VoiceSettingsPageTest {
         assertEquals(
             "URL 必须唯一（同一条文档不该挂两个名字）",
             all.size, all.map { it.docUrl }.toSet().size,
-        )
-        // 这两条实测原地址会 302，逐条探活后改成最终地址（其余 27 条原本就是 200）
-        assertEquals(
-            "Speechmatics 必须用最终地址（/introduction 会 302）",
-            "https://docs.speechmatics.com/",
-            all.first { it.id == "speechmatics" }.docUrl,
-        )
-        assertEquals(
-            "Gladia 必须用最终地址（根路径会跳转）",
-            "https://docs.gladia.io/chapters/introduction",
-            all.first { it.id == "gladia" }.docUrl,
         )
         // 每个分类至少一条：空分类会在页面上留下一个只有标题的空段
         for (category in VoiceProviders.CATEGORIES) {
@@ -197,9 +186,9 @@ class VoiceSettingsPageTest {
             "edit_baidu_secret_key", "edit_baidu_dev_pid", "check_baidu_show",
             "card_deepgram_credentials", "text_deepgram_desc", "edit_deepgram_api_key",
             "edit_deepgram_model", "edit_deepgram_language", "check_deepgram_show",
-            // 2026-12-04：本地完全离线模型卡（第九个后端）
-            "card_local_asr", "text_local_asr_desc", "text_local_runtime_status",
-            "btn_local_download_runtime", "btn_local_import_runtime",
+            // 2026-12-04：本地完全离线模型卡（第九个后端）+ 进度条区
+            "card_local_asr", "text_local_asr_desc", "layout_local_progress", "progress_local_task",
+            "text_local_runtime_status", "btn_local_download_runtime", "btn_local_import_runtime",
             "text_local_model_status", "spinner_local_model",
             "btn_local_download_model", "btn_local_import_model",
             "spinner_local_threads", "spinner_local_lang", "btn_local_delete_model",
@@ -352,12 +341,9 @@ class VoiceSettingsPageTest {
     fun `服务商目录默认只展开国内云且标题带条数与读屏`() {
         val code = TestSources.codeSource("VoiceSettingsActivity.kt")
 
-        // 默认只展开「国内云服务」：初始集合必须恰好由 CAT_CN 一个元素构造
+        // 默认全部收起，保持页面清爽（2026-12-05 精简）
         val decl = TestSources.lineOf(code, "expandedCategories: MutableSet<String> =")
-        assertTrue("默认展开集合必须只含 CAT_CN：$decl", "mutableSetOf(VoiceProviders.CAT_CN)" in decl)
-        for (other in listOf("CAT_INTL", "CAT_AGG", "CAT_SELF")) {
-            assertFalse("默认展开集合混进了 $other（默认只允许展开国内云服务）", other in decl)
-        }
+        assertTrue("默认展开集合必须为空（默认全部收起）：$decl", "mutableSetOf()" in decl)
 
         // 标题 = 方向标记 + 分类名 + 条数
         val titleText = TestSources.blockAfter(code, "private fun groupTitleText")
@@ -700,10 +686,9 @@ class VoiceSettingsPageTest {
             "app/src/main/res/layout/activity_voice_settings.xml",
         )
 
-        // 用户第 1 条：标题逐字（ASCII 双引号包住「语音输入转文字」，逗号在引号外）。
-        // 用 raw 串逐字比对声明那一行 —— 拼串或换引号都会当场变红
+        // 总开关标题已精简为「启用语音转文字」
         val decl = TestSources.lineOf(code, "const val TEXT_VOICE_MASTER_TITLE")
-        val expected = "const val TEXT_VOICE_MASTER_TITLE = \"启用\\\"语音输入转文字\\\",并连接对应服务器\""
+        val expected = "const val TEXT_VOICE_MASTER_TITLE = \"启用语音转文字\""
         assertEquals(expected, decl.trim())
         assertTrue(
             "标题没有下发到总开关那行 TextView",
