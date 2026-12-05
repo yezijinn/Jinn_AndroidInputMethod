@@ -301,6 +301,9 @@ class KeyAppearanceTest {
         assertEquals("6", SimpleCalculator.evaluate("2√9"))
         assertEquals("-3", SimpleCalculator.evaluate("-√9"))
         assertEquals("1.5", SimpleCalculator.evaluate("√2.25"))
+        assertEquals("2", SimpleCalculator.evaluate("2/3*3"))
+        assertEquals("1", SimpleCalculator.evaluate("1/3*3"))
+        assertEquals("2", SimpleCalculator.evaluate("√2*√2"))
         assertNull(SimpleCalculator.evaluate("√-4"))
         assertNull(SimpleCalculator.evaluate("5/0"))
         assertNull(SimpleCalculator.evaluate("12+"))
@@ -309,6 +312,24 @@ class KeyAppearanceTest {
         assertNotNull(trailing)
         assertEquals(6, trailing!!.exprLength)
         assertEquals("24", trailing.result)
+
+        val trailingEq = SimpleCalculator.evaluateTrailing("合计=12+3")
+        assertEquals(4, trailingEq?.exprLength)
+        assertEquals("15", trailingEq?.result)
+
+        val trailingNumPrefix = SimpleCalculator.evaluateTrailing("100 2+3")
+        assertEquals(3, trailingNumPrefix?.exprLength)
+        assertEquals("5", trailingNumPrefix?.result)
+
+        val trailingDot = SimpleCalculator.evaluateTrailing("完成.1+2")
+        assertEquals(3, trailingDot?.exprLength)
+        assertEquals("3", trailingDot?.result)
+
+        val trailingDash = SimpleCalculator.evaluateTrailing("item- 1+2")
+        assertEquals(3, trailingDash?.exprLength)
+        assertEquals("3", trailingDash?.result)
+
+        assertNull(SimpleCalculator.evaluateTrailing("1+2 "))
 
         val trailingSqrt = SimpleCalculator.evaluateTrailing("结果 √(9+16)")
         assertNotNull(trailingSqrt)

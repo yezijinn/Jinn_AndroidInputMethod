@@ -1298,6 +1298,12 @@ class VoiceSettingsActivity : ComponentActivity() {
             requestMic()
             return
         }
+        // 先将当前面板刚切换的后端/字段同步落盘，避免 800ms 防抖窗口内误测旧后端
+        autosaveHandler.removeCallbacks(autosaveRunnable)
+        if (!persistInputs()) {
+            textVoiceTestResult.text = TEXT_DIRTY
+            return
+        }
         btnVoiceTest.isEnabled = false
         textVoiceTestResult.text = TEXT_TEST_RUNNING
         Diagnostics.i(TAG, "startVoiceTest: 开始 backend=${prefs.voiceBackend}")

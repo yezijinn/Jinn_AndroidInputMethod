@@ -41,6 +41,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.CRC32
@@ -525,6 +526,17 @@ internal object LocalAsrManager {
 
     private val activeCall = AtomicReference<Call?>()
     private val modelEpochCounter = AtomicLong(0L)
+    private val installLock = Any()
+    private val activeInstalls = AtomicInteger(0)
+
+    private inline fun <T> withInstallLock(block: () -> T): T {
+        activeInstalls.incrementAndGet()
+        try {
+            synchronized(installLock) { return block() }
+        } finally {
+            activeInstalls.decrementAndGet()
+        }
+    }
 
     fun modelEpoch(): Long = modelEpochCounter.get()
 
@@ -548,14 +560,18 @@ internal object LocalAsrManager {
         }
     }
 
-    /** 清理上次异常中断或进程被杀残留的 `.tmp` / `.old` 目录。 */
+    /** 清理上次异常中断或进程被杀残留的 `.tmp` / `.old` 目录（安装进行中跳过，避免误删在途临时目录）。 */
     fun cleanupStaleTemps(context: Context) {
-        val dirs = listOf(File(rootDir(context), RUNTIME_DIR_NAME), modelsDir(context))
-        for (parent in dirs) {
-            if (!parent.isDirectory) continue
-            for (child in parent.listFiles().orEmpty()) {
-                if (child.name.endsWith(".tmp") || child.name.endsWith(".old")) {
-                    deleteRecursivelySafe(child)
+        if (activeInstalls.get() > 0) return
+        synchronized(installLock) {
+            if (activeInstalls.get() > 0) return
+            val dirs = listOf(File(rootDir(context), RUNTIME_DIR_NAME), modelsDir(context))
+            for (parent in dirs) {
+                if (!parent.isDirectory) continue
+                for (child in parent.listFiles().orEmpty()) {
+                    if (child.name.endsWith(".tmp") || child.name.endsWith(".old")) {
+                        deleteRecursivelySafe(child)
+                    }
                 }
             }
         }
@@ -724,22 +740,22 @@ internal object LocalAsrManager {
         context: Context,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
-    ): Result<Unit> {
-        val abi = pickSupportedAbi() ?: return Result.failure(IOException("不支持当前设备 CPU 架构"))
-        val destDir = runtimeDir(context, abi) ?: return Result.failure(IOException("无法确定运行库目录"))
+    ): Result<Unit> = withInstallLock {
+        val abi = pickSupportedAbi() ?: return@withInstallLock Result.failure(IOException("不支持当前设备 CPU 架构"))
+        val destDir = runtimeDir(context, abi) ?: return@withInstallLock Result.failure(IOException("无法确定运行库目录"))
         var lastError: Throwable? = null
         for ((idx, url) in RUNTIME_AAR_URLS.withIndex()) {
-            if (isCancelled()) return Result.failure(IOException("已取消"))
+            if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
             onProgress("正在连接镜像 ${idx + 1}/${RUNTIME_AAR_URLS.size}（$abi）…")
             val r = runCatching {
                 downloadAbiViaHttpRange(url, abi, destDir, isCancelled, onProgress)
             }
             if (r.isSuccess) {
                 File(destDir, "version.txt").writeText(RUNTIME_VERSION)
-                return Result.success(Unit)
+                return@withInstallLock Result.success(Unit)
             }
             val ex = r.exceptionOrNull()
-            if (isCancelled()) return Result.failure(IOException("已取消"))
+            if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
             Diagnostics.w(TAG, "Range 拉取运行库失败(mirror=${idx + 1}): ${ex?.message}")
             // Range 不支持时回退到整包流式解压
             if (ex is RangeNotSupportedException) {
@@ -753,14 +769,14 @@ internal object LocalAsrManager {
                 }
                 if (fb.isSuccess) {
                     File(destDir, "version.txt").writeText(RUNTIME_VERSION)
-                    return Result.success(Unit)
+                    return@withInstallLock Result.success(Unit)
                 }
                 lastError = fb.exceptionOrNull()
             } else {
                 lastError = ex
             }
         }
-        return Result.failure(lastError ?: IOException("下载运行库失败"))
+        Result.failure(lastError ?: IOException("下载运行库失败"))
     }
 
     /** 从本地 `.aar` 或 `.zip` 导入当前 ABI 的运行库 `.so`。 */
@@ -769,10 +785,10 @@ internal object LocalAsrManager {
         inputStream: InputStream,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
-    ): Result<Unit> {
-        val abi = pickSupportedAbi() ?: return Result.failure(IOException("不支持当前设备 CPU 架构"))
-        val destDir = runtimeDir(context, abi) ?: return Result.failure(IOException("无法确定运行库目录"))
-        return runCatching {
+    ): Result<Unit> = withInstallLock {
+        val abi = pickSupportedAbi() ?: return@withInstallLock Result.failure(IOException("不支持当前设备 CPU 架构"))
+        val destDir = runtimeDir(context, abi) ?: return@withInstallLock Result.failure(IOException("无法确定运行库目录"))
+        runCatching {
             extractRuntimeFromZipStream(inputStream, abi, destDir, isCancelled, onProgress)
             File(destDir, "version.txt").writeText("local")
         }
@@ -785,12 +801,12 @@ internal object LocalAsrManager {
         urls: List<String>,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
-    ): Result<InstalledLocalModel> {
+    ): Result<InstalledLocalModel> = withInstallLock {
         val cleanId = sanitizeId(modelId).ifEmpty { "model_${System.currentTimeMillis()}" }
         var lastError: Throwable? = null
         for ((idx, url) in urls.withIndex()) {
-            if (isCancelled()) return Result.failure(IOException("已取消"))
-            val safeUrl = validateDownloadUrl(url).getOrElse { return Result.failure(it) }
+            if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
+            val safeUrl = validateDownloadUrl(url).getOrElse { return@withInstallLock Result.failure(it) }
             onProgress("正在下载模型（源 ${idx + 1}/${urls.size}）…")
             val r = runCatching {
                 val req = Request.Builder().url(safeUrl).header("User-Agent", "JinnIME/1.0").build()
@@ -810,12 +826,12 @@ internal object LocalAsrManager {
                     extractAndInstallModel(context, cleanId, counting, isCancelled, onProgress)
                 }
             }
-            if (r.isSuccess) return r
-            if (isCancelled()) return Result.failure(IOException("已取消"))
+            if (r.isSuccess) return@withInstallLock r
+            if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
             lastError = r.exceptionOrNull()
             Diagnostics.w(TAG, "下载模型失败(src=${idx + 1}): ${lastError?.message}")
         }
-        return Result.failure(lastError ?: IOException("下载模型失败"))
+        Result.failure(lastError ?: IOException("下载模型失败"))
     }
 
     /** 从本地文件流导入模型包（支持 `.tar.bz2` / `.tar.gz` / `.tar` / `.zip`）。 */
@@ -825,9 +841,9 @@ internal object LocalAsrManager {
         inputStream: InputStream,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
-    ): Result<InstalledLocalModel> {
+    ): Result<InstalledLocalModel> = withInstallLock {
         val id = sanitizeId(displayName).ifEmpty { "custom_${System.currentTimeMillis()}" }
-        return runCatching {
+        runCatching {
             extractAndInstallModel(context, id, inputStream, isCancelled, onProgress)
         }
     }

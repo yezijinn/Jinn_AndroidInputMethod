@@ -5886,8 +5886,10 @@ class JinnIme : InputMethodService() {
         if (translateInFlight) cancelTranslate(notify = true)
         val connection = currentInputConnection ?: return
         guardHostCall("calculateExpression") {
-            val before = connection.getTextBeforeCursor(64, 0) ?: return@guardHostCall
+            val before = connection.getTextBeforeCursor(256, 0) ?: return@guardHostCall
             val match = SimpleCalculator.evaluateTrailing(before) ?: return@guardHostCall
+            // 算式触及 256 字符读取上限时可能被截断，放弃替换避免破坏前缀
+            if (before.length == 256 && match.exprLength == 256) return@guardHostCall
             connection.beginBatchEdit()
             try {
                 if (connection.deleteSurroundingText(match.exprLength, 0)) {
