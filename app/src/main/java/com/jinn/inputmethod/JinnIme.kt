@@ -1887,6 +1887,7 @@ class JinnIme : InputMethodService() {
                     guardHostCall("onBackspace(退格删除)") { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
                 }
                 override fun onDeleteAll() = deleteAllText()
+                override fun onCalculateExpression() = calculateExpression()
                 // ── 26 键空格长按 = 按住说话（2026-11-01） ──
                 // 原先是 `onVoiceRequested() → switchToVoiceKeyboard()`：长按直接把键盘切成语音页。
                 // 现在不切页面，录音结果直接落回当前输入框；`switchToVoiceKeyboard` 只剩
@@ -5877,6 +5878,24 @@ class JinnIme : InputMethodService() {
         if (ok) {
             // 返回值只代表请求被宿主接受，不等于文本已删净；日志不做结果断言。
             Diagnostics.i(TAG, "deleteAllText: 删除流程结束（只清光标前方；宿主返回值不代表已删净）")
+        }
+    }
+
+    /** 9 键数字键盘「计算」按钮：对光标前末尾四则算式求值并原地替换为结果 */
+    private fun calculateExpression() {
+        if (translateInFlight) cancelTranslate(notify = true)
+        val connection = currentInputConnection ?: return
+        guardHostCall("calculateExpression") {
+            val before = connection.getTextBeforeCursor(64, 0) ?: return@guardHostCall
+            val match = SimpleCalculator.evaluateTrailing(before) ?: return@guardHostCall
+            connection.beginBatchEdit()
+            try {
+                if (connection.deleteSurroundingText(match.exprLength, 0)) {
+                    connection.commitText(match.result, 1)
+                }
+            } finally {
+                connection.endBatchEdit()
+            }
         }
     }
 

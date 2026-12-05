@@ -120,7 +120,8 @@ class PrefsBackupCoverageTest {
         // 2026-11-22 起 131 → 132：新增自造词组开关 1 键（换机保留开关）
         // 2026-12-04 起 132 → 133：新增 9 键全拼布局开关 1 键（t9_quanpin，换机保留）
         // 2026-12-04 起 133 → 136：新增本地离线语音模型 3 键（模型 ID / 线程数 / 语种提示）
-        assertEquals("提取到的键常量应是 136 个（改键数请同步本断言）", 136, keyConstants.size)
+        // 2026-12-05 起 136 → 137：新增底栏高度 1 键（bottom_height_dp）
+        assertEquals("提取到的键常量应是 137 个（改键数请同步本断言）", 137, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -245,6 +246,7 @@ class PrefsBackupCoverageTest {
             // 键高 / 26 键大写 / 图库四键：这六项此前从未进过本表（BUG.md L-1148 的键集合断言
             // 一落地就报出来）；取值工具逐一核对过类型，与各自 setter 的语义一致。
             "KEY_KEY_HEIGHT_DP" to "asFloat(v)",
+            "KEY_BOTTOM_HEIGHT_DP" to "asFloat(v)",
             "KEY_KEY_LETTER_UPPERCASE" to "asBool(v)",
             // 数字行开关（26 键区第一行字母之上那排 1234567890，默认关）
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
@@ -641,6 +643,7 @@ class PrefsBackupCoverageTest {
             "KEY_KEY_CORNER_DP" to "key_corner_dp",
             "KEY_KEY_GAP_DP" to "key_gap_dp",
             "KEY_KEY_HEIGHT_DP" to "key_height_dp",
+            "KEY_BOTTOM_HEIGHT_DP" to "bottom_height_dp",
             "KEY_CANDIDATE_SPACING_DP" to "candidate_spacing_dp",
             "KEY_CANDIDATE_TEXT_SP" to "candidate_text_sp",
             "KEY_PINYIN_TEXT_SP" to "pinyin_text_sp",

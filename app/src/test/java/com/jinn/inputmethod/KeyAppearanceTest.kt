@@ -1,6 +1,8 @@
 package com.jinn.inputmethod
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
@@ -91,7 +93,11 @@ class KeyAppearanceTest {
         // 这里只钉常量本身。
         assertEquals(66f, KeyAppearance.DEFAULT_KEY_HEIGHT_DP, 0f)
         assertEquals(90f, KeyAppearance.MAX_KEY_HEIGHT_DP, 0f)
+        assertEquals(56f, KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP, 0f)
+        assertEquals(40f, KeyAppearance.MIN_BOTTOM_HEIGHT_DP, 0f)
+        assertEquals(84f, KeyAppearance.MAX_BOTTOM_HEIGHT_DP, 0f)
         assertTrue(KeyAppearance.DEFAULT_KEY_HEIGHT_DP in KeyAppearance.MIN_KEY_HEIGHT_DP..KeyAppearance.MAX_KEY_HEIGHT_DP)
+        assertTrue(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP in KeyAppearance.MIN_BOTTOM_HEIGHT_DP..KeyAppearance.MAX_BOTTOM_HEIGHT_DP)
         assertTrue(KeyAppearance.DEFAULT_CORNER_DP in KeyAppearance.MIN_CORNER_DP..KeyAppearance.MAX_CORNER_DP)
         assertTrue(KeyAppearance.DEFAULT_GAP_DP in KeyAppearance.MIN_GAP_DP..KeyAppearance.MAX_GAP_DP)
         assertTrue(KeyAppearance.DEFAULT_SPACING_DP in KeyAppearance.MIN_SPACING_DP..KeyAppearance.MAX_SPACING_DP)
@@ -100,6 +106,7 @@ class KeyAppearanceTest {
         assertEquals(KeyAppearance.DEFAULT_GAP_DP, KeyAppearance.clampGapDp(KeyAppearance.DEFAULT_GAP_DP), 0f)
         assertEquals(KeyAppearance.DEFAULT_SPACING_DP, KeyAppearance.clampSpacingDp(KeyAppearance.DEFAULT_SPACING_DP), 0f)
         assertEquals(KeyAppearance.DEFAULT_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(KeyAppearance.DEFAULT_KEY_HEIGHT_DP), 0f)
+        assertEquals(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP), 0f)
     }
 
     /**
@@ -115,6 +122,18 @@ class KeyAppearanceTest {
         assertEquals(50, KeyAppearance.SPACING_PROGRESS_MAX)
         // 键高定义域 40~90dp、步进 2 ⇒ (90-40)/2 = 25 格（2026-10-09 上界由 120 收到 90）
         assertEquals(25, KeyAppearance.KEY_HEIGHT_PROGRESS_MAX)
+        // 底栏高度定义域 40~84dp、步进 2 ⇒ (84-40)/2 = 22 格
+        assertEquals(22, KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX)
+        assertEquals(
+            KeyAppearance.MAX_BOTTOM_HEIGHT_DP,
+            KeyAppearance.bottomHeightProgressToDp(KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX),
+            0f,
+        )
+        assertEquals(
+            KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP,
+            KeyAppearance.bottomHeightProgressToDp(KeyAppearance.bottomHeightDpToProgress(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP)),
+            0f,
+        )
         assertEquals(
             KeyAppearance.MAX_CORNER_DP,
             KeyAppearance.cornerProgressToDp(KeyAppearance.CORNER_PROGRESS_MAX),
@@ -253,6 +272,7 @@ class KeyAppearanceTest {
             "keyCornerDp" to "KeyAppearance.clampCornerDp",
             "keyGapDp" to "KeyAppearance.clampGapDp",
             "keyHeightDp" to "KeyAppearance.clampKeyHeightDp",
+            "bottomHeightDp" to "KeyAppearance.clampBottomHeightDp",
             "candidateTextSp" to "CandidateText.clampSp",
             "candidateSpacingDp" to "KeyAppearance.clampSpacingDp",
             "pinyinTextSp" to "CandidateText.clampPinyinSp",
@@ -264,5 +284,29 @@ class KeyAppearanceTest {
                 ?: error("找不到 $prop 的 getter（改名 / 换了写法 ⇒ 同步本用例）")
             assertEquals("$prop 的读取侧必须钳位", clamp, getter)
         }
+    }
+
+    @Test
+    fun simpleCalculator_evaluatesArithmeticAndTrailingExpressions() {
+        assertEquals("24", SimpleCalculator.evaluate("12+3*4"))
+        assertEquals("60", SimpleCalculator.evaluate("(12+3)*4"))
+        assertEquals("2.5", SimpleCalculator.evaluate("10/4"))
+        assertEquals("0.3", SimpleCalculator.evaluate("0.1+0.2"))
+        assertEquals("3", SimpleCalculator.evaluate("-5+8"))
+        assertEquals("14", SimpleCalculator.evaluate("2*3+8="))
+        assertNull(SimpleCalculator.evaluate("5/0"))
+        assertNull(SimpleCalculator.evaluate("12+"))
+
+        val trailing = SimpleCalculator.evaluateTrailing("价格 12+3*4")
+        assertNotNull(trailing)
+        assertEquals(6, trailing!!.exprLength)
+        assertEquals("24", trailing.result)
+    }
+
+    @Test
+    fun digitNumpad_hasFiveSymbolsAndCalculateButton() {
+        val src = TestSources.codeSource("NineKeyBoards.kt")
+        assertTrue("左列应包含 5 个符号（含 @）", "listOf(\"+\", \"-\", \"*\", \"/\", \"@\")" in src)
+        assertTrue("右列应包含计算按钮", "createKeyView(\"计算\", \"计算\")" in src)
     }
 }

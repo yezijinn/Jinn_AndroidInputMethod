@@ -609,6 +609,15 @@ class Prefs(private val appContext: Context) {
         set(value) = sp.edit { putFloat(KEY_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(value)) }
 
     /**
+     * 底栏（符号 / 数字 / 空格 / 回车那一行）高度（dp），默认 56dp（与 `keyboard_pinyin.xml` 一致）。
+     */
+    var bottomHeightDp: Float
+        get() = KeyAppearance.clampBottomHeightDp(
+            floatOr(KEY_BOTTOM_HEIGHT_DP, KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP)
+        )
+        set(value) = sp.edit { putFloat(KEY_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(value)) }
+
+    /**
      * 拼音输入时 26 键是否**常显大写字母**（默认开）。
      *
      * 只改键面字形，不改上屏内容：按 A 键上屏的仍是小写 a（拼音串本来就是小写），
@@ -2121,6 +2130,7 @@ class Prefs(private val appContext: Context) {
         if (sp.contains(KEY_KEY_CORNER_DP)) put(KEY_KEY_CORNER_DP, keyCornerDp)
         if (sp.contains(KEY_KEY_GAP_DP)) put(KEY_KEY_GAP_DP, keyGapDp)
         if (sp.contains(KEY_KEY_HEIGHT_DP)) put(KEY_KEY_HEIGHT_DP, keyHeightDp)
+        if (sp.contains(KEY_BOTTOM_HEIGHT_DP)) put(KEY_BOTTOM_HEIGHT_DP, bottomHeightDp)
         put(KEY_KEY_LETTER_UPPERCASE, keyLetterUppercase)
         // 大写只生效一次 / 小写长按转大写：两个开关默认 false，缺键回落与显式同值，
         // 按既有口径不套「用户改过才导出」的守卫
@@ -2387,6 +2397,7 @@ class Prefs(private val appContext: Context) {
                 KEY_KEY_CORNER_DP -> asFloat(v)?.let { keyCornerDp = it; ok() } ?: bad(key)
                 KEY_KEY_GAP_DP -> asFloat(v)?.let { keyGapDp = it; ok() } ?: bad(key)
                 KEY_KEY_HEIGHT_DP -> asFloat(v)?.let { keyHeightDp = it; ok() } ?: bad(key)
+                KEY_BOTTOM_HEIGHT_DP -> asFloat(v)?.let { bottomHeightDp = it; ok() } ?: bad(key)
                 KEY_KEY_LETTER_UPPERCASE -> asBool(v)?.let { keyLetterUppercase = it; ok() } ?: bad(key)
                 KEY_NUMBER_ROW_ENABLED -> asBool(v)?.let { numberRowEnabled = it; ok() } ?: bad(key)
                 // 数字行文本：null（导出时未自定义）= 删键回落默认；脏 JSON 由 parse 归一，
@@ -2868,6 +2879,7 @@ class Prefs(private val appContext: Context) {
         private const val KEY_KEY_CORNER_DP = "key_corner_dp"
         private const val KEY_KEY_GAP_DP = "key_gap_dp"
         private const val KEY_KEY_HEIGHT_DP = "key_height_dp"
+        private const val KEY_BOTTOM_HEIGHT_DP = "bottom_height_dp"
         private const val KEY_KEY_LETTER_UPPERCASE = "key_letter_uppercase"
         private const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
 

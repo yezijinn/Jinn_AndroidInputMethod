@@ -184,6 +184,43 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <!-- 底栏高度：底部功能行（符号 / 数字 / 空格 / 回车）的高度。标题与数值由代码下发（strings.xml 默认禁改） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/label_bottom_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seek_bottom_height"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="0dp"
+                    android:layout_weight="1"
+                    android:progressBackgroundTint="@color/card_stroke"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent"
+                    android:saveEnabled="false" />
+
+                <TextView
+                    android:id="@+id/text_bottom_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:minWidth="52dp"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!--
               字距：候选栏里**相邻候选词之间的水平间隔**（只影响水平方向，行高不变）。
               标题与数值都由代码下发 —— `android:text` 留空是因为 strings.xml 默认禁改，

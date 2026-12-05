@@ -1376,8 +1376,8 @@ class RecentFixesRegressionTest {
             assertFalse("第二行说明必须整条删除：$gone", gone in layout)
         }
         assertEquals(
-            "八个滑杆与标题的间距必须都是 0dp（2026-10-21 删掉「数字字号」滑杆，九 → 八）",
-            8,
+            "九个滑杆与标题的间距必须都是 0dp（2026-12-05 新增「底栏高度」滑杆，八 → 九）",
+            9,
             "android:layout_marginStart=\"0dp\"".toRegex().findAll(layout).count(),
         )
         assertFalse(
@@ -4590,7 +4590,7 @@ class RecentFixesRegressionTest {
         // 把旧值写回 prefs 覆盖导入后的新设置（与 PunctOutputActivity 同口径）。
         val appearanceXml = TestSources.codeOf(layoutOf("activity_key_appearance.xml"))
         val writeBackIds = listOf(
-            "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_candidate_spacing",
+            "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_bottom_height", "seek_candidate_spacing",
             "seek_candidate_text_size", "seek_pinyin_text_size", "seek_pinyin_line_gap", "seek_key_transparency",
             "switch_letter_uppercase", "switch_key_hint", "switch_pinyin_quanpin",
             "switch_longpress_lower_uppercase", "switch_caps_oneshot", "switch_number_row",
