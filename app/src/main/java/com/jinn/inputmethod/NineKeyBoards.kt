@@ -22,7 +22,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
+import kotlin.math.sqrt
 
 /**
  * 构建带圆角、内缩间隙与按压水波纹的键盘按键背景（与 `PinyinKeyboardView.buildKeyBackground` 同款）。
@@ -111,7 +113,7 @@ internal fun attachRepeatBackspaceTouch(
 }
 
 /**
- * 需求 2：大号九宫格数字键盘（左列 5 符号 + 中间 3×4 数字 + 右列 5 功能，总高等于 3 行字母区高度）。
+ * 需求 2：大号九宫格数字键盘（左列 5 算符 `+ - * / √` + 中间 3×4 数字 + 右列 `⌫ / 计算 / https:// / .com / @`，总高等于 3 行字母区高度）。
  * 26 键全拼、8 套双拼、9 键全拼共用同一数字面板，与拼音方案无关。
  */
 internal class DigitNumpadView(
@@ -119,31 +121,31 @@ internal class DigitNumpadView(
     private val onCommitDigit: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
     private val onCalculate: () -> Unit,
-    private val onEnterKey: () -> Unit,
-    private val onBackToLetter: () -> Unit,
 ) : LinearLayout(context) {
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var stopBackspace: (() -> Unit)? = null
     private val symbolButtons = ArrayList<TextView>(5)
     private val digitButtons = ArrayList<TextView>(12)
-    private lateinit var btnBackspace: TextView
-    private lateinit var btnCalc: TextView
-    private lateinit var btnSpace: TextView
-    private lateinit var btnEnter: TextView
-    private lateinit var btnBack: TextView
+    private val btnBackspace: TextView
+    private val btnCalc: TextView
+    private val btnHttps: TextView
+    private val btnDotCom: TextView
+    private val btnAt: TextView
     private val leftRows = ArrayList<TextView>(5)
     private val centerRows = ArrayList<LinearLayout>(4)
     private val rightRows = ArrayList<TextView>(5)
 
     init {
         orientation = HORIZONTAL
-        val padH = (4 * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        val padH = (4 * density).toInt()
         setPadding(padH, 0, padH, 0)
 
         val leftCol = LinearLayout(context).apply { orientation = VERTICAL }
-        for (sym in listOf("+", "-", "*", "/", "@")) {
-            val tv = createKeyView(sym, sym).apply {
+        for (sym in listOf("+", "-", "*", "/", "√")) {
+            val desc = if (sym == "√") "根号" else sym
+            val tv = createKeyView(sym, desc).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
                 setOnClickListener {
                     KeyFeedback.fire(TapSound.G_DIGIT)
@@ -183,6 +185,7 @@ internal class DigitNumpadView(
         addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3.60f))
 
         val rightCol = LinearLayout(context).apply { orientation = VERTICAL }
+        val smallPadH = (2 * density).toInt()
         btnBackspace = createKeyView("⌫", "删除").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
             stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
@@ -195,29 +198,33 @@ internal class DigitNumpadView(
                 onCalculate()
             }
         }
-        btnSpace = createKeyView("空格", "空格").apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+        btnHttps = createKeyView("https://", "https://").apply {
+            isSingleLine = true
+            setPadding(smallPadH, 0, smallPadH, 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+            setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_DIP)
             setOnClickListener {
                 KeyFeedback.fire(TapSound.G_TEXT)
-                onCommitDigit(" ")
+                onCommitDigit("https://")
             }
         }
-        btnEnter = createKeyView("回车", "回车").apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+        btnDotCom = createKeyView(".com", ".com").apply {
+            isSingleLine = true
+            setPadding(smallPadH, 0, smallPadH, 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
             setOnClickListener {
-                KeyFeedback.fire(TapSound.G_FUNC)
-                onEnterKey()
+                KeyFeedback.fire(TapSound.G_TEXT)
+                onCommitDigit(".com")
             }
         }
-        btnBack = createKeyView("返回", "返回字母键盘").apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
+        btnAt = createKeyView("@", "@").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
             setOnClickListener {
-                KeyFeedback.fire(TapSound.G_FUNC)
-                onBackToLetter()
+                KeyFeedback.fire(TapSound.G_DIGIT)
+                onCommitDigit("@")
             }
         }
-        for (tv in listOf(btnBackspace, btnCalc, btnSpace, btnEnter, btnBack)) {
+        for (tv in listOf(btnBackspace, btnCalc, btnHttps, btnDotCom, btnAt)) {
             rightRows.add(tv)
             rightCol.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
@@ -260,7 +267,6 @@ internal class DigitNumpadView(
         val digitText = skinToken(skin.glyph, R.color.kb_key_text)
         val funcText = skinToken(skin.functionGlyph, R.color.text_primary)
         val accentText = skinToken(skin.accent, R.color.accent)
-        val redText = skinToken(skin.hintRed, R.color.kb_key_hint_red)
 
         for (tv in digitButtons) {
             tv.background = makeNineKeyBg(digitFill, ripple, cornerPx, insetPx)
@@ -270,14 +276,12 @@ internal class DigitNumpadView(
             tv.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
             tv.setTextColor(funcText)
         }
-        for (tv in listOf(btnBackspace, btnSpace, btnEnter)) {
+        for (tv in listOf(btnBackspace, btnHttps, btnDotCom, btnAt)) {
             tv.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
             tv.setTextColor(funcText)
         }
         btnCalc.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
         btnCalc.setTextColor(accentText)
-        btnBack.background = makeNineKeyBg(funcFill, ripple, cornerPx, insetPx)
-        btnBack.setTextColor(redText)
     }
 
     fun stopBackspaceRepeat() {
@@ -298,9 +302,12 @@ internal class DigitNumpadView(
 }
 
 /**
- * 9 键数字键盘「计算」按钮使用的轻量四则运算求值器（支持 `+ - * × / ÷`、小数、括号与一元正负号）。
+ * 9 键数字键盘「计算」按钮使用的轻量算术求值器（支持 `+ - * × / ÷ √`、小数、括号与一元正负号）。
  */
 internal object SimpleCalculator {
+
+    private val WORK_MC = MathContext(28, RoundingMode.HALF_UP)
+    private val TWO = BigDecimal.valueOf(2)
 
     data class EvalMatch(val exprLength: Int, val result: String)
 
@@ -331,7 +338,28 @@ internal object SimpleCalculator {
 
     private fun isExprChar(c: Char): Boolean =
         c in '0'..'9' || c == '.' || c == '+' || c == '-' || c == '*' || c == '/' ||
-            c == '×' || c == '÷' || c == '(' || c == ')' || c == '=' || c == ' '
+            c == '×' || c == '÷' || c == '√' || c == '(' || c == ')' || c == '=' || c == ' '
+
+    private fun sqrtBigDecimal(x: BigDecimal): BigDecimal? {
+        val sig = x.signum()
+        if (sig < 0) return null
+        if (sig == 0) return BigDecimal.ZERO
+        val approx = sqrt(x.toDouble())
+        var g = if (approx.isFinite() && approx > 0.0) {
+            BigDecimal.valueOf(approx)
+        } else {
+            BigDecimal.TEN.pow((x.precision() - x.scale()) / 2, WORK_MC)
+        }
+        repeat(8) {
+            val next = g.add(x.divide(g, WORK_MC), WORK_MC).divide(TWO, WORK_MC)
+            if (next.compareTo(g) == 0) {
+                g = next
+                return@repeat
+            }
+            g = next
+        }
+        return g.setScale(10, RoundingMode.HALF_UP)
+    }
 
     private class Parser(private val s: String) {
         private var pos = 0
@@ -354,19 +382,25 @@ internal object SimpleCalculator {
             return left
         }
 
-        private fun parseTerm(): BigDecimal? {
+        fun parseTerm(): BigDecimal? {
             var left = parseFactor() ?: return null
             while (true) {
                 skipSpaces()
                 val op = peek() ?: break
-                if (op != '*' && op != '×' && op != '/' && op != '÷') break
-                pos++
-                val right = parseFactor() ?: return null
-                left = if (op == '*' || op == '×') {
-                    left.multiply(right)
+                if (op == '*' || op == '×' || op == '/' || op == '÷') {
+                    pos++
+                    val right = parseFactor() ?: return null
+                    left = if (op == '*' || op == '×') {
+                        left.multiply(right)
+                    } else {
+                        if (right.compareTo(BigDecimal.ZERO) == 0) return null
+                        left.divide(right, 10, RoundingMode.HALF_UP)
+                    }
+                } else if (op == '√' || op == '(') {
+                    val right = parseFactor() ?: return null
+                    left = left.multiply(right)
                 } else {
-                    if (right.compareTo(BigDecimal.ZERO) == 0) return null
-                    left.divide(right, 10, RoundingMode.HALF_UP)
+                    break
                 }
             }
             return left
@@ -382,6 +416,11 @@ internal object SimpleCalculator {
             if (c == '-') {
                 pos++
                 return parseFactor()?.negate()
+            }
+            if (c == '√') {
+                pos++
+                val operand = parseFactor() ?: return null
+                return sqrtBigDecimal(operand)
             }
             if (c == '(') {
                 pos++

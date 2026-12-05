@@ -1,6 +1,7 @@
 package com.jinn.inputmethod
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -294,6 +295,13 @@ class KeyAppearanceTest {
         assertEquals("0.3", SimpleCalculator.evaluate("0.1+0.2"))
         assertEquals("3", SimpleCalculator.evaluate("-5+8"))
         assertEquals("14", SimpleCalculator.evaluate("2*3+8="))
+        assertEquals("3", SimpleCalculator.evaluate("√9"))
+        assertEquals("5", SimpleCalculator.evaluate("√(9+16)"))
+        assertEquals("5", SimpleCalculator.evaluate("1+√16"))
+        assertEquals("6", SimpleCalculator.evaluate("2√9"))
+        assertEquals("-3", SimpleCalculator.evaluate("-√9"))
+        assertEquals("1.5", SimpleCalculator.evaluate("√2.25"))
+        assertNull(SimpleCalculator.evaluate("√-4"))
         assertNull(SimpleCalculator.evaluate("5/0"))
         assertNull(SimpleCalculator.evaluate("12+"))
 
@@ -301,12 +309,24 @@ class KeyAppearanceTest {
         assertNotNull(trailing)
         assertEquals(6, trailing!!.exprLength)
         assertEquals("24", trailing.result)
+
+        val trailingSqrt = SimpleCalculator.evaluateTrailing("结果 √(9+16)")
+        assertNotNull(trailingSqrt)
+        assertEquals(7, trailingSqrt!!.exprLength)
+        assertEquals("5", trailingSqrt.result)
     }
 
     @Test
     fun digitNumpad_hasFiveSymbolsAndCalculateButton() {
         val src = TestSources.codeSource("NineKeyBoards.kt")
-        assertTrue("左列应包含 5 个符号（含 @）", "listOf(\"+\", \"-\", \"*\", \"/\", \"@\")" in src)
-        assertTrue("右列应包含计算按钮", "createKeyView(\"计算\", \"计算\")" in src)
+        val pad = TestSources.window(src, "internal class DigitNumpadView(", "internal object SimpleCalculator")
+        assertTrue("左列应包含 + - * / √ 五个算符", "listOf(\"+\", \"-\", \"*\", \"/\", \"√\")" in pad)
+        assertTrue("右列应包含计算按钮", "createKeyView(\"计算\", \"计算\")" in pad)
+        assertTrue("右列应包含 https:// 按钮", "createKeyView(\"https://\", \"https://\")" in pad)
+        assertTrue("右列应包含 .com 按钮", "createKeyView(\".com\", \".com\")" in pad)
+        assertTrue("右列应包含 @ 按钮", "createKeyView(\"@\", \"@\")" in pad)
+        assertFalse("九宫格右列不再重复底栏空格", "createKeyView(\"空格\"" in pad)
+        assertFalse("九宫格右列不再重复底栏回车", "createKeyView(\"回车\"" in pad)
+        assertFalse("九宫格右列不再重复底栏返回", "createKeyView(\"返回\"" in pad)
     }
 }
