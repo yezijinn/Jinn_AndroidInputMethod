@@ -5,10 +5,9 @@ APK 约 3.8MB，不含离线语音数据（支持按需下载或本地导入离�
 
 [English](README_EN.md) ｜ 中文
 
-> **语音听写为可选、不开箱即用**：识别在服务端完成 —— 自建家用 NAS 上的
-> [CapsWriter Offline](https://github.com/HaujetZhao/CapsWriter-Offline)（Docker），
-> 或自带凭据的在线服务：讯飞 / OpenAI 兼容 / 阿里云百炼 / 腾讯云 / Azure / 百度 / Deepgram。
-> 没配就用不了。拼音键盘 / 剪贴板 / 词库与语音无关，无需服务端。
+> **语音听写为可选**：9 种识别方式 —— 本机离线（Sherpa-ONNX，免网络免密钥，可按需下载或本地导入引擎与开源模型）、
+> 自建 [CapsWriter Offline](https://github.com/HaujetZhao/CapsWriter-Offline)（Docker），以及自带凭据的 7 家在线服务：
+> 讯飞 / OpenAI 兼容 / 阿里云百炼 / 腾讯云 / Azure / 百度 / Deepgram。全都不配也不影响拼音键盘 / 剪贴板 / 词库。
 
 ## 功能
 

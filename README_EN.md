@@ -5,11 +5,11 @@ dictionaries. Pinyin, clipboard and dictionaries run on-device, no server needed
 
 English ｜ [中文](README.md)
 
-> **Voice dictation is optional and not out-of-the-box**: recognition runs on a server. You must
-> self-host [CapsWriter Offline](https://github.com/HaujetZhao/CapsWriter-Offline) (Docker) on a home
-> NAS, or use a bring-your-own-key online service: Xunfei, OpenAI-compatible, Alibaba Bailian,
-> Tencent Cloud, Azure, Baidu, Deepgram. Without one the feature cannot be used.
-> The keyboard, clipboard and dictionaries are unrelated to voice and need no server.
+> **Voice dictation is optional**: 9 recognition backends — on-device offline (Sherpa-ONNX, no network or key; engine
+> and open streaming/offline models can be downloaded or imported), self-hosted
+> [CapsWriter Offline](https://github.com/HaujetZhao/CapsWriter-Offline) (Docker), and 7 bring-your-own-key online
+> services: Xunfei, OpenAI-compatible, Alibaba Bailian, Tencent Cloud, Azure, Baidu, Deepgram. None of them is required
+> for the keyboard, clipboard or dictionaries.
 
 ## Features
 
