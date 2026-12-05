@@ -13,13 +13,14 @@ English ｜ [中文](README.md)
 
 ## Features
 
-**Pinyin keyboard (QWERTY)**
-- Full pinyin / Shuangpin / English; 8 Shuangpin schemes (Ziranma, Xiaohe, Sogou, Microsoft, Ziguang, Zhineng ABC, Jiajia, Shoudao) with final/initial hints on keys (toggle in Settings; when off, keys show letters only); pick the scheme in Settings (applies globally)
+**Pinyin keyboard (QWERTY / 9-key)**
+- Full pinyin / 9-key T9 full pinyin / Shuangpin / English: 8 Shuangpin schemes (Ziranma, Xiaohe, Sogou, Microsoft, Ziguang, Zhineng ABC, Jiajia, Shoudao) stay on QWERTY with optional key hints; 9-key T9 supports syllable locking, sentence composition and frequency ranking
+- 9-key numpad (from bottom bar, shared across all layouts): `+ - * / √` on the left, digits with `. 0 :` in the middle, and `⌫`, `计算` (in-place evaluator for `+ - * × / ÷ √`, decimals and parentheses), `https://`, `.com`, `@` on the right
 - Character set: 5,613 common characters by default (given name / place name characters such as 囧, 淼, 喆, 昇 type straight away); "More rare characters" in Settings opens a page with two tiers — level 2 (837 chars) and level 3 (2,923 chars); tier 3 requires tier 2, and toggles take effect instantly
 - "Traditional Chinese only" (Settings): candidates are replaced with their traditional forms on commit (爱 → 愛, 碍 → 礙), applied instantly; learning is still stored in simplified form, shared by both modes
 - Incomplete-pinyin completion (`ni m` / `nim` → 你们) and lexicon-constrained segmentation (`xuni` → `xu+ni`)
 - Candidate bar: the pinyin line sits across the top (keys pressed, or optionally the expanded pinyin, e.g. `vsgo` → `zhongguo`) with candidates below; single or double row layout (in double row the pinyin bar sits between the two rows); next-word prediction (off by default); one-tap CN/EN
-- Corner radius / gap / key height / candidate text size / candidate spacing / transparency in Settings → Keyboard appearance (0~48dp / 0~16dp / 40~90dp / 14~42sp / 5~55dp / 0~100%), applied instantly while dragging; the whole candidate bar grows or shrinks with the text size
+- Corner radius / gap / key height / bottom-bar height / candidate text size / candidate spacing / transparency in Settings → Keyboard appearance (0~48dp / 0~16dp / 40~90dp / 40~84dp / 14~42sp / 5~55dp / 0~100%), applied instantly while dragging; the whole candidate bar grows or shrinks with the text size
 - 32 keyboard skins (original dark / original light + 30 colour schemes; 16 light, 16 dark) — colours and texture only, drawn entirely in code, independent of the three sliders
 - Light/dark switching: follow system / light / dark / scheduled; each of the two slots keeps its own chosen skin, and the keyboard skin follows the switch
 - Fuzzy pinyin (off by default): 11 optional accent equivalence groups (zh⇄z, n⇄l, en⇄eng, …); when a sound misses, its alternative readings are added as extra candidates (precise candidates stay untouched and in their original order)
@@ -57,9 +58,9 @@ English ｜ [中文](README.md)
 - Exports all settings plus word frequency (optionally clipboard history and downloaded dictionaries) into one encrypted `.jinn` file
 - AES-256-GCM with a Chinese-character password (never stored); import as "restore over" or "merge data only"; contents previewed before import (time / source device / per-section counts)
 
-**Voice dictation** (optional, needs a server)
-- Hold the mic to talk, release to recognize, swipe up to cancel; tap for continuous recording, tap again to stop (3-min cap)
-- Local VAD silence detection reduces useless uploads
+**Voice dictation** (optional: on-device offline / self-hosted / 7 cloud backends)
+- 9 backends in Settings → Voice to text: on-device offline (Sherpa-ONNX, no network/key needed, on-demand engine & model download/import with live progress), self-hosted CapsWriter, Xunfei, Aliyun Bailian, Tencent, Baidu, OpenAI-compatible, Azure and Deepgram (credentials encrypted, screenshot-blocked)
+- Hold space or mic to speak, release to transcribe, swipe up to cancel; includes 3s voice self-test and local VAD silence detection
 
 ## Architecture
 
