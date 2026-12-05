@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -88,6 +89,8 @@ class VoiceSettingsActivity : ComponentActivity() {
     private lateinit var spinnerLocalThreads: UserAwareSpinner
     private lateinit var spinnerLocalLang: UserAwareSpinner
     private lateinit var btnLocalDeleteModel: Button
+    private lateinit var layoutLocalProgress: View
+    private lateinit var progressLocalTask: ProgressBar
     private lateinit var textLocalProgress: TextView
     private lateinit var btnLocalCancelTask: Button
     private lateinit var spinnerVoiceBackend: UserAwareSpinner
@@ -193,8 +196,8 @@ class VoiceSettingsActivity : ComponentActivity() {
      */
     private val providerGroups = LinkedHashMap<String, ProviderGroup>()
 
-    /** 当前展开的分类；默认只展开「国内云服务」，重建页面时从 [STATE_EXPANDED_GROUPS] 恢复 */
-    private var expandedCategories: MutableSet<String> = mutableSetOf(VoiceProviders.CAT_CN)
+    /** 当前展开的分类；默认全部收起，保持页面清爽，重建页面时从 [STATE_EXPANDED_GROUPS] 恢复 */
+    private var expandedCategories: MutableSet<String> = mutableSetOf()
 
     /** 一个可折叠分组的两个视图：标题行（可点）与内容容器（行 + 分隔线都在里面，收起即整块隐藏） */
     private class ProviderGroup(
@@ -315,8 +318,8 @@ class VoiceSettingsActivity : ComponentActivity() {
         findViewById<TextView>(R.id.label_voice_backend).text = TEXT_BACKEND_LABEL
         findViewById<TextView>(R.id.label_voice_providers).text = TEXT_SECTION_PROVIDERS
         findViewById<TextView>(R.id.text_voice_providers_desc).text = TEXT_PROVIDERS_DESC
-        // 总开关卡片的标题逐字固定（含 ASCII 双引号与逗号位置）
         findViewById<TextView>(R.id.text_voice_master_title).text = TEXT_VOICE_MASTER_TITLE
+        findViewById<TextView>(R.id.text_voice_input_desc).text = TEXT_VOICE_MASTER_DESC
         findViewById<TextView>(R.id.label_voice_test).text = TEXT_SECTION_TEST
 
         textSaveHint = findViewById(R.id.text_voice_save_hint)
@@ -352,9 +355,17 @@ class VoiceSettingsActivity : ComponentActivity() {
         spinnerLocalThreads = findViewById(R.id.spinner_local_threads)
         spinnerLocalLang = findViewById(R.id.spinner_local_lang)
         btnLocalDeleteModel = findViewById(R.id.btn_local_delete_model)
+        layoutLocalProgress = findViewById(R.id.layout_local_progress)
+        progressLocalTask = findViewById(R.id.progress_local_task)
         textLocalProgress = findViewById(R.id.text_local_progress)
         btnLocalCancelTask = findViewById(R.id.btn_local_cancel_task)
         spinnerVoiceBackend = findViewById(R.id.spinner_voice_backend)
+        // 加宽关键下拉菜单弹窗，避免选项文字被窄窗口截断
+        spinnerVoiceBackend.post {
+            val wide = (resources.displayMetrics.widthPixels * 0.90f).toInt()
+            spinnerVoiceBackend.dropDownWidth = wide
+            spinnerLocalModel.dropDownWidth = wide
+        }
         editXfAppId = findViewById(R.id.edit_xf_app_id)
         editXfApiKey = findViewById(R.id.edit_xf_api_key)
         editXfApiSecret = findViewById(R.id.edit_xf_api_secret)
@@ -1079,7 +1090,7 @@ class VoiceSettingsActivity : ComponentActivity() {
 
     private fun refreshMicState() {
         val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        // 点过一次仍未授权时按钮改为「前往系统设置」：本页再申请不会弹窗，只能去应用详情页手动开
+        // 已授权时收起多余的置灰按钮，只保留一行状态提示
         val text = getString(
             when {
                 granted -> R.string.settings_mic_granted
@@ -1087,9 +1098,11 @@ class VoiceSettingsActivity : ComponentActivity() {
                 else -> R.string.settings_grant_mic
             }
         )
-        textMicState.text = text
+        textMicState.text = if (granted) "● $text" else "○ $text"
+        textMicState.setTextColor(getColor(if (granted) R.color.accent else R.color.text_secondary))
         btnGrant.text = text
         btnGrant.isEnabled = !granted
+        btnGrant.visibility = if (granted) View.GONE else View.VISIBLE
     }
 
     // ── 在线语音服务（API 文档目录） ──
@@ -1957,6 +1970,11 @@ class VoiceSettingsActivity : ComponentActivity() {
                     prefs.localAsrModel = picked.id
                     Diagnostics.i(TAG, "切换离线模型: ${picked.id} (${picked.archLabel})")
                     refreshLocalModelStatusOnly()
+                    Toast.makeText(
+                        this@VoiceSettingsActivity,
+                        "已切换：${shortLocalModelName(picked)}",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
 
@@ -2016,14 +2034,22 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun shortLocalModelName(m: InstalledLocalModel): String {
+        val preset = LocalAsrManager.PRESETS.firstOrNull { it.id == m.id }
+        return preset?.title?.substringBefore("（") ?: m.id
+    }
+
     private fun refreshLocalAsrUi() {
         val abi = LocalAsrManager.pickSupportedAbi()
         val rtReady = LocalAsrManager.isRuntimeInstalled(this)
         textLocalRuntimeStatus.text = when {
-            abi == null -> "离线引擎：当前设备架构不受支持"
-            rtReady -> "离线引擎：已安装（Sherpa-ONNX ${LocalAsrManager.RUNTIME_VERSION} / $abi）"
-            else -> "离线引擎：未安装（当前架构 $abi，需先下载或导入 .aar/.zip）"
+            abi == null -> "○ 引擎：设备架构不支持"
+            rtReady -> "● 引擎已就绪（Sherpa-ONNX ${LocalAsrManager.RUNTIME_VERSION} / $abi）"
+            else -> "○ 引擎未安装（$abi，请先下载或导入）"
         }
+        textLocalRuntimeStatus.setTextColor(
+            getColor(if (rtReady) R.color.accent else R.color.text_primary),
+        )
         btnLocalDownloadRuntime.text = if (rtReady) TEXT_LOCAL_REDL_RUNTIME else TEXT_LOCAL_DL_RUNTIME
 
         installedLocalModels = LocalAsrManager.listInstalledModels(this)
@@ -2043,7 +2069,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             } else {
                 installedLocalModels.map { m ->
                     val modeTag = if (m.streaming) "流式" else "离线"
-                    "${m.id}（${m.archLabel} · $modeTag · ${formatLocalSize(m.bytes)}）"
+                    "${shortLocalModelName(m)} · $modeTag · ${formatLocalSize(m.bytes)}"
                 }
             }
             spinnerLocalModel.adapter = ArrayAdapter(this, R.layout.item_spinner, labels).also {
@@ -2067,15 +2093,53 @@ class VoiceSettingsActivity : ComponentActivity() {
     private fun refreshLocalModelStatusOnly() {
         val current = installedLocalModels.firstOrNull { it.id == prefs.localAsrModel }
         textLocalModelStatus.text = if (current == null) {
-            "离线模型：未安装（共 0 个）"
+            "○ 模型未安装（请下载或导入）"
         } else {
-            val mode = if (current.streaming) "支持实时流式回显" else "整句离线解码"
-            "当前模型：${current.id}（${current.archLabel}，$mode，${formatLocalSize(current.bytes)}；共 ${installedLocalModels.size} 个）"
+            val mode = if (current.streaming) "实时流式" else "离线整句"
+            "● 已选模型（共 ${installedLocalModels.size} 个）：${current.archLabel} · $mode · ${formatLocalSize(current.bytes)}"
         }
+        textLocalModelStatus.setTextColor(
+            getColor(if (current != null) R.color.accent else R.color.text_primary),
+        )
+        btnLocalDeleteModel.visibility = if (current != null) View.VISIBLE else View.GONE
         btnLocalDeleteModel.isEnabled = current != null && !localTaskRunning
     }
 
-    private fun setLocalTaskBusy(busy: Boolean, progressMsg: String? = null) {
+    private fun renderLocalProgress(msg: String?, busy: Boolean, isError: Boolean = false) {
+        if (!busy && msg.isNullOrBlank()) {
+            layoutLocalProgress.visibility = View.GONE
+            progressLocalTask.visibility = View.GONE
+            btnLocalCancelTask.visibility = View.GONE
+            return
+        }
+        layoutLocalProgress.visibility = View.VISIBLE
+        textLocalProgress.visibility = View.VISIBLE
+        textLocalProgress.text = msg.orEmpty()
+        textLocalProgress.setTextColor(
+            getColor(
+                when {
+                    isError -> R.color.kb_key_hint_red
+                    busy -> R.color.text_primary
+                    else -> R.color.accent
+                },
+            ),
+        )
+        btnLocalCancelTask.visibility = if (busy) View.VISIBLE else View.GONE
+        if (busy) {
+            progressLocalTask.visibility = View.VISIBLE
+            val pct = Regex("""(\d{1,3})%""").find(msg.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            if (pct != null) {
+                progressLocalTask.isIndeterminate = false
+                progressLocalTask.progress = pct.coerceIn(0, 100)
+            } else {
+                progressLocalTask.isIndeterminate = true
+            }
+        } else {
+            progressLocalTask.visibility = View.GONE
+        }
+    }
+
+    private fun setLocalTaskBusy(busy: Boolean, progressMsg: String? = null, isError: Boolean = false) {
         localTaskRunning = busy
         btnLocalDownloadRuntime.isEnabled = !busy
         btnLocalImportRuntime.isEnabled = !busy
@@ -2083,12 +2147,10 @@ class VoiceSettingsActivity : ComponentActivity() {
         btnLocalImportModel.isEnabled = !busy
         btnLocalDeleteModel.isEnabled = !busy && installedLocalModels.any { it.id == prefs.localAsrModel }
         spinnerLocalModel.isEnabled = !busy && installedLocalModels.isNotEmpty()
-        btnLocalCancelTask.visibility = if (busy) View.VISIBLE else View.GONE
-        if (progressMsg != null) {
-            textLocalProgress.visibility = View.VISIBLE
-            textLocalProgress.text = progressMsg
-        } else if (!busy) {
-            textLocalProgress.visibility = View.GONE
+        if (busy || progressMsg != null) {
+            renderLocalProgress(progressMsg, busy, isError)
+        } else {
+            renderLocalProgress(null, busy = false)
         }
     }
 
@@ -2099,13 +2161,13 @@ class VoiceSettingsActivity : ComponentActivity() {
         if (localTaskRunning) return
         localTaskCancelled.set(false)
         setLocalTaskBusy(true, initialMsg)
+        Toast.makeText(this, initialMsg, Toast.LENGTH_SHORT).show()
         Thread({
             val res = runCatching {
                 work({ localTaskCancelled.get() }) { msg ->
                     runOnUiThread {
                         if (!isDestroyed && !isFinishing) {
-                            textLocalProgress.visibility = View.VISIBLE
-                            textLocalProgress.text = msg
+                            renderLocalProgress(msg, busy = true)
                         }
                     }
                 }
@@ -2114,18 +2176,18 @@ class VoiceSettingsActivity : ComponentActivity() {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 val okMsg = res.getOrNull()
                 if (okMsg != null) {
-                    setLocalTaskBusy(false, okMsg)
+                    setLocalTaskBusy(false, "✓ $okMsg")
                     refreshLocalAsrUi()
-                    textLocalProgress.visibility = View.VISIBLE
-                    textLocalProgress.text = okMsg
+                    renderLocalProgress("✓ $okMsg", busy = false)
                     Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "操作失败"
-                    val msg = if (localTaskCancelled.get()) "已取消" else "失败：$err"
-                    setLocalTaskBusy(false, msg)
+                    val cancelled = localTaskCancelled.get()
+                    val msg = if (cancelled) "已取消" else "失败：$err"
+                    setLocalTaskBusy(false, msg, isError = !cancelled)
                     refreshLocalAsrUi()
-                    textLocalProgress.visibility = View.VISIBLE
-                    textLocalProgress.text = msg
+                    renderLocalProgress(msg, busy = false, isError = !cancelled)
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 }
             }
         }, "jinn-local-asr-dl").apply {
@@ -2134,14 +2196,14 @@ class VoiceSettingsActivity : ComponentActivity() {
     }
 
     private fun runLocalDownloadRuntime() {
-        runLocalBackgroundTask("正在准备下载离线引擎…") { cancelled, report ->
+        runLocalBackgroundTask("开始下载离线引擎…") { cancelled, report ->
             LocalAsrManager.downloadRuntime(applicationContext, cancelled, report)
-                .map { "离线引擎已安装，可开始下载或选择模型" }
+                .map { "离线引擎已就绪" }
         }
     }
 
     private fun runLocalImportRuntime(uri: Uri) {
-        runLocalBackgroundTask("正在读取本地引擎包…") { cancelled, report ->
+        runLocalBackgroundTask("正在导入引擎包…") { cancelled, report ->
             val stream = contentResolver.openInputStream(uri)
                 ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
             stream.use { LocalAsrManager.importRuntimeArchive(applicationContext, it, cancelled, report) }
@@ -2151,30 +2213,78 @@ class VoiceSettingsActivity : ComponentActivity() {
 
     private fun showLocalModelDownloadDialog() {
         if (localTaskRunning) return
-        val items = LocalAsrManager.PRESETS.map { "${it.title}\n${it.summary}" } +
-            listOf("从自定义 URL 下载开源模型（.tar.bz2 / .zip）")
-        AlertDialog.Builder(this)
-            .setTitle("选择开源离线语音模型")
-            .setItems(items.toTypedArray()) { _, which ->
-                if (which < LocalAsrManager.PRESETS.size) {
-                    val preset = LocalAsrManager.PRESETS[which]
-                    runLocalDownloadModel(preset.id, preset.urls, preset.title)
+        val installedIds = installedLocalModels.map { it.id }.toSet()
+        val presets = LocalAsrManager.PRESETS
+        val density = resources.displayMetrics.density
+        val padH = (16 * density).toInt()
+        val padV = (10 * density).toInt()
+        val totalCount = presets.size + 1
+        val adapter = object : ArrayAdapter<String>(this, 0, List(totalCount) { "" }) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val box = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(padH, padV, padH, padV)
+                    addView(TextView(context).apply {
+                        id = android.R.id.text1
+                        textSize = 14f
+                        setTextColor(context.getColor(R.color.text_primary))
+                    })
+                    addView(TextView(context).apply {
+                        id = android.R.id.text2
+                        textSize = 12f
+                        setTextColor(context.getColor(R.color.text_secondary))
+                        setPadding(0, (2 * density).toInt(), 0, 0)
+                    })
+                }
+                val t1 = box.findViewById<TextView>(android.R.id.text1)
+                val t2 = box.findViewById<TextView>(android.R.id.text2)
+                if (position < presets.size) {
+                    val p = presets[position]
+                    val installedTag = if (p.id in installedIds) "  [已安装]" else ""
+                    t1.text = "${p.title}$installedTag"
+                    t1.setTextColor(context.getColor(if (p.id in installedIds) R.color.accent else R.color.text_primary))
+                    t2.text = p.summary
+                } else {
+                    t1.text = "自定义 URL 下载…"
+                    t1.setTextColor(context.getColor(R.color.accent))
+                    t2.text = "粘贴 Sherpa-ONNX 开源模型直链（.tar.bz2 / .zip）"
+                }
+                return box
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("下载开源离线模型")
+            .setAdapter(adapter) { _, which ->
+                if (which < presets.size) {
+                    val preset = presets[which]
+                    runLocalDownloadModel(preset.id, preset.urls, preset.title.substringBefore("（"))
                 } else {
                     showCustomModelUrlDialog()
                 }
             }
             .setNegativeButton("取消", null)
             .show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
     }
 
     private fun showCustomModelUrlDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
         val input = EditText(this).apply {
-            hint = "粘贴 .tar.bz2 / .zip 模型直链（支持 Sherpa-ONNX 开源模型）"
+            hint = "https://… (.tar.bz2 / .zip)"
             isSingleLine = true
         }
-        AlertDialog.Builder(this)
-            .setTitle("自定义模型下载地址")
-            .setView(input)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("自定义模型地址")
+            .setView(container)
             .setPositiveButton("开始下载") { _, _ ->
                 val rawUrl = input.text.toString().trim()
                 val valid = LocalAsrManager.validateDownloadUrl(rawUrl)
@@ -2188,6 +2298,10 @@ class VoiceSettingsActivity : ComponentActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
     }
 
     private fun runLocalDownloadModel(modelId: String, urls: List<String>, label: String) {
@@ -2254,126 +2368,107 @@ class VoiceSettingsActivity : ComponentActivity() {
          * 与默认键盘样式都是**改动即写盘**（原设置页的即时语义，见 `onCreate` 的四个监听器），
          * 保存只对总开关 / 后端 / 地址 / 端口 / 凭据 / 语言 / 提示词有意义。文案与行为必须一致。
          */
-        const val TEXT_DESC = "语音识别可选自建服务端（CapsWriter 协议，需在家用 NAS 上部署）、" +
-            "讯飞在线听写、OpenAI 兼容转写、阿里云百炼、腾讯云一句话识别、Azure 语音识别、" +
-            "百度短语音识别或 Deepgram。" +
-            "勾选项与默认键盘样式改动即保存。"
+        const val TEXT_DESC = "改动即保存；按住空格说话，上滑取消"
 
-        /** 识别后端选择（八张配置卡跟着切） */
-        const val TEXT_BACKEND_LABEL = "识别服务"
-        const val TEXT_BACKEND_CAPS = "自建服务端（CapsWriter）"
-        const val TEXT_BACKEND_XF = "讯飞在线（星火听写 V2）"
-        const val TEXT_BACKEND_OAI = "OpenAI 兼容（语音转写）"
-        const val TEXT_BACKEND_ALI = "阿里云百炼（Paraformer）"
-        const val TEXT_BACKEND_TENCENT = "腾讯云（一句话识别）"
-        const val TEXT_BACKEND_AZURE = "Azure（短音频识别）"
-        const val TEXT_BACKEND_BAIDU = "百度智能云（短语音识别）"
-        const val TEXT_BACKEND_DEEPGRAM = "Deepgram（Pre-recorded）"
-        const val TEXT_BACKEND_LOCAL = "本地离线模型（完全离线）"
+        /** 识别方式选择（九张配置卡互斥） */
+        const val TEXT_BACKEND_LABEL = "识别方式"
+        const val TEXT_BACKEND_LOCAL = "本地离线（免网络）"
+        const val TEXT_BACKEND_CAPS = "自建服务（CapsWriter）"
+        const val TEXT_BACKEND_XF = "讯飞听写"
+        const val TEXT_BACKEND_ALI = "阿里云百炼"
+        const val TEXT_BACKEND_TENCENT = "腾讯云"
+        const val TEXT_BACKEND_BAIDU = "百度语音"
+        const val TEXT_BACKEND_OAI = "OpenAI 兼容"
+        const val TEXT_BACKEND_AZURE = "Azure 语音"
+        const val TEXT_BACKEND_DEEPGRAM = "Deepgram"
 
         /** 本地完全离线模型卡文案（文案不进 strings.xml） */
-        const val TEXT_LOCAL_DESC = "本机离线推理（Sherpa-ONNX）：下载或导入推理引擎与开源模型后，" +
-            "完全无需网络与接口密钥即可离线转文字。兼容 Zipformer / Paraformer / SenseVoice / " +
-            "Whisper / Moonshine / TeleSpeech 等多类开源模型。"
-        const val TEXT_LOCAL_DL_RUNTIME = "下载离线引擎（~11MB）"
-        const val TEXT_LOCAL_REDL_RUNTIME = "重下离线引擎"
-        const val TEXT_LOCAL_IMPORT_RUNTIME = "导入引擎（.aar/.zip）"
-        const val TEXT_LOCAL_DL_MODEL = "下载开源模型"
-        const val TEXT_LOCAL_IMPORT_MODEL = "导入模型包"
+        const val TEXT_LOCAL_DESC = "本机离线识别，无需网络与密钥"
+        const val TEXT_LOCAL_DL_RUNTIME = "下载引擎 (~11MB)"
+        const val TEXT_LOCAL_REDL_RUNTIME = "重下引擎"
+        const val TEXT_LOCAL_IMPORT_RUNTIME = "本地导入"
+        const val TEXT_LOCAL_DL_MODEL = "下载模型"
+        const val TEXT_LOCAL_IMPORT_MODEL = "导入模型"
         const val TEXT_LOCAL_DELETE_MODEL = "删除当前模型"
-        const val TEXT_LOCAL_CANCEL_TASK = "取消下载 / 导入"
-        const val TEXT_LOCAL_NO_MODEL = "尚未安装离线模型"
+        const val TEXT_LOCAL_CANCEL_TASK = "取消"
+        const val TEXT_LOCAL_NO_MODEL = "未安装模型"
         val LOCAL_THREAD_LABELS = arrayOf("1 线程", "2 线程（推荐）", "3 线程", "4 线程")
         val LOCAL_LANG_VALUES = arrayOf("", "zh", "en", "yue", "ja", "ko")
-        val LOCAL_LANG_LABELS = arrayOf("语种：自动", "语种：中文 (zh)", "语种：英语 (en)", "语种：粤语 (yue)", "语种：日语 (ja)", "语种：韩语 (ko)")
+        val LOCAL_LANG_LABELS = arrayOf("语种：自动", "中文", "英语", "粤语", "日语", "韩语")
 
-        /** 百度短语音识别：API Key / Secret Key / dev_pid（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_BAIDU_DESC = "百度智能云「短语音识别标准版」：填 API Key（AK）与 Secret Key（SK），" +
-            "dev_pid 默认 1537（普通话）。录音只在本机缓冲，松手后整段上传；单次不超过 60 秒。"
-        const val TEXT_BAIDU_API_KEY = "API Key（AK）"
-        const val TEXT_BAIDU_SECRET_KEY = "Secret Key（SK）"
-        const val TEXT_BAIDU_DEV_PID = "dev_pid（默认 1537 普通话）"
+        /** 百度短语音识别 */
+        const val TEXT_BAIDU_DESC = "百度短语音（≤60 秒），dev_pid 默认 1537 普通话"
+        const val TEXT_BAIDU_API_KEY = "API Key (AK)"
+        const val TEXT_BAIDU_SECRET_KEY = "Secret Key (SK)"
+        const val TEXT_BAIDU_DEV_PID = "dev_pid（默认 1537）"
         const val TEXT_BAIDU_REQUIRED = "必填"
         const val TEXT_BAIDU_PID_REQUIRED = "dev_pid 必须是数字"
         const val TEXT_BAIDU_SHOW = "显示 Secret Key"
 
-        /** Deepgram：API Key / 模型 / 语言（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_DEEPGRAM_DESC = "Deepgram 的 Pre-recorded 识别：填 API Key，模型默认 nova-3、" +
-            "语言默认 zh。录音只在本机缓冲，松手后整段上传（裸 WAV）。"
+        /** Deepgram */
+        const val TEXT_DEEPGRAM_DESC = "Deepgram 转写，默认 nova-3 / zh"
         const val TEXT_DEEPGRAM_API_KEY = "API Key"
         const val TEXT_DEEPGRAM_MODEL = "模型（默认 nova-3）"
         const val TEXT_DEEPGRAM_LANGUAGE = "语言（默认 zh）"
         const val TEXT_DEEPGRAM_REQUIRED = "必填"
         const val TEXT_DEEPGRAM_SHOW = "显示 API Key"
 
-        /** 腾讯云一句话识别：SecretId / SecretKey / 引擎型号（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_TENCENT_DESC = "腾讯云「一句话识别」（SentenceRecognition）：填 SecretId 与 SecretKey，" +
-            "引擎型号默认 16k_zh。录音只在本机缓冲，松手后整段上传；单次不超过 60 秒。"
+        /** 腾讯云一句话识别 */
+        const val TEXT_TENCENT_DESC = "腾讯云一句话识别（≤60 秒），默认 16k_zh"
         const val TEXT_TENCENT_SECRET_ID = "SecretId"
         const val TEXT_TENCENT_SECRET_KEY = "SecretKey"
-        const val TEXT_TENCENT_ENGINE = "引擎型号（默认 16k_zh）"
+        const val TEXT_TENCENT_ENGINE = "引擎（默认 16k_zh）"
         const val TEXT_TENCENT_REQUIRED = "必填"
         const val TEXT_TENCENT_SHOW = "显示 SecretKey"
 
-        /** Azure 短音频识别：Base URL / 订阅密钥 / 语言码（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_AZURE_DESC = "Azure AI Speech 的短音频识别 REST：填资源的 Base URL" +
-            "（例 https://你的资源名.cognitiveservices.azure.com）与订阅密钥，语言默认 zh-CN。" +
-            "地址必须 https，局域网可用 http。"
-        const val TEXT_AZURE_BASE_URL = "Base URL（例 https://资源名.cognitiveservices.azure.com）"
-        const val TEXT_AZURE_KEY = "订阅密钥（Key 1 / Key 2）"
+        /** Azure 短音频识别 */
+        const val TEXT_AZURE_DESC = "Azure 语音 REST，填资源 Base URL 与密钥"
+        const val TEXT_AZURE_BASE_URL = "Base URL（https://资源名.cognitiveservices.azure.com）"
+        const val TEXT_AZURE_KEY = "订阅密钥"
         const val TEXT_AZURE_LANGUAGE = "语言（默认 zh-CN）"
         const val TEXT_AZURE_REQUIRED = "必填"
         const val TEXT_AZURE_SHOW = "显示订阅密钥"
 
-        /** 阿里云百炼：WS 地址 / 模型名 / API Key（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_ALI_DESC = "阿里云百炼的实时语音识别（Paraformer / Qwen-ASR）：填 WS 地址、" +
-            "模型名与 API Key。地址必须 wss://（本机可用 ws://），默认端点在国内可直连。"
-        const val TEXT_ALI_WS_URL = "WS 地址（默认 wss://dashscope.aliyuncs.com/api-ws/v1/inference）"
-        const val TEXT_ALI_MODEL = "模型名（默认 paraformer-realtime-v2）"
+        /** 阿里云百炼 */
+        const val TEXT_ALI_DESC = "百炼实时流式（Paraformer），wss:// 端点"
+        const val TEXT_ALI_WS_URL = "WS 地址（默认 dashscope）"
+        const val TEXT_ALI_MODEL = "模型（默认 paraformer-realtime-v2）"
         const val TEXT_ALI_API_KEY = "API Key"
         const val TEXT_ALI_REQUIRED = "必填"
         const val TEXT_ALI_SHOW = "显示 API Key"
 
-        /** OpenAI 兼容：Base URL / 模型名 / API Key（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_OAI_DESC = "任何提供 /audio/transcriptions 的 OpenAI 兼容服务（OpenAI 官方 / Groq / " +
-            "硅基流动 / Together 等）：填 Base URL、模型名与 API Key。地址必须 https，" +
-            "局域网可用 http。录音只在本机缓冲，松手后整段上传。"
+        /** OpenAI 兼容 */
+        const val TEXT_OAI_DESC = "兼容 /audio/transcriptions（OpenAI / Groq / 硅基流动等）"
         const val TEXT_OAI_BASE = "Base URL（例 https://api.groq.com/openai/v1）"
-        const val TEXT_OAI_MODEL = "模型名（默认 whisper-1）"
+        const val TEXT_OAI_MODEL = "模型（默认 whisper-1）"
         const val TEXT_OAI_API_KEY = "API Key"
         const val TEXT_OAI_REQUIRED = "必填"
         const val TEXT_OAI_SHOW = "显示 API Key"
 
-        /** 讯飞在线：三件凭据（标签走 hint，文案不进 strings.xml） */
-        const val TEXT_XF_DESC = "讯飞开放平台的「语音听写大模型（中英）V2.0」凭据：" +
-            "APPID / APIKey / APISecret 只加密保存在本机，不会写进日志。"
+        /** 讯飞听写 */
+        const val TEXT_XF_DESC = "讯飞听写 V2 凭据，仅加密保存于本机"
         const val TEXT_XF_APP_ID = "APPID"
         const val TEXT_XF_API_KEY = "APIKey"
         const val TEXT_XF_API_SECRET = "APISecret"
         const val TEXT_XF_REQUIRED = "必填"
 
-        /**
-         * 磁盘上有密文、本机解不开时的如实说明。
-         *
-         * 少了它，用户只会看到几个空框 —— 与自己「明明填过」的记忆冲突，最坏会以为凭据被偷。
-         * 实际成因是加密密钥件（`filesDir/credential_soft.key`）丢失或密文损坏，重填即可恢复。
-         */
+        /** 磁盘密文本机解不开时的提示 */
         const val TEXT_XF_UNREADABLE =
             "\n⚠ 已保存的凭据在本机解不开（加密密钥丢失或损坏），需要重新填写。"
 
-        /** 显示 / 隐藏时揭示全部凭据框真值（APPID 等也掩码回显，勾选一并揭示） */
-        const val TEXT_XF_SHOW = "显示 APIKey / APISecret"
+        /** 显示 / 隐藏 */
+        const val TEXT_XF_SHOW = "显示密钥"
 
-        /** 后端下拉的取值与显示文案（一一对应，靠下标对应） */
+        /** 后端下拉的取值与显示文案（一一对应，本地离线置顶） */
         val BACKEND_VALUES = arrayOf(
-            VoiceBackend.CAPS, VoiceBackend.XF, VoiceBackend.OAI, VoiceBackend.ALI,
-            VoiceBackend.TENCENT, VoiceBackend.AZURE, VoiceBackend.BAIDU, VoiceBackend.DEEPGRAM,
-            VoiceBackend.LOCAL,
+            VoiceBackend.LOCAL, VoiceBackend.CAPS,
+            VoiceBackend.XF, VoiceBackend.ALI, VoiceBackend.TENCENT, VoiceBackend.BAIDU,
+            VoiceBackend.OAI, VoiceBackend.AZURE, VoiceBackend.DEEPGRAM,
         )
         val BACKEND_LABELS = arrayOf(
-            TEXT_BACKEND_CAPS, TEXT_BACKEND_XF, TEXT_BACKEND_OAI, TEXT_BACKEND_ALI,
-            TEXT_BACKEND_TENCENT, TEXT_BACKEND_AZURE, TEXT_BACKEND_BAIDU, TEXT_BACKEND_DEEPGRAM,
-            TEXT_BACKEND_LOCAL,
+            TEXT_BACKEND_LOCAL, TEXT_BACKEND_CAPS,
+            TEXT_BACKEND_XF, TEXT_BACKEND_ALI, TEXT_BACKEND_TENCENT, TEXT_BACKEND_BAIDU,
+            TEXT_BACKEND_OAI, TEXT_BACKEND_AZURE, TEXT_BACKEND_DEEPGRAM,
         )
 
         /**
@@ -2424,32 +2519,24 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val STATE_EXPANDED_GROUPS = "expanded_groups"
 
         /** 分组标题（章节） */
-        const val TEXT_SECTION_SERVER = "服务端连接"
-        const val TEXT_SECTION_PROVIDERS = "在线语音服务（API 文档）"
+        const val TEXT_SECTION_SERVER = "识别设置"
+        const val TEXT_SECTION_PROVIDERS = "服务文档"
 
-        /**
-         * 总开关卡片的标题（逐字固定，不随文案整理改动）：
-         * ASCII 双引号包住「语音输入转文字」，逗号紧随引号之后、句子末尾无句号。
-         *
-         * 逐字核对：引号与逗号都是 ASCII（`,` 不是 `，`），**不要**顺手改成中文标点或补句号
-         * （`VoiceSettingsPageTest` 逐字对拍声明那一行）。
-         */
-        const val TEXT_VOICE_MASTER_TITLE = "启用\"语音输入转文字\",并连接对应服务器"
+        /** 总开关卡片的标题与副标题 */
+        const val TEXT_VOICE_MASTER_TITLE = "启用语音转文字"
+        const val TEXT_VOICE_MASTER_DESC = "关闭后长按空格不触发录音"
 
-        /** 语音测试卡（自带一组：一次 3 秒识别，结果直接给用户看有没有效果） */
+        /** 语音测试卡 */
         const val TEXT_SECTION_TEST = "语音测试"
-        const val TEXT_TEST_BUTTON = "语音测试"
-        const val TEXT_TEST_HINT = "点这里唤起键盘，或点下方「语音测试」"
-        const val TEXT_TEST_IDLE = "点上方「语音测试」跑一次 3 秒识别，结果直接写进上面的框"
-        const val TEXT_TEST_RUNNING = "正在录音,请对手机说话,3秒后自动停."
-        const val TEXT_TEST_NEED_PERMISSION = "未授权：允许麦克风权限后再点一次「语音测试」"
+        const val TEXT_TEST_BUTTON = "语音测试（3 秒）"
+        const val TEXT_TEST_HINT = "识别结果将显示在这里"
+        const val TEXT_TEST_IDLE = "点「语音测试」录 3 秒查看识别效果"
+        const val TEXT_TEST_RUNNING = "正在录音，请说话（3 秒后自动停止）…"
+        const val TEXT_TEST_NEED_PERMISSION = "请先授予麦克风权限后再测试"
         const val TEXT_TEST_PERMISSION_OK = "已授权，请再点一次「语音测试」"
 
-        /** 服务商目录说明（章节内的正文） */
-        const val TEXT_PROVIDERS_DESC =
-            "本输入法内置八种识别后端：自建服务端（CapsWriter）、讯飞在线听写、OpenAI 兼容转写、" +
-                "阿里云百炼、腾讯云一句话识别、Azure 短音频识别、百度短语音识别、Deepgram。" +
-                "以下为常见在线语音服务，点击查看官方文档"
+        /** 服务商目录说明（仅列已接入服务） */
+        const val TEXT_PROVIDERS_DESC = "仅列出已接入服务的官方文档，点击展开"
         const val TEXT_NOTE_SEP = " · "
         const val TEXT_DOC = "文档"
         const val TEXT_DOC_FAILED = "没有可打开文档的应用"
