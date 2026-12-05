@@ -307,23 +307,45 @@ internal class DigitNumpadView(
 internal object SimpleCalculator {
 
     private val WORK_MC = MathContext(28, RoundingMode.HALF_UP)
+    private val OUT_MC = MathContext(12, RoundingMode.HALF_UP)
     private val TWO = BigDecimal.valueOf(2)
 
     data class EvalMatch(val exprLength: Int, val result: String)
 
     fun evaluateTrailing(beforeCursor: CharSequence): EvalMatch? {
-        if (beforeCursor.isEmpty()) return null
-        var start = beforeCursor.length
-        while (start > 0 && isExprChar(beforeCursor[start - 1])) {
-            start--
+        val len = beforeCursor.length
+        if (len == 0 || beforeCursor[len - 1].isWhitespace()) return null
+        val scanEnd = if (beforeCursor[len - 1] == '=') len - 1 else len
+        var scanStart = scanEnd
+        while (scanStart > 0 && isExprBodyChar(beforeCursor[scanStart - 1])) {
+            scanStart--
         }
-        while (start < beforeCursor.length && beforeCursor[start].isWhitespace()) {
-            start++
+        if (scanStart >= scanEnd) return null
+
+        // 从最左侧候选起点逐步右移到合法后缀起点，避免吞入前缀数字/标点（如 "合计=12+3"、"100 2+3"、"完成.1+2"、"item- 1+2"）
+        var pos = scanStart
+        while (pos < scanEnd) {
+            while (pos < scanEnd && beforeCursor[pos].isWhitespace()) pos++
+            if (pos >= scanEnd) return null
+            val ch = beforeCursor[pos]
+            val prevNonWs = if (pos > 0) beforeCursor[pos - 1] else null
+            // 紧跟在文字/标点后面的孤立小数点（如 "完成.1+2"）或连字符加空格（如 "item- 1+2"）不作为算式开头
+            val badLeadingDot = ch == '.' && prevNonWs != null && !prevNonWs.isWhitespace() && !isExprBodyChar(prevNonWs)
+            val badLeadingDash = (ch == '-' || ch == '+') && pos + 1 < scanEnd && beforeCursor[pos + 1].isWhitespace() &&
+                prevNonWs != null && !prevNonWs.isWhitespace() && !isExprBodyChar(prevNonWs)
+            if (!badLeadingDot && !badLeadingDash) {
+                val slice = beforeCursor.subSequence(pos, len).toString()
+                val res = evaluate(slice)
+                if (res != null) return EvalMatch(len - pos, res)
+            }
+            // 推进到下一个可能的算式起点（跳过当前片段直到空白或运算符之后）
+            if (badLeadingDot || badLeadingDash) {
+                pos++
+            } else {
+                while (pos < scanEnd && !beforeCursor[pos].isWhitespace()) pos++
+            }
         }
-        if (start >= beforeCursor.length) return null
-        val expr = beforeCursor.subSequence(start, beforeCursor.length).toString()
-        val result = evaluate(expr) ?: return null
-        return EvalMatch(beforeCursor.length - start, result)
+        return null
     }
 
     fun evaluate(rawExpr: String): String? {
@@ -332,13 +354,13 @@ internal object SimpleCalculator {
         val parser = Parser(cleaned)
         val value = parser.parseExpression() ?: return null
         if (!parser.isAtEnd()) return null
-        val normalized = value.stripTrailingZeros()
-        return if (normalized.compareTo(BigDecimal.ZERO) == 0) "0" else normalized.toPlainString()
+        val rounded = value.round(OUT_MC).stripTrailingZeros()
+        return if (rounded.compareTo(BigDecimal.ZERO) == 0) "0" else rounded.toPlainString()
     }
 
-    private fun isExprChar(c: Char): Boolean =
+    private fun isExprBodyChar(c: Char): Boolean =
         c in '0'..'9' || c == '.' || c == '+' || c == '-' || c == '*' || c == '/' ||
-            c == '×' || c == '÷' || c == '√' || c == '(' || c == ')' || c == '=' || c == ' '
+            c == '×' || c == '÷' || c == '√' || c == '(' || c == ')' || c == ' '
 
     private fun sqrtBigDecimal(x: BigDecimal): BigDecimal? {
         val sig = x.signum()
@@ -358,7 +380,7 @@ internal object SimpleCalculator {
             }
             g = next
         }
-        return g.setScale(10, RoundingMode.HALF_UP)
+        return g
     }
 
     private class Parser(private val s: String) {
@@ -377,7 +399,7 @@ internal object SimpleCalculator {
                 if (op != '+' && op != '-') break
                 pos++
                 val right = parseTerm() ?: return null
-                left = if (op == '+') left.add(right) else left.subtract(right)
+                left = if (op == '+') left.add(right, WORK_MC) else left.subtract(right, WORK_MC)
             }
             return left
         }
@@ -391,14 +413,14 @@ internal object SimpleCalculator {
                     pos++
                     val right = parseFactor() ?: return null
                     left = if (op == '*' || op == '×') {
-                        left.multiply(right)
+                        left.multiply(right, WORK_MC)
                     } else {
                         if (right.compareTo(BigDecimal.ZERO) == 0) return null
-                        left.divide(right, 10, RoundingMode.HALF_UP)
+                        left.divide(right, WORK_MC)
                     }
                 } else if (op == '√' || op == '(') {
                     val right = parseFactor() ?: return null
-                    left = left.multiply(right)
+                    left = left.multiply(right, WORK_MC)
                 } else {
                     break
                 }

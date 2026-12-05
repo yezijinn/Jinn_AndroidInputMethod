@@ -388,6 +388,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /** 字母行高的覆盖值（px；[floatingStretch] 派生，null = 用用户键高） */
     private var letterRowHeightOverridePx: Int? = null
+    private var bottomRowHeightOverridePx: Int? = null
 
     /**
      * 参与悬浮拉伸的行数：字母三行（开着数字行就是四行）。
@@ -465,13 +466,16 @@ class PinyinKeyboardView @JvmOverloads constructor(
         letterRowHeightOverridePx = next?.let {
             ((prefs.keyHeightDp * density).roundToInt() * it).roundToInt()
         }
+        bottomRowHeightOverridePx = next?.let {
+            (bottomRowNaturalHeightPx() * it).roundToInt().coerceAtLeast(1)
+        }
         bottomRowView()?.let { row ->
             val base = bottomRowNaturalHeightPx()
             if (base > 0) {
                 row.layoutParams = (row.layoutParams ?: LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     base,
-                )).apply { height = next?.let { (base * it).roundToInt() } ?: base }
+                )).apply { height = bottomRowHeightOverridePx ?: base }
             }
         }
         applyLetterRowHeight(prefs.keyHeightDp, density)
@@ -2202,11 +2206,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
     }
 
-    /** 底栏（符号 / 数字 / 空格 / 回车行）高度，支持悬浮拉伸倍率 */
+    /** 底栏（符号 / 数字 / 空格 / 回车行）高度，悬浮拉伸态保持锁定的拉伸高度避免裁剪 */
     private fun applyBottomRowHeight(bottomHeightDp: Float, density: Float) {
         val row = bottomRowView() ?: return
-        val base = (bottomHeightDp * density).roundToInt().coerceAtLeast(1)
-        val px = floatingStretch?.let { (base * it).roundToInt() } ?: base
+        val px = bottomRowHeightOverridePx ?: (bottomHeightDp * density).roundToInt().coerceAtLeast(1)
         row.layoutParams = (row.layoutParams ?: LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             px,
