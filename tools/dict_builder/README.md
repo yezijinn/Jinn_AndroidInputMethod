@@ -8,7 +8,7 @@ docs/所有词库/单字/单字注音_{一级,二级,三级}简体.txt  `拼音<
 docs/所有词库/单字/简繁对照.txt                `简体<TAB>繁体<TAB>拼音`
         │  build_dicts.py（一体化：单字三档 + 索引 + 下载包 + 简繁映射）
         ▼
-app/src/main/assets/pinyin_index.bin.xz        内置短语索引（第 1 部分：29.9 万键 / 40 万条 / xz 2.15MB）
+app/src/main/assets/pinyin_index.bin.xz        内置短语索引（第 1 部分：29.9 万键 / 40 万条 / xz 约 2.5 MiB / 2.62 MB，2026-12-05 实测）
 app/src/main/assets/pinyin_chars.txt.xz        单字表（三档并集：9,373 字 / 10,080 条）
 app/src/main/assets/{common,tier2,tier3}_chars.txt.xz   档 1 / 档 2 / 档 3 字表（5,613 / 837 / 2,923 字）
 app/src/main/assets/simp_trad.txt.xz           简繁映射（2,714 对，逐字；一简对多繁刻意不收）

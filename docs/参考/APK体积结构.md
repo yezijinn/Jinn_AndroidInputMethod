@@ -1,7 +1,7 @@
 # APK 体积结构分析
 
 - 样本（**历史实测，2026-09-25**）：`app/build/outputs/apk/release/app-release.apk`，5,225,373 B（4.98 MiB），versionCode 20260925
-  - ⚠ 此为本轮分析的当时样本，非现行体积；现行实测 3,322,843 B（3.17 MiB，2026-11-30），见 `AGENTS.md`「APK 体积」节。本文的拆解方法、压缩参数穷举与 v3 格式方案仍有效，但涉及具体体积的绝对值须以 `AGENTS.md` 为准。
+  - ⚠ 此为 2026-09 分析的当时样本，非现行体积；现行实测 3,785,691 B（3.61 MiB，2026-12-05），见 `AGENTS.md`「APK 体积」节。本文的拆解方法、压缩参数穷举与 v3 格式方案仍有效，但涉及具体体积的绝对值须以 `AGENTS.md` 为准。
 - 方法：解包统计条目压缩后体积（APK 内的 deflate/xz 即最终体积）；索引内部按「解 xz 得 15,121,760 B 原始字节 → 分块 → 重压缩」实测
 - 压缩口径：除特别说明，均为 `lzma.compress(FORMAT_XZ, filters=[LZMA2 preset=7 lc=4 pb=0])` 一次压缩的完整文件字节数
 - 结论数字全部为实测值；标注「估算」者为未实测
@@ -433,10 +433,10 @@ private fun wordsOf(i: Int): Pair<Int, Int> {
 
 ### 9.6 每批统一验收清单
 
-1. `.\gradlew.bat testDebugUnitTest`：全绿（当前 51 类 / 547 例 + 本批新增）。
+1. `.\gradlew.bat testDebugUnitTest`：全绿（当时 2026-09 为 51 类 / 547 例；现行门禁见 `AGENTS.md`）。
 2. `.\gradlew.bat lintRelease`：0 error / 0 warning（`app/lint.xml` 基线不变）。
 3. `python build_apk.py` 出签名包；**体积只作参考，构建是否拾取改动读 APK 内 `classes.dex` 的新增字符串**（R8 会吸收小改动）。
-4. ROOT 通道安装真机 PACM00：`adb push <apk> /data/local/tmp/` + `su -c 'pm install -r /data/local/tmp/<apk>'`；不卸载（卸载会毁 Keystore 密钥、剪贴板库不可解密）。
+4. ROOT 通道安装真机 PACM00（当时设备；现行设备见 `AGENTS.md`）：`adb push <apk> /data/local/tmp/` + `su -c 'pm install -r /data/local/tmp/<apk>'`；不卸载（卸载会毁 Keystore 密钥、剪贴板库不可解密）。
 5. 真机走查：输入法启用/默认、全拼 + 双拼输入、候选两行档、符号面板、剪贴板、皮肤、配置导出/导入、可选词库、语音（可选）。
 6. 记录：`更新日志.md`（详细）+ 项目记忆（极简）；发版时正文 ≤10 行、覆盖同名附件。
 
@@ -445,5 +445,5 @@ private fun wordsOf(i: Int): Pair<Int, Int> {
 - 不再试压缩参数（lc/lp/pb/preset/dict，已到 LZMA2 极限）。
 - 不改 `app/src/main/res/values/strings.xml`。
 - 不引入 native 库、不换压缩算法（zstd/brotli 需新增依赖，且当前 xz 已内嵌在 APK 里，收益不抵依赖增量）。
-- 不动语音链路（`MicRecorder` / `AsrClient` / `Protocol` / `MicButton` 为禁改区）。
+- 不动语音链路（`MicRecorder` / `AsrClient` / `Protocol` / `MicButton` 为禁改区）。〔此为 2026-09 体积优化方案的历史取舍；语音链路自 2026-11-29 起按 `AGENTS.md`「硬约束」可改，改完须真机验证。本条「不为体积动语音行为」的取舍仍成立。〕
 - 不为体积删词库内容（词表完整性由 `PhraseDictIntegrityTest` 守卫）。
