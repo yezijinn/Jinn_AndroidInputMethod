@@ -73,8 +73,8 @@ Keystore 失效（换机 / 重置 / 改锁屏）时等价「未配置」需重�
 | APK 体积 <5MB | Release 上限；新增大文件前先量体积（对齐填充会吸收小改动，看 dex 增量而不是总大小） |
 | **推送需授权** | 只有作者明确说「推送 / 发版 / 同步远端」时才 `git push`、打 tag、发 Release；未明确时只做本地 `git commit`，远端零动作（含 `gitee` / `origin`） |
 | 推送只走 `main` | 发版覆盖同名附件（GitHub / Gitee 双端逐字节一致） |
-| 改完必须编译 + 装机验证 | 编译 APK 并 `adb install -r` 装到 PACM00；手机操作**优先 ROOT**（非必要不用普通权限）；验证完回滚自己改的设置，别动用户的选择。⚠ **`am force-stop` 本应用会切走默认输入法**（ROM 行为：实测 `ime set` 回 JinnIme 后只跑 force-stop 就变成搜狗；`pm install -r` 不会）—— 凡为拿冷进程强行停止过（性能探针常见），收尾必须 `su 0 ime set com.jinn.inputmethod/.JinnIme` 并用 `settings get secure default_input_method` 复核，别当成「不是我改的」放过 |
-| 每次改动同步 `BUG.md` 与 `项目记忆.md` | 台账改完 / 审完都记（修好的移出正文、写进 `更新日志.md`）；`项目记忆.md` 写一段极简浓缩结果（本机自用、已 gitignore） |
+| 改完必须编译 + 装机验证 | 编译 APK 并 `adb install -r` 装到当前工作设备（见「真机操控」节）；手机操作**优先 ROOT**（非必要不用普通权限）；验证完回滚自己改的设置，别动用户的选择。⚠ **`am force-stop` 本应用会切走默认输入法**（ROM 行为：实测 `ime set` 回 JinnIme 后只跑 force-stop 就变成搜狗；`pm install -r` 不会）—— 凡为拿冷进程强行停止过（性能探针常见），收尾必须 `su 0 ime set com.jinn.inputmethod/.JinnIme` 并用 `settings get secure default_input_method` 复核，别当成「不是我改的」放过 |
+| 每次改动同步 `BUG.md` 与 `项目记忆.md` | 台账改完 / 审完都记（修好的移出正文、写进 `更新日志.md`）；`项目记忆.md` 写一段极简浓缩结果（随仓库同步） |
 | 许可证 GPL-3.0 | 强 Copyleft：衍生作品须同协议开源（仓库根 `LICENSE` 为准） |
 ## 快速开始与门禁
 
@@ -232,9 +232,9 @@ Keystore 失效（换机 / 重置 / 改锁屏）时等价「未配置」需重�
 
 - 通信帧：一次听写 = 若干 `is_final=false` 音频包 + 一个 `data=""` 的 `is_final=true` 收尾包；服务端返回整段累积文本，
   客户端整体覆盖显示、绝不自行拼接；取消也发收尾包按 taskId 丢弃
-- 根目录只放文档，共 8 个：`README.md`（中文，主）/ `README_EN.md` / `功能总览.md` / `更新日志.md`（以上入库）；
-  `AGENTS.md` / `BUG.md` / `项目记忆.md` / `AI2-BUG.md`（本机自用，gitignore）；发版正文模板 `.relnotes.md` 也在根目录（本机自用，gitignore）；
-  其余历史文档归档 `docs/`，台账与细节分册放 `.wwlia-handoff/`（后两者均 gitignore）
+- 根目录只放文档：`README.md`（中文，主）/ `README_EN.md` / `功能总览.md` / `更新日志.md` / `AGENTS.md` / `BUG.md` / `项目记忆.md`（以上随仓库同步）；
+  `AI2-BUG.md` 与发版正文模板 `.relnotes.md` 本机自用（gitignore）；
+  其余历史文档归档 `docs/`，内部台账与细节分册放 `.wwlia-handoff/`（gitignore）
 - 细节分册（逐字保留）：`agents-extras.md` = 候选栏布局 / 键面韵母提示 / 双拼拼音行 / 主题 / 键盘皮肤 / 符号层字号 / 偏旁组 /
   变量组 / 设置页顺序与文案 / 配置备份 / 项目结构 / 模糊音容错 / 生僻字页 + 只使用繁体字 / 键盘外观参数 / 剪贴板模块关键约束；`agents-extras-2.md` =
   按键·模式排查 / 诊断日志 / 词库来源与生成 / 词库（分片短语库 + 三档单字 + 简繁）/ 用户词频 / 冷启动与加载顺序 / 双拼方案 / 测试逐类清单；
