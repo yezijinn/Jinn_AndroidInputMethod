@@ -5985,14 +5985,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     listener?.onCalculateExpression()
                 }
             },
-            onEnterKey = {
-                if (isPanelSearch()) hideSearchPanel() else listener?.onEnter()
-            },
-            onBackToLetter = {
-                layer = LAYER_LETTER
-                refreshKeyLabels()
-                refreshCandidateBar()
-            },
         ).apply { visibility = View.GONE }
         contentArea.addView(
             pad,
