@@ -57,6 +57,8 @@ internal data class LocalAsrPreset(
     val summary: String,
     val archiveName: String,
     val urls: List<String>,
+    /** 归档的 SHA-256（小写十六进制）；null 表示未知，跳过校验。 */
+    val sha256: String? = null,
 )
 
 /** 本机已安装的离线模型元数据。 */
@@ -455,6 +457,19 @@ internal object LocalAsrManager {
     )
 
     private const val GH_MODELS_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    private const val GH_PROXY_PRIMARY = "https://gh-proxy.com/"
+    private const val GH_PROXY_SECONDARY = "https://ghproxy.net/"
+    private const val MODEL_PART_SUFFIX = ".part"
+
+    /** 未完成的下载件保留时长：太短会让「隔一会儿再试」从头开始，太长则白占空间。 */
+    private const val PART_KEEP_MS = 12L * 3600 * 1000
+
+    /** 三条下载源：两个公益 GitHub 镜像优先，GitHub 直链兜底。 */
+    private fun modelUrls(archiveName: String): List<String> = listOf(
+        GH_PROXY_PRIMARY + GH_MODELS_BASE + archiveName,
+        GH_PROXY_SECONDARY + GH_MODELS_BASE + archiveName,
+        GH_MODELS_BASE + archiveName,
+    )
 
     val PRESETS: List<LocalAsrPreset> = listOf(
         LocalAsrPreset(
@@ -463,7 +478,8 @@ internal object LocalAsrManager {
             sizeMb = 21,
             summary = "体积最小，支持边说边出字，低配机型也能流畅跑",
             archiveName = "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2"),
+            sha256 = "b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b",
         ),
         LocalAsrPreset(
             id = "zipformer-ctc-small-zh-int8",
@@ -471,7 +487,8 @@ internal object LocalAsrManager {
             sizeMb = 51,
             summary = "整句离线识别，中文清晰度高、速度较快",
             archiveName = "sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2"),
+            sha256 = "6a71c0cc442ba85ac1455ca23e4561e2a1ef18e55269a184a649d54e9cd0524c",
         ),
         LocalAsrPreset(
             id = "paraformer-zh-small",
@@ -479,7 +496,8 @@ internal object LocalAsrManager {
             sizeMb = 78,
             summary = "阿里开源 Paraformer，普通话与中英混说准确率高",
             archiveName = "sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2"),
+            sha256 = "da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450",
         ),
         LocalAsrPreset(
             id = "moonshine-base-zh-quant",
@@ -487,7 +505,8 @@ internal object LocalAsrManager {
             sizeMb = 100,
             summary = "开源轻量端侧编码解码模型，离线短句响应快",
             archiveName = "sherpa-onnx-moonshine-base-zh-quantized-2026-02-27.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-moonshine-base-zh-quantized-2026-02-27.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-moonshine-base-zh-quantized-2026-02-27.tar.bz2"),
+            sha256 = "6495d4240f66bcdd2bbbbfefaa687c463150d467854001270934e88940b733c1",
         ),
         LocalAsrPreset(
             id = "whisper-tiny",
@@ -495,7 +514,8 @@ internal object LocalAsrManager {
             sizeMb = 116,
             summary = "开源 Whisper，支持 99 种语言离线转写",
             archiveName = "sherpa-onnx-whisper-tiny.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-whisper-tiny.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-whisper-tiny.tar.bz2"),
+            sha256 = "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1",
         ),
         LocalAsrPreset(
             id = "sense-voice-small-int8",
@@ -503,7 +523,8 @@ internal object LocalAsrManager {
             sizeMb = 166,
             summary = "支持中/英/粤/日/韩，自带标点与数字反正则化",
             archiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2"),
+            sha256 = "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
         ),
         LocalAsrPreset(
             id = "telespeech-ctc-zh-int8",
@@ -511,7 +532,8 @@ internal object LocalAsrManager {
             sizeMb = 183,
             summary = "支持普通话及多种中文方言离线识别",
             archiveName = "sherpa-onnx-telespeech-ctc-int8-zh-2024-06-04.tar.bz2",
-            urls = listOf(GH_MODELS_BASE + "sherpa-onnx-telespeech-ctc-int8-zh-2024-06-04.tar.bz2"),
+            urls = modelUrls("sherpa-onnx-telespeech-ctc-int8-zh-2024-06-04.tar.bz2"),
+            sha256 = "a99439d32ae3b0d8e22e55e36d438894c9712d749eca832dd92d08a7f9af659b",
         ),
     )
 
@@ -568,9 +590,13 @@ internal object LocalAsrManager {
             val dirs = listOf(File(rootDir(context), RUNTIME_DIR_NAME), modelsDir(context))
             for (parent in dirs) {
                 if (!parent.isDirectory) continue
+                val now = System.currentTimeMillis()
                 for (child in parent.listFiles().orEmpty()) {
-                    if (child.name.endsWith(".tmp") || child.name.endsWith(".old")) {
-                        deleteRecursivelySafe(child)
+                    when {
+                        child.name.endsWith(".tmp") || child.name.endsWith(".old") ->
+                            deleteRecursivelySafe(child)
+                        child.name.endsWith(MODEL_PART_SUFFIX) &&
+                            now - child.lastModified() > PART_KEEP_MS -> child.delete()
                     }
                 }
             }
@@ -801,37 +827,145 @@ internal object LocalAsrManager {
         urls: List<String>,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
+        sha256: String? = null,
+        expectedBytes: Long = 0L,
     ): Result<InstalledLocalModel> = withInstallLock {
         val cleanId = sanitizeId(modelId).ifEmpty { "model_${System.currentTimeMillis()}" }
+        val dir = modelsDir(context).apply { mkdirs() }
+        val part = File(dir, cleanId + MODEL_PART_SUFFIX)
         var lastError: Throwable? = null
         for ((idx, url) in urls.withIndex()) {
             if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
-            val safeUrl = validateDownloadUrl(url).getOrElse { return@withInstallLock Result.failure(it) }
+            // 单个源地址非法不该掐掉整单：跳过它，让后面的镜像仍有机会。
+            val safeUrl = validateDownloadUrl(url).getOrElse {
+                lastError = it
+                Diagnostics.w(TAG, "下载源非法(src=${idx + 1}): ${it.message}")
+                null
+            } ?: continue
             onProgress("正在下载模型（源 ${idx + 1}/${urls.size}）…")
             val r = runCatching {
-                val req = Request.Builder().url(safeUrl).header("User-Agent", "JinnIME/1.0").build()
-                executeCall(req, isCancelled) { resp ->
-                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-                    val body = resp.body ?: throw IOException("空响应体")
-                    val total = body.contentLength()
-                    val counting = ProgressInputStream(body.byteStream(), total, isCancelled) { done, all ->
-                        val msg = if (all > 0) {
-                            val pct = ((done * 100L) / all).coerceIn(0, 100)
-                            "下载中 ${formatMb(done)} / ${formatMb(all)}（$pct%）"
-                        } else {
-                            "下载并解压中 ${formatMb(done)}…"
-                        }
-                        onProgress(msg)
-                    }
-                    extractAndInstallModel(context, cleanId, counting, isCancelled, onProgress)
+                ensureDownloadSpace(context, expectedBytes)
+                fetchToPart(context, safeUrl, part, expectedBytes, sha256, isCancelled, onProgress)
+                part.inputStream().use { input ->
+                    extractAndInstallModel(context, cleanId, input, isCancelled, onProgress)
                 }
             }
-            if (r.isSuccess) return@withInstallLock r
+            if (r.isSuccess) {
+                part.delete()
+                return@withInstallLock r
+            }
             if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
             lastError = r.exceptionOrNull()
             Diagnostics.w(TAG, "下载模型失败(src=${idx + 1}): ${lastError?.message}")
         }
         Result.failure(lastError ?: IOException("下载模型失败"))
+    }
+
+    /** 下载前按「归档 × 3」估算空间（解压后还要再占一份）；取不到可用空间时不拦。 */
+    private fun ensureDownloadSpace(context: Context, expectedBytes: Long) {
+        if (expectedBytes <= 0) return
+        val free = StorageUsage.freeBytes(context)
+        if (free <= 0) return
+        val need = expectedBytes * 3
+        if (free < need) {
+            throw IOException("存储空间不足：需约 ${formatMb(need)}，可用 ${formatMb(free)}")
+        }
+    }
+
+    /** 把归档落到 `.part` 并续传；成功返回时文件已通过长度与 SHA-256 校验。 */
+    private fun fetchToPart(
+        context: Context,
+        url: String,
+        part: File,
+        expectedBytes: Long,
+        sha256: String?,
+        isCancelled: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ) {
+        var done = if (part.isFile) part.length() else 0L
+        if (expectedBytes in 1..done) {
+            part.delete()
+            done = 0L
+        }
+        var total = if (expectedBytes > 0) expectedBytes else 0L
+        var expectedForCheck = 0L
+        val builder = Request.Builder().url(url).header("User-Agent", "JinnIME/1.0")
+        if (done > 0) builder.header("Range", "bytes=$done-")
+        executeCall(builder.build(), isCancelled) { resp ->
+            when {
+                resp.code == 416 -> {
+                    val all = contentRangeTotal(resp.header("Content-Range"))
+                    if (all > 0 && done == all) {
+                        total = all
+                        expectedForCheck = all
+                    } else {
+                        part.delete()
+                        throw IOException("服务端拒绝续传（416）")
+                    }
+                }
+                resp.isSuccessful -> {
+                    val body = resp.body ?: throw IOException("空响应体")
+                    val offset: Long
+                    if (resp.code == 206) {
+                        val range = contentRange(resp.header("Content-Range"))
+                            ?: throw IOException("续传响应缺少 Content-Range")
+                        if (range.first != done) {
+                            part.delete()
+                            throw IOException("续传起点不匹配")
+                        }
+                        offset = done
+                        total = range.second
+                        expectedForCheck = range.second
+                    } else {
+                        if (done > 0) part.delete()
+                        offset = 0L
+                        val known = body.contentLength()
+                        total = known.takeIf { it > 0 } ?: expectedBytes
+                        expectedForCheck = known.takeIf { it > 0 } ?: 0L
+                    }
+                    val base = offset
+                    val all = total
+                    val counting = ProgressInputStream(body.byteStream(), all, isCancelled) { got, _ ->
+                        val written = base + got
+                        onProgress(
+                            if (all > 0) {
+                                val pct = ((written * 100L) / all).coerceIn(0, 100)
+                                "下载中 ${formatMb(written)} / ${formatMb(all)}（$pct%）"
+                            } else {
+                                "下载并解压中 ${formatMb(written)}…"
+                            },
+                        )
+                    }
+                    FileOutputStream(part, offset > 0).use { out -> counting.copyTo(out, 64 * 1024) }
+                }
+                else -> throw IOException("HTTP ${resp.code}")
+            }
+        }
+        // 只拿服务端给出的长度做完整性判据：预设体积是向上取整的 MB，不能当真值。
+        if (expectedForCheck > 0 && part.length() != expectedForCheck) {
+            throw IOException("下载不完整（${part.length()}/$expectedForCheck 字节）")
+        }
+        if (!sha256.isNullOrBlank()) {
+            val actual = OptionalDicts.sha256Of(part) ?: throw IOException("无法计算校验值")
+            if (!actual.equals(sha256, ignoreCase = true)) {
+                part.delete()
+                throw IOException("校验失败（文件损坏或被替换），已丢弃")
+            }
+        }
+    }
+
+    private fun contentRangeTotal(header: String?): Long =
+        header?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
+
+    /** 解析 `bytes START-END/TOTAL` → (起点, 总长)。 */
+    private fun contentRange(header: String?): Pair<Long, Long>? {
+        val raw = header?.trim().orEmpty()
+        if (!raw.startsWith("bytes")) return null
+        val slash = raw.indexOf('/')
+        if (slash < 0) return null
+        val start = raw.substringAfter(' ', "").substringBefore('-').trim().toLongOrNull() ?: return null
+        val total = raw.substring(slash + 1).trim().toLongOrNull() ?: return null
+        return start to total
     }
 
     /** 从本地文件流导入模型包（支持 `.tar.bz2` / `.tar.gz` / `.tar` / `.zip`）。 */
