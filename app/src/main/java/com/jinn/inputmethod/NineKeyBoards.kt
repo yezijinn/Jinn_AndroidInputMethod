@@ -481,8 +481,9 @@ internal object SimpleCalculator {
 }
 
 /**
- * 需求 1：9 键全拼面板（标准 T9 布局：左侧拼音筛选/快捷标点 + 中间 3×3 九宫格 + 右侧退格/重输/回车）。
+ * 需求 1：9 键全拼面板（标准 T9 布局：左侧拼音筛选/快捷标点 + 中间 3×3 九宫格 + 右侧退格/重输/省略号）。
  * 仅在「9 键全拼」方案的中文模式下使用；双拼始终走 26 键。
+ * 底栏已有「，」「。」「回车」，本面板不再重复出现。
  */
 internal class T9PinyinPadView(
     context: Context,
@@ -493,7 +494,6 @@ internal class T9PinyinPadView(
     private val onQuickPunct: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
     private val onResetComposing: () -> Unit,
-    private val onEnterKey: () -> Unit,
 ) : LinearLayout(context) {
 
     private data class T9Cell(
@@ -513,7 +513,7 @@ internal class T9PinyinPadView(
     private val cells = ArrayList<T9Cell>(9)
     private val btnBackspace: TextView
     private val btnReset: TextView
-    private val btnEnter: TextView
+    private val btnEllipsis: TextView
 
     private var curCornerPx = 0f
     private var curInsetPx = 0
@@ -552,7 +552,7 @@ internal class T9PinyinPadView(
         // 中栏：3 × 3 九宫格
         centerCol = LinearLayout(context).apply { orientation = VERTICAL }
         val specs = listOf(
-            listOf('1' to ("分词" to "' / ，"), '2' to ("ABC" to "2"), '3' to ("DEF" to "3")),
+            listOf('1' to ("分词" to "'"), '2' to ("ABC" to "2"), '3' to ("DEF" to "3")),
             listOf('4' to ("GHI" to "4"), '5' to ("JKL" to "5"), '6' to ("MNO" to "6")),
             listOf('7' to ("PQRS" to "7"), '8' to ("TUV" to "8"), '9' to ("WXYZ" to "9")),
         )
@@ -577,7 +577,7 @@ internal class T9PinyinPadView(
                     gravity = Gravity.CENTER
                     isClickable = true
                     isFocusable = true
-                    contentDescription = if (digit == '1') "分词符或逗号" else "${labels.first} $digit"
+                    contentDescription = if (digit == '1') "分词" else "${labels.first} $digit"
                     addView(primaryTv)
                     addView(subTv)
                 }
@@ -598,7 +598,7 @@ internal class T9PinyinPadView(
         }
         addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3.0f))
 
-        // 右栏：退格 / 重输 / 回车
+        // 右栏：退格 / 重输 / 省略号（不重复底栏的回车）
         rightCol = LinearLayout(context).apply { orientation = VERTICAL }
         btnBackspace = TextView(context).apply {
             text = "⌫"
@@ -625,22 +625,22 @@ internal class T9PinyinPadView(
                 }
             }
         }
-        btnEnter = TextView(context).apply {
-            text = "回车"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+        btnEllipsis = TextView(context).apply {
+            text = "……"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
             gravity = Gravity.CENTER
             includeFontPadding = false
             isClickable = true
             isFocusable = true
-            contentDescription = "回车"
+            contentDescription = "省略号"
             setOnClickListener {
-                KeyFeedback.fire(TapSound.G_FUNC)
-                onEnterKey()
+                KeyFeedback.fire(TapSound.G_TEXT)
+                onQuickPunct("……")
             }
         }
         rightCol.addView(btnBackspace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         rightCol.addView(btnReset, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-        rightCol.addView(btnEnter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        rightCol.addView(btnEllipsis, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         addView(rightCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f))
     }
 
@@ -658,7 +658,7 @@ internal class T9PinyinPadView(
         for (row in gridRows) {
             row.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
         }
-        for (v in listOf(btnBackspace, btnReset, btnEnter)) {
+        for (v in listOf(btnBackspace, btnReset, btnEllipsis)) {
             v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
         }
 
@@ -678,7 +678,7 @@ internal class T9PinyinPadView(
             cell.primary.setTextColor(curKeyText)
             cell.sub.setTextColor(curHintText)
         }
-        for (v in listOf(btnBackspace, btnReset, btnEnter)) {
+        for (v in listOf(btnBackspace, btnReset, btnEllipsis)) {
             v.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
             v.setTextColor(funcText)
         }
@@ -712,7 +712,7 @@ internal class T9PinyinPadView(
         val itemH = (38 * density).toInt()
         val pad = (4 * density).toInt()
         if (lastComposingEmpty) {
-            val puncts = listOf("，", "。", "？", "！")
+            val puncts = listOf("？", "！", "、", "：")
             val punctH = (46 * density).toInt()
             for (p in puncts) {
                 val tv = TextView(context).apply {

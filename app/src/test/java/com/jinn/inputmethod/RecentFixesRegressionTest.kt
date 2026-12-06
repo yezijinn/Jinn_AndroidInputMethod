@@ -9367,6 +9367,9 @@ class RecentFixesRegressionTest {
         val syncMode = blockAfter(view, "private fun syncKeyboardContentMode()")
         assertTrue("数字层必须切换为九宫格数字盘（全方案通用）", "if (layer == LAYER_DIGIT)" in syncMode && "ensureDigitNumpad()" in syncMode)
         assertTrue("双拼下 isT9Mode 必须恒为 false", "scheme == ShuangpinScheme.QUANPIN_T9" in view)
+        val t9Pad = TestSources.window(pads, "internal class T9PinyinPadView(", "private fun skinToken")
+        assertTrue("9 键空闲左栏不能重复底栏的，与。", "listOf(\"？\", \"！\", \"、\", \"：\")" in t9Pad)
+        assertFalse("9 键右栏不能重复底栏的回车", "text = \"回车\"" in t9Pad)
     }
 
     /** 本地完全离线语音模型自动探测（流式/离线多家族开源模型与 int8 优先）。 */
