@@ -939,7 +939,7 @@ internal object LocalAsrManager {
                         if (expectedForCheck > 0) checkKnownSpace(expectedForCheck)
                     } else {
                         val ctype = resp.header("Content-Type")?.lowercase()?.trim().orEmpty()
-                        if (ctype.startsWith("text/html")) {
+                        if (ctype.startsWith("text/") || ctype.startsWith("application/xhtml") || ctype.startsWith("application/json")) {
                             throw IOException("镜像返回异常页面")
                         }
                         val known = body.contentLength()

@@ -2361,11 +2361,12 @@ class VoiceSettingsActivity : ComponentActivity() {
             .setTitle("删除离线模型")
             .setMessage("确定删除「${target.id}」（${formatLocalSize(target.bytes)}）？删除后可重新下载或导入。")
             .setPositiveButton("删除") { _, _ ->
-                LocalAsrManager.deleteModel(applicationContext, target.id)
-                val rem = LocalAsrManager.listInstalledModels(applicationContext)
-                prefs.localAsrModel = rem.firstOrNull()?.id.orEmpty()
-                refreshLocalAsrUi()
-                Toast.makeText(this, "已删除模型：${target.id}", Toast.LENGTH_SHORT).show()
+                runLocalBackgroundTask("正在删除模型…") { _, _ ->
+                    LocalAsrManager.deleteModel(applicationContext, target.id)
+                    val rem = LocalAsrManager.listInstalledModels(applicationContext)
+                    prefs.localAsrModel = rem.firstOrNull()?.id.orEmpty()
+                    Result.success("已删除模型：${target.id}")
+                }
             }
             .setNegativeButton("取消", null)
             .show()

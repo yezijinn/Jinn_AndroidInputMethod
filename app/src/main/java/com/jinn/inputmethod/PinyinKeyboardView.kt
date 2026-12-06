@@ -1261,9 +1261,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
         btnSpaceHint = root.findViewById(R.id.key_space_hint)
         btnBackspace = root.findViewById(R.id.key_backspace)
         btnEnter = root.findViewById(R.id.key_enter)
-        val syncT9Columns = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            removeCallbacks(syncT9ColumnsTask)
-            post(syncT9ColumnsTask)
+        val syncT9Columns = View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (t9PinyinPad != null && (right - left) != (oldRight - oldLeft)) {
+                removeCallbacks(syncT9ColumnsTask)
+                post(syncT9ColumnsTask)
+            }
         }
         btnSymbol.addOnLayoutChangeListener(syncT9Columns)
         btnEnter.addOnLayoutChangeListener(syncT9Columns)
@@ -6499,6 +6501,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 而那时整棵树尺寸已归零，扫出来的是「一条视图都没有」的假结论 —— 恰好把排查
         // 「透明度不生效」的人带偏；顺带让这棵旧树能尽早回收，不必为空跑的任务再挂 500ms。
         removeCallbacks(backgroundsLogTask)
+        removeCallbacks(syncT9ColumnsTask)
         // 待揭示的面板请求同理（BUG.md L-1320）：键盘视图被换掉后还去揭示，操作的是旧树，
         // 而且会把 contentArea 的高度改到没人看的视图上
         cancelPendingPanelReveal()
