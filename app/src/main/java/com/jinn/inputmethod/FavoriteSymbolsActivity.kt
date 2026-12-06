@@ -175,7 +175,7 @@ class FavoriteSymbolsActivity : Activity() {
 
         // ── 9 键拼音左右符号 ──
         const val TEXT_T9_SIDE_SECTION = "9 键拼音左右符号"
-        const val TEXT_T9_SIDE_HINT = "左列 5 个、右列 5 个，点格子改输出内容（最多 3 字），留空恢复默认"
+        const val TEXT_T9_SIDE_HINT = "左列 5 个、右列 4 个（右列首位固定删除键），点格子改输出内容（最多 3 字），留空恢复默认"
         const val TEXT_T9_SIDE_LEFT = "左列"
         const val TEXT_T9_SIDE_RIGHT = "右列"
         const val TEXT_T9_SIDE_TITLE = "9 键符号输出"

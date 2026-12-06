@@ -6048,6 +6048,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     listener?.onCommitText(p)
                 }
             },
+            onBackspaceStep = { deleteOne() },
         ).apply {
             visibility = View.GONE
             updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
@@ -6516,6 +6517,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         backspaceHeld = false
         backspaceTapCount = 0
         digitNumpad?.stopBackspaceRepeat()
+        t9PinyinPad?.stopBackspaceRepeat()
         // 按下态也要复位：清理点里的「键盘收起」不保证收到 ACTION_CANCEL（那条路径才会关掉它），
         // 不复位的话退格键会停在按下外观，直到用户再点它一次
         btnBackspace.isPressed = false
