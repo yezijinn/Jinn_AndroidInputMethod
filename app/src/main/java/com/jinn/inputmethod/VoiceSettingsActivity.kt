@@ -2263,7 +2263,13 @@ class VoiceSettingsActivity : ComponentActivity() {
             .setAdapter(adapter) { _, which ->
                 if (which < presets.size) {
                     val preset = presets[which]
-                    runLocalDownloadModel(preset.id, preset.urls, preset.title.substringBefore("（"))
+                    runLocalDownloadModel(
+                        preset.id,
+                        preset.urls,
+                        preset.title.substringBefore("（"),
+                        preset.sha256,
+                        preset.sizeMb.toLong() * 1024 * 1024,
+                    )
                 } else {
                     showCustomModelUrlDialog()
                 }
@@ -2310,9 +2316,23 @@ class VoiceSettingsActivity : ComponentActivity() {
         )
     }
 
-    private fun runLocalDownloadModel(modelId: String, urls: List<String>, label: String) {
+    private fun runLocalDownloadModel(
+        modelId: String,
+        urls: List<String>,
+        label: String,
+        sha256: String? = null,
+        expectedBytes: Long = 0L,
+    ) {
         runLocalBackgroundTask("正在准备下载 $label…") { cancelled, report ->
-            LocalAsrManager.downloadModel(applicationContext, modelId, urls, cancelled, report)
+            LocalAsrManager.downloadModel(
+                applicationContext,
+                modelId,
+                urls,
+                cancelled,
+                report,
+                sha256,
+                expectedBytes,
+            )
                 .map { installed ->
                     if (!cancelled()) prefs.localAsrModel = installed.id
                     "模型已安装：${installed.id}（${installed.archLabel}）"
