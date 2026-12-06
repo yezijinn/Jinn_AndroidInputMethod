@@ -103,6 +103,7 @@ APK 约 3.8MB，不含离线语音数据（支持按需下载或本地导入离�
 环境：JDK 17、Android SDK（compileSdk 34 / minSdk 26）、Gradle 8.9（项目内置 wrapper）。
 
 ```bash
+# Unix/macOS 用 ./gradlew；Windows(cmd/PowerShell) 用 .\gradlew.bat
 python build_apk.py              # 编译 release → ./com.jinn.inputmethod.apk
 python build_apk.py --install    # 编译并安装到设备
 python build_apk.py --clean      # clean 后全新编译
