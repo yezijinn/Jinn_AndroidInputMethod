@@ -6037,9 +6037,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
             },
             onBackspaceStep = { deleteOne() },
             onResetComposing = { clearComposingState() },
-            onEnterKey = {
-                if (isPanelSearch()) hideSearchPanel() else listener?.onEnter()
-            },
         ).apply { visibility = View.GONE }
         contentArea.addView(
             pad,
