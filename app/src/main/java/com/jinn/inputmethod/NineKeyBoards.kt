@@ -482,7 +482,7 @@ internal object SimpleCalculator {
 }
 
 /**
- * 9 键全拼面板（左列 5 等分符号/音节筛选 + 中间 3×3 九宫格 + 右列 5 等分成对符号）。
+ * 9 键全拼面板（左列 5 等分符号/音节筛选 + 中间 3×3 九宫格 + 右列首位固定删除键 + 4 等分成对符号）。
  * 仅在「9 键全拼」方案的中文模式下使用；双拼始终走 26 键。
  * 左右列宽与底栏「符号」「回车」对齐，剩余宽度三等分给九宫格，不重复底栏按键。
  */
@@ -493,6 +493,7 @@ internal class T9PinyinPadView(
     private val onLockSyllable: (String) -> Unit,
     private val onUnlockLastSyllable: () -> Unit,
     private val onQuickPunct: (String) -> Unit,
+    private val onBackspaceStep: () -> Unit,
 ) : LinearLayout(context) {
 
     private data class T9Cell(
@@ -502,12 +503,15 @@ internal class T9PinyinPadView(
         val box: LinearLayout,
     )
 
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var stopBackspace: (() -> Unit)? = null
     private val sidebarScroll: ScrollView
     private val sidebarList: LinearLayout
     private val centerCol: LinearLayout
     private val rightCol: LinearLayout
     private val gridRows = ArrayList<LinearLayout>(3)
     private val cells = ArrayList<T9Cell>(9)
+    private val btnBackspace: TextView
     private val rightButtons = ArrayList<TextView>(T9SideSymbols.RIGHT_COUNT)
 
     private var curCornerPx = 0f
@@ -600,8 +604,19 @@ internal class T9PinyinPadView(
         }
         addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 7.2f))
 
-        // 右栏：5 等分成对符号（与底栏回车键同宽并垂直对齐）
+        // 右栏：首位固定删除键 + 下方 4 等分成对符号（共 5 等分，与底栏回车键同宽并垂直对齐）
         rightCol = LinearLayout(context).apply { orientation = VERTICAL }
+        btnBackspace = TextView(context).apply {
+            text = "⌫"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            isClickable = true
+            isFocusable = true
+            contentDescription = "删除"
+            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+        }
+        rightCol.addView(btnBackspace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
             val btn = TextView(context).apply {
                 gravity = Gravity.CENTER
@@ -688,6 +703,7 @@ internal class T9PinyinPadView(
         for (row in gridRows) {
             row.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
         }
+        btnBackspace.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         for (v in rightButtons) {
             v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
@@ -708,7 +724,7 @@ internal class T9PinyinPadView(
             cell.primary.setTextColor(curKeyText)
             cell.sub.setTextColor(curHintText)
         }
-        for (v in rightButtons) {
+        for (v in listOf(btnBackspace) + rightButtons) {
             v.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
             v.setTextColor(curFuncText)
         }
@@ -820,6 +836,20 @@ internal class T9PinyinPadView(
             }
             sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemH))
         }
+    }
+
+    fun stopBackspaceRepeat() {
+        stopBackspace?.invoke()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) stopBackspaceRepeat()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopBackspaceRepeat()
+        super.onDetachedFromWindow()
     }
 
     private fun skinToken(override: Int?, tokenRes: Int): Int = skinColor(context, override, tokenRes)

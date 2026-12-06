@@ -9369,10 +9369,9 @@ class RecentFixesRegressionTest {
         assertTrue("双拼下 isT9Mode 必须恒为 false", "scheme == ShuangpinScheme.QUANPIN_T9" in view)
         val t9Pad = TestSources.window(pads, "internal class T9PinyinPadView(", "private fun skinToken")
         assertTrue("9 键空闲左栏必须走 T9SideSymbols 且含 5 等分符号", "T9SideSymbols.LEFT_COUNT" in t9Pad)
-        assertTrue("9 键右栏必须走 T9SideSymbols 且含 5 等分符号", "T9SideSymbols.RIGHT_COUNT" in t9Pad)
+        assertTrue("9 键右栏必须走 T9SideSymbols 且含 4 等分符号与固定删除键", "T9SideSymbols.RIGHT_COUNT" in t9Pad && "btnBackspace" in t9Pad)
         assertTrue("9 键左右列必须支持按底栏宽对齐", "fun applyColumnWidths(" in t9Pad)
         assertFalse("9 键右栏不能重复底栏的回车", "text = \"回车\"" in t9Pad)
-        assertFalse("9 键面板不得再有退格按钮", "btnBackspace" in t9Pad)
     }
 
     /** 本地完全离线语音模型自动探测（流式/离线多家族开源模型与 int8 优先）。 */
@@ -9571,7 +9570,7 @@ class RecentFixesRegressionTest {
             assertTrue("replayViewState 须刷新键面与九键内容态", "refreshKeyLabels()" in blockAfter(view, "fun replayViewState("))
             assertTrue("setFloatingStretch 须同步九键面板高度", "styleNineKeyPads()" in blockAfter(view, "fun setFloatingStretch("))
             assertTrue("T9 内容态判定须避开 capsMode", "layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode" in view)
-            assertTrue("stopBackspaceRepeat 须连带停九宫格数字盘连删", "digitNumpad?.stopBackspaceRepeat()" in view)
+            assertTrue("stopBackspaceRepeat 须连带停九键面板连删", "digitNumpad?.stopBackspaceRepeat()" in view && "t9PinyinPad?.stopBackspaceRepeat()" in view)
 
             val ime = codeOf("JinnIme.kt")
             assertTrue("onStartInputView 须保留 onCreateInputView 重放的未上屏拼音", "replayedComposingInCreate" in ime)
