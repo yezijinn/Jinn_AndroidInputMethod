@@ -149,20 +149,18 @@ class FavoriteSymbolsActivity : Activity() {
         // ⚠ 标题**不在**这里：`favorite_title` 同时是 `AndroidManifest` 里本 activity 的
         //   `android:label`（任务切换器显示的名字），必须与 `app_name` / `settings_title` 一样
         //   留在 strings.xml，所以标题由布局直接引用那条 string（与设置页各入口按钮同做法）。
-        const val TEXT_DESC = "增删「收藏」里的符号\n每页最多 26 个，满了自动开新页\n改完即时保存，返回键盘就生效。"
-        const val TEXT_ADD = "＋ 添加符号"
+        const val TEXT_DESC = "按键盘面板分区自定义符号输出，改完即时保存、返回键盘生效。"
+        const val TEXT_ADD = "＋ 添加符号到符号面板「收藏」"
 
-        // ── 数字行按钮文本（2026-10-21 起并入本页）──
-        //
-        // 本页代码下发的文案集中在这几个常量，改动只动这里。
+        // ── 26 键键盘 · 顶部数字行（2026-10-21 起并入本页）──
         /** 分区标题 */
-        const val TEXT_NUMBER_ROW_SECTION = "数字行文本"
+        const val TEXT_NUMBER_ROW_SECTION = "26 键键盘 · 顶部数字行"
 
         /** 分区说明 */
-        const val TEXT_NUMBER_ROW_HINT = "点格子改按钮文本，留空回默认数字"
+        const val TEXT_NUMBER_ROW_HINT = "仅用于 26 键顶部的数字行：点格子改输出内容（最多 4 字），留空恢复默认数字"
 
         /** 单槽编辑对话框标题 */
-        const val TEXT_LABEL_TITLE = "按钮文本"
+        const val TEXT_LABEL_TITLE = "26 键数字行输出"
 
         /** 单槽编辑对话框输入框提示 */
         const val TEXT_LABEL_HINT = "留空 = 默认数字"
@@ -173,14 +171,18 @@ class FavoriteSymbolsActivity : Activity() {
         /** 超出 [NumberRowLabels.MAX_CHARS] 的提示 */
         const val TEXT_LABEL_TOO_LONG = "最多 4 个字符"
 
-        // ── 9 键拼音左右符号 ──
-        const val TEXT_T9_SIDE_SECTION = "9 键拼音左右符号"
-        const val TEXT_T9_SIDE_HINT = "左列 5 个、右列 4 个（右列首位固定删除键），点格子改输出内容（最多 3 字），留空恢复默认"
-        const val TEXT_T9_SIDE_LEFT = "左列"
-        const val TEXT_T9_SIDE_RIGHT = "右列"
+        // ── 9 键拼音面板 · 左右符号 ──
+        const val TEXT_T9_SIDE_SECTION = "9 键拼音面板 · 左右符号"
+        const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘两侧：左列 5 格、右列首位固定删除键 ⌫ + 下方 4 格；点格子改输出（最多 3 字），留空恢复默认"
+        const val TEXT_T9_SIDE_LEFT = "左列（5 格）"
+        const val TEXT_T9_SIDE_RIGHT = "右列（首位固定 ⌫，下方 4 格可自定义）"
         const val TEXT_T9_SIDE_TITLE = "9 键符号输出"
         const val TEXT_T9_SIDE_DIALOG_HINT = "留空 = 恢复默认（最多 3 个字）"
         const val TEXT_T9_SIDE_TOO_LONG = "最多 3 个字符"
+
+        // ── 符号面板 · 「收藏」分组 ──
+        const val TEXT_FAVORITE_SECTION = "符号面板 · 「收藏」分组"
+        const val TEXT_FAVORITE_HINT = "仅用于底栏【符号】面板的「收藏」分组：每页最多 26 个，满了自动开新页，点右上角 × 删除"
 
         /** 跨重建保存的对话框输入（BUG.md L-1136） */
         private const val STATE_ADD_TEXT = "favorite_add_text"
@@ -247,6 +249,7 @@ class FavoriteSymbolsActivity : Activity() {
         // 排在空态分支后面就会出现「收藏空了 ⇒ 数字行分区也跟着消失」。
         renderNumberRowSection()
         renderT9SideSection()
+        addSectionHeader(TEXT_FAVORITE_SECTION, TEXT_FAVORITE_HINT)
         if (pages.isEmpty()) {
             listContainer.addView(TextView(this).apply {
                 text = getString(R.string.favorite_empty)
@@ -289,23 +292,29 @@ class FavoriteSymbolsActivity : Activity() {
      * 为什么放在收藏分页**之前**：固定 10 个槽位与「收藏按页增长」是两套结构，
      * 放在后面会让「收藏翻页」把数字行分区挤到看不见的地方。
      */
+    private fun addSectionHeader(title: String, hint: String) {
+        val topPad = if (listContainer.childCount > 0) PageStyle.dp(this, 16) else 0
+        listContainer.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, topPad, 0, PageStyle.dp(context, 3))
+        })
+        listContainer.addView(TextView(this).apply {
+            text = hint
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, 0, 0, PageStyle.dp(context, 6))
+        })
+    }
+
     private fun renderNumberRowSection() {
         val prefs = Prefs(this)
         if (!prefs.numberRowEnabled) return
         val labels = NumberRowLabels.effective(prefs.numberRowLabels)
 
-        listContainer.addView(TextView(this).apply {
-            text = TEXT_NUMBER_ROW_SECTION
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            setPadding(0, 0, 0, PageStyle.dp(context, 4))
-        })
-        listContainer.addView(TextView(this).apply {
-            text = TEXT_NUMBER_ROW_HINT
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            setPadding(0, 0, 0, PageStyle.dp(context, 4))
-        })
+        addSectionHeader(TEXT_NUMBER_ROW_SECTION, TEXT_NUMBER_ROW_HINT)
         val cell = PageStyle.dp(this, 44)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -402,25 +411,14 @@ class FavoriteSymbolsActivity : Activity() {
     }
 
     /**
-     * 9 键拼音左右两列 10 个符号按钮的自定义输出（左 5 + 右 5）。
+     * 9 键拼音左右两列 9 个符号按钮的自定义输出（左 5 + 右 4）。
      * 与数字行同样排在空收藏早退之前，收藏为空时仍可编辑。
      */
     private fun renderT9SideSection() {
         val prefs = Prefs(this)
         val symbols = T9SideSymbols.effective(prefs.t9SideSymbols)
 
-        listContainer.addView(TextView(this).apply {
-            text = TEXT_T9_SIDE_SECTION
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            setPadding(0, PageStyle.dp(context, 6), 0, PageStyle.dp(context, 4))
-        })
-        listContainer.addView(TextView(this).apply {
-            text = TEXT_T9_SIDE_HINT
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            setPadding(0, 0, 0, PageStyle.dp(context, 4))
-        })
+        addSectionHeader(TEXT_T9_SIDE_SECTION, TEXT_T9_SIDE_HINT)
 
         val cell = PageStyle.dp(this, 44)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -438,7 +436,7 @@ class FavoriteSymbolsActivity : Activity() {
                 val sym = symbols[slotIndex]
                 row.addView(Button(this).apply {
                     text = sym
-                    textSize = 13f
+                    textSize = if (sym.codePointCount(0, sym.length) >= 3) 13f else 15f
                     isAllCaps = false
                     maxLines = 1
                     minWidth = 0
