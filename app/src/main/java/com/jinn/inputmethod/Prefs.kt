@@ -735,6 +735,21 @@ class Prefs(private val appContext: Context) {
         }
 
     /**
+     * 9 键拼音左右两列 10 个符号按钮的自定义输出（见 [T9SideSymbols]）。null = 从未自定义。
+     *
+     * 编辑入口在符号自定义页（[FavoriteSymbolsActivity]），写入即归一并限长 [T9SideSymbols.MAX_CHARS]。
+     */
+    var t9SideSymbols: String?
+        get() = strOr(KEY_T9_SIDE_SYMBOLS, null)
+        set(value) = sp.edit {
+            when {
+                value == null -> putString(KEY_T9_SIDE_SYMBOLS, null)
+                value.length <= MAX_NUMBER_ROW_LABELS_CHARS ->
+                    putString(KEY_T9_SIDE_SYMBOLS, T9SideSymbols.serialize(T9SideSymbols.parse(value)))
+            }
+        }
+
+    /**
      * 键盘透明度（百分比；0 = 完全不透明，上界与两档 alpha 换算见 [KeyTransparency]）。
      *
      * 只影响「面」（背板 / 键面 / 候选栏），文字始终不透明。getter 也做一次钳位：
@@ -2147,6 +2162,7 @@ class Prefs(private val appContext: Context) {
         // 数字行文本：与收藏符号 / 拼音字号同款「只在改过时导出」—— 否则会把 10 个默认
         // 字面量固化成用户值，将来调默认顺序对老用户永久失效
         if (sp.contains(KEY_NUMBER_ROW_LABELS)) put(KEY_NUMBER_ROW_LABELS, numberRowLabels)
+        if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)
         put(KEY_KEY_TRANSPARENCY_PERCENT, keyTransparencyPercent)
         // 敲击音效反馈：音色选择与震动档位都是用户偏好，换机必须带走（见 KEY_TAP_* 注释）
         put(KEY_TAP_SOUND_ENABLED, tapSoundEnabled)
@@ -2409,6 +2425,14 @@ class Prefs(private val appContext: Context) {
                     val normalized = NumberRowLabels.serialize(NumberRowLabels.parse(raw))
                     if (normalized.length > MAX_NUMBER_ROW_LABELS_CHARS) bad(key)
                     else { numberRowLabels = normalized; ok() }
+                } ?: bad(key)
+                KEY_T9_SIDE_SYMBOLS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL) {
+                    sp.edit { remove(KEY_T9_SIDE_SYMBOLS) }
+                    ok()
+                } else asString(v)?.let { raw ->
+                    val normalized = T9SideSymbols.serialize(T9SideSymbols.parse(raw))
+                    if (normalized.length > MAX_NUMBER_ROW_LABELS_CHARS) bad(key)
+                    else { t9SideSymbols = normalized; ok() }
                 } ?: bad(key)
                 KEY_CAPS_ONE_SHOT -> asBool(v)?.let { capsOneShot = it; ok() } ?: bad(key)
                 KEY_LONGPRESS_LOWER_UPPERCASE ->
@@ -2885,6 +2909,9 @@ class Prefs(private val appContext: Context) {
 
         /** 数字行 10 个按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [NumberRowLabels]） */
         private const val KEY_NUMBER_ROW_LABELS = "number_row_labels"
+
+        /** 9 键拼音左右两列 10 个符号按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [T9SideSymbols]） */
+        private const val KEY_T9_SIDE_SYMBOLS = "t9_side_symbols"
         private const val KEY_CAPS_ONE_SHOT = "caps_one_shot"
         private const val KEY_LONGPRESS_LOWER_UPPERCASE = "longpress_lower_uppercase"
         private const val KEY_CANDIDATE_SPACING_DP = "candidate_spacing_dp"

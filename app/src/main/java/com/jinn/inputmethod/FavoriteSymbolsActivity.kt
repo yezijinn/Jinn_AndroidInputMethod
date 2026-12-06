@@ -52,6 +52,15 @@ class FavoriteSymbolsActivity : Activity() {
     /** 正在编辑的槽位下标（-1 = 无） */
     private var labelDialogIndex = -1
 
+    /** 9 键拼音左右符号单槽编辑对话框 */
+    private var t9Dialog: AlertDialog? = null
+
+    /** 9 键拼音左右符号单槽编辑输入框 */
+    private var t9Input: EditText? = null
+
+    /** 正在编辑的 9 键左右符号槽位下标（-1 = 无） */
+    private var t9DialogIndex = -1
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(ThemeManager.themedContext(newBase, Prefs(newBase)))
     }
@@ -93,6 +102,16 @@ class FavoriteSymbolsActivity : Activity() {
                 ),
             )
         }
+        if (t9DialogIndex >= 0) {
+            outState.putInt(STATE_T9_INDEX, t9DialogIndex)
+            outState.putString(
+                STATE_T9_TEXT,
+                FavoriteSymbols.takeCodePoints(
+                    t9Input?.text?.toString() ?: "",
+                    T9SideSymbols.MAX_CHARS,
+                ),
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,6 +135,10 @@ class FavoriteSymbolsActivity : Activity() {
         val li = savedInstanceState?.getInt(STATE_LABEL_INDEX, -1) ?: -1
         if (li >= 0) {
             showLabelDialog(li, savedInstanceState?.getString(STATE_LABEL_TEXT) ?: "")
+        }
+        val ti = savedInstanceState?.getInt(STATE_T9_INDEX, -1) ?: -1
+        if (ti >= 0) {
+            showT9SideDialog(ti, savedInstanceState?.getString(STATE_T9_TEXT) ?: "")
         }
     }
 
@@ -150,6 +173,15 @@ class FavoriteSymbolsActivity : Activity() {
         /** 超出 [NumberRowLabels.MAX_CHARS] 的提示 */
         const val TEXT_LABEL_TOO_LONG = "最多 4 个字符"
 
+        // ── 9 键拼音左右符号 ──
+        const val TEXT_T9_SIDE_SECTION = "9 键拼音左右符号"
+        const val TEXT_T9_SIDE_HINT = "左列 5 个、右列 5 个，点格子改输出内容（最多 3 字），留空恢复默认"
+        const val TEXT_T9_SIDE_LEFT = "左列"
+        const val TEXT_T9_SIDE_RIGHT = "右列"
+        const val TEXT_T9_SIDE_TITLE = "9 键符号输出"
+        const val TEXT_T9_SIDE_DIALOG_HINT = "留空 = 恢复默认（最多 3 个字）"
+        const val TEXT_T9_SIDE_TOO_LONG = "最多 3 个字符"
+
         /** 跨重建保存的对话框输入（BUG.md L-1136） */
         private const val STATE_ADD_TEXT = "favorite_add_text"
 
@@ -158,6 +190,12 @@ class FavoriteSymbolsActivity : Activity() {
 
         /** 跨重建保存的数字行单槽编辑：已输入文本 */
         private const val STATE_LABEL_TEXT = "number_row_label_text"
+
+        /** 跨重建保存的 9 键左右符号单槽编辑：槽位下标 */
+        private const val STATE_T9_INDEX = "t9_side_symbol_index"
+
+        /** 跨重建保存的 9 键左右符号单槽编辑：已输入文本 */
+        private const val STATE_T9_TEXT = "t9_side_symbol_text"
 
         /** 日志标签：收藏落盘失败要留痕（BUG-34） */
         private const val TAG = "FavoriteSymbols"
@@ -178,6 +216,8 @@ class FavoriteSymbolsActivity : Activity() {
         // 数字行单槽编辑对话框同一理由
         labelDialog?.dismiss()
         labelDialog = null
+        t9Dialog?.dismiss()
+        t9Dialog = null
         super.onDestroy()
     }
 
@@ -206,6 +246,7 @@ class FavoriteSymbolsActivity : Activity() {
         // 数字行文本分区必须排在**空收藏早退之前**：收藏删光时这一页仍有内容，
         // 排在空态分支后面就会出现「收藏空了 ⇒ 数字行分区也跟着消失」。
         renderNumberRowSection()
+        renderT9SideSection()
         if (pages.isEmpty()) {
             listContainer.addView(TextView(this).apply {
                 text = getString(R.string.favorite_empty)
@@ -357,6 +398,115 @@ class FavoriteSymbolsActivity : Activity() {
         prefs.numberRowLabels = NumberRowLabels.serialize(labels)
         if (!prefs.flush()) Diagnostics.w(TAG, "数字行文本落盘失败（改动可能回退）")
         JinnIme.onNumberRowLabelsChanged()
+        renderPages()
+    }
+
+    /**
+     * 9 键拼音左右两列 10 个符号按钮的自定义输出（左 5 + 右 5）。
+     * 与数字行同样排在空收藏早退之前，收藏为空时仍可编辑。
+     */
+    private fun renderT9SideSection() {
+        val prefs = Prefs(this)
+        val symbols = T9SideSymbols.effective(prefs.t9SideSymbols)
+
+        listContainer.addView(TextView(this).apply {
+            text = TEXT_T9_SIDE_SECTION
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, PageStyle.dp(context, 6), 0, PageStyle.dp(context, 4))
+        })
+        listContainer.addView(TextView(this).apply {
+            text = TEXT_T9_SIDE_HINT
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, 0, 0, PageStyle.dp(context, 4))
+        })
+
+        val cell = PageStyle.dp(this, 44)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun addRow(label: String, offset: Int, count: Int) {
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, if (offset == 0) 0 else PageStyle.dp(context, 6), 0, PageStyle.dp(context, 3))
+            })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 0 until count) {
+                val slotIndex = offset + i
+                val sym = symbols[slotIndex]
+                row.addView(Button(this).apply {
+                    text = sym
+                    textSize = 13f
+                    isAllCaps = false
+                    maxLines = 1
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(0, 0, 0, 0)
+                    background = getDrawable(R.drawable.btn_aurora_secondary)
+                    setTextColor(getColor(R.color.text_primary))
+                    stateListAnimator = null
+                    elevation = 0f
+                    contentDescription = sym
+                    layoutParams = LinearLayout.LayoutParams(0, cell, 1f)
+                    setOnClickListener { showT9SideDialog(slotIndex) }
+                })
+            }
+            box.addView(row)
+        }
+
+        addRow(TEXT_T9_SIDE_LEFT, 0, T9SideSymbols.LEFT_COUNT)
+        addRow(TEXT_T9_SIDE_RIGHT, T9SideSymbols.LEFT_COUNT, T9SideSymbols.RIGHT_COUNT)
+        PageStyle.addCard(listContainer, box)
+    }
+
+    private fun showT9SideDialog(index: Int, initial: String? = null) {
+        val prefs = Prefs(this)
+        val effective = T9SideSymbols.effective(prefs.t9SideSymbols)
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = TEXT_T9_SIDE_DIALOG_HINT
+            setSingleLine(true)
+            setText(initial ?: effective.getOrElse(index) { "" })
+        }
+        val pad = PageStyle.dp(this, 16)
+        val box = FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(TEXT_T9_SIDE_TITLE)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ -> saveT9SideSymbol(index, input.text.toString()) }
+            .setNeutralButton(TEXT_LABEL_RESET) { _, _ -> saveT9SideSymbol(index, "") }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        t9Dialog = dialog
+        t9Input = input
+        t9DialogIndex = index
+        dialog.setOnDismissListener {
+            t9Input = null
+            t9DialogIndex = -1
+        }
+        dialog.show()
+    }
+
+    private fun saveT9SideSymbol(index: Int, raw: String) {
+        val item = FavoriteSymbols.clean(raw)
+        if (item.isNotEmpty() && !FavoriteSymbols.withinLimit(item, T9SideSymbols.MAX_CHARS)) {
+            Toast.makeText(this, TEXT_T9_SIDE_TOO_LONG, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = Prefs(this)
+        val symbols = T9SideSymbols.parse(prefs.t9SideSymbols).toMutableList()
+        symbols[index] = item
+        prefs.t9SideSymbols = T9SideSymbols.serialize(symbols)
+        if (!prefs.flush()) Diagnostics.w(TAG, "9 键左右符号落盘失败（改动可能回退）")
+        JinnIme.onT9SideSymbolsChanged()
         renderPages()
     }
 

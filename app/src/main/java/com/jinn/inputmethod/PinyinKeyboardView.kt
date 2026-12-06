@@ -1258,6 +1258,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
         btnSpaceHint = root.findViewById(R.id.key_space_hint)
         btnBackspace = root.findViewById(R.id.key_backspace)
         btnEnter = root.findViewById(R.id.key_enter)
+        val syncT9Columns = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            t9PinyinPad?.applyColumnWidths(btnSymbol.width, btnEnter.width)
+        }
+        btnSymbol.addOnLayoutChangeListener(syncT9Columns)
+        btnEnter.addOnLayoutChangeListener(syncT9Columns)
         btnShift = root.findViewById(R.id.key_shift)
         btnComma = root.findViewById(R.id.key_comma)
         btnPeriod = root.findViewById(R.id.key_period)
@@ -5291,6 +5296,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
     }
 
+    /** 即时刷新 9 键拼音左右两列自定义符号（主线程）。 */
+    fun applyT9SideSymbols() {
+        t9PinyinPad?.updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
+    }
+
     /**
      * 数字行显隐（**唯一入口**）：唯一数据源 = [Prefs.numberRowEnabled]，另有三条互斥判据。
      *
@@ -5964,7 +5974,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val rowPx = letterRowHeightOverridePx ?: (prefs.keyHeightDp * density).roundToInt()
         val insetPx = keyInsetPx.roundToInt()
         digitNumpad?.applyStyle(skin, rowPx * 3, keyCornerPx, insetPx, keyFaceAlpha)
-        t9PinyinPad?.applyStyle(skin, rowPx, keyCornerPx, insetPx, keyFaceAlpha)
+        t9PinyinPad?.let { pad ->
+            pad.applyColumnWidths(btnSymbol.width, btnEnter.width)
+            pad.applyStyle(skin, rowPx, keyCornerPx, insetPx, keyFaceAlpha)
+        }
     }
 
     private fun ensureDigitNumpad(): DigitNumpadView {
@@ -6035,9 +6048,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     listener?.onCommitText(p)
                 }
             },
-            onBackspaceStep = { deleteOne() },
-            onResetComposing = { clearComposingState() },
-        ).apply { visibility = View.GONE }
+        ).apply {
+            visibility = View.GONE
+            updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
+        }
         contentArea.addView(
             pad,
             FrameLayout.LayoutParams(
@@ -6502,7 +6516,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
         backspaceHeld = false
         backspaceTapCount = 0
         digitNumpad?.stopBackspaceRepeat()
-        t9PinyinPad?.stopBackspaceRepeat()
         // 按下态也要复位：清理点里的「键盘收起」不保证收到 ACTION_CANCEL（那条路径才会关掉它），
         // 不复位的话退格键会停在按下外观，直到用户再点它一次
         btnBackspace.isPressed = false

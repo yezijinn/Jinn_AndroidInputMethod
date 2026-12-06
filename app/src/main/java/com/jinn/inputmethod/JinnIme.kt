@@ -2142,6 +2142,7 @@ class JinnIme : InputMethodService() {
         // 数字行按钮文本：配置备份导入不经过任何页面回调，而框架跨会话复用同一个键盘视图
         // （「下次创建」不会到来）⇒ 在这条唯一必经的入口上补一次。10 次赋值，代价可忽略。
         pinyinKeyboard?.applyNumberRowLabels()
+        pinyinKeyboard?.applyT9SideSymbols()
         // 用户手选的视图态（英文 / 大写 / 符号层）不写 Prefs，换视图即丢 ⇒ 从旧视图读出后重放。
         // 定时换肤 / 符号分组顺序变更走 `recreateKeyboardView()`，框架自己的配置变更走本函数，
         // 两条都会把英文态静默打回中文（键面突变、后续按键出拼音），必须在这里兜住。
@@ -6493,6 +6494,12 @@ class JinnIme : InputMethodService() {
         fun onNumberRowLabelsChanged() {
             val ime = instance?.get() ?: return
             ime.ui.post { ime.pinyinKeyboard?.applyNumberRowLabels() }
+        }
+
+        /** 符号自定义页改了 9 键拼音左右两列符号后调用：只刷这 10 槽，不重建键盘视图。 */
+        fun onT9SideSymbolsChanged() {
+            val ime = instance?.get() ?: return
+            ime.ui.post { ime.pinyinKeyboard?.applyT9SideSymbols() }
         }
 
         /**

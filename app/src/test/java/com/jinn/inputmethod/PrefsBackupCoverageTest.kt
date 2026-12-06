@@ -121,7 +121,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-04 起 132 → 133：新增 9 键全拼布局开关 1 键（t9_quanpin，换机保留）
         // 2026-12-04 起 133 → 136：新增本地离线语音模型 3 键（模型 ID / 线程数 / 语种提示）
         // 2026-12-05 起 136 → 137：新增底栏高度 1 键（bottom_height_dp）
-        assertEquals("提取到的键常量应是 137 个（改键数请同步本断言）", 137, keyConstants.size)
+        // 2026-12-06 起 137 → 138：新增 9 键拼音左右符号 1 键（t9_side_symbols）
+        assertEquals("提取到的键常量应是 138 个（改键数请同步本断言）", 138, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -304,6 +305,12 @@ class PrefsBackupCoverageTest {
             "KEY_NUMBER_ROW_LABELS 未做归一（脏 JSON 会绕过长度上限）",
             import.contains("NumberRowLabels.serialize(NumberRowLabels.parse("),
         )
+        // 9 键拼音左右符号同款归一分支
+        assertTrue("KEY_T9_SIDE_SYMBOLS 分支丢失", import.contains("KEY_T9_SIDE_SYMBOLS ->"))
+        assertTrue(
+            "KEY_T9_SIDE_SYMBOLS 未做归一（脏 JSON 会绕过长度上限）",
+            import.contains("T9SideSymbols.serialize(T9SideSymbols.parse("),
+        )
         // 键集合必须覆盖导入侧：新增键时漏补这张表、或把类型写错，此前不会有任何断言报出来
         // （BUG.md L-1148）。例外只有三类 —— 退役键、单独钉住的收藏与数字行文本、凭据
         // （凭据不进备份，只在导入侧兼容旧包）。
@@ -328,7 +335,7 @@ class PrefsBackupCoverageTest {
             "KEY_DEEPGRAM_API_KEY",
         )
         val allowed = pairs.keys + "KEY_FAVORITE_SYMBOLS" + "KEY_NUMBER_ROW_LABELS" +
-            retiredKeys + credentialKeys
+            "KEY_T9_SIDE_SYMBOLS" + retiredKeys + credentialKeys
         assertEquals(
             "导入分支里有键没进配对表（新增键要在 pairs 里声明取值工具）",
             emptySet<String>(),
