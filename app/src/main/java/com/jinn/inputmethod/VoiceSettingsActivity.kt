@@ -1332,8 +1332,9 @@ class VoiceSettingsActivity : ComponentActivity() {
      * 漏掉就是「退出页面后麦克风仍被占用」或线程泄漏。
      */
     override fun onDestroy() {
+        val hadLocalTask = localTaskRunning
         localTaskCancelled.set(true)
-        LocalAsrManager.cancelActiveDownload()
+        if (hadLocalTask) LocalAsrManager.cancelActiveDownload()
         voiceSelfTest?.cancel()
         voiceSelfTest = null
         // 页面销毁后任何排队任务都不该再碰 Prefs
@@ -2172,7 +2173,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             val res = runCatching {
                 work({ localTaskCancelled.get() }) { msg ->
                     runOnUiThread {
-                        if (!isDestroyed && !isFinishing) {
+                        if (!isDestroyed && !isFinishing && !localTaskCancelled.get()) {
                             renderLocalProgress(msg, busy = true)
                         }
                     }

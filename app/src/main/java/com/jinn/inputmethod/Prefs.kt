@@ -735,7 +735,7 @@ class Prefs(private val appContext: Context) {
         }
 
     /**
-     * 9 键拼音左右两列 10 个符号按钮的自定义输出（见 [T9SideSymbols]）。null = 从未自定义。
+     * 9 键拼音左右两列 9 个符号按钮的自定义输出（见 [T9SideSymbols]）。null = 从未自定义。
      *
      * 编辑入口在符号自定义页（[FavoriteSymbolsActivity]），写入即归一并限长 [T9SideSymbols.MAX_CHARS]。
      */
@@ -2910,7 +2910,7 @@ class Prefs(private val appContext: Context) {
         /** 数字行 10 个按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [NumberRowLabels]） */
         private const val KEY_NUMBER_ROW_LABELS = "number_row_labels"
 
-        /** 9 键拼音左右两列 10 个符号按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [T9SideSymbols]） */
+        /** 9 键拼音左右两列 9 个符号按钮的文本（JSON 数组恒 9 项，`""` = 默认；见 [T9SideSymbols]） */
         private const val KEY_T9_SIDE_SYMBOLS = "t9_side_symbols"
         private const val KEY_CAPS_ONE_SHOT = "caps_one_shot"
         private const val KEY_LONGPRESS_LOWER_UPPERCASE = "longpress_lower_uppercase"

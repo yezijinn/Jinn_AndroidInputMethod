@@ -808,6 +808,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private var digitNumpad: DigitNumpadView? = null
     private var t9PinyinPad: T9PinyinPadView? = null
+    private val syncT9ColumnsTask = Runnable {
+        t9PinyinPad?.applyColumnWidths(btnSymbol.width, btnEnter.width)
+    }
     private val t9LockedSyllables = ArrayList<String>()
     private var t9KeySpanByCandidate: Map<String, Int> = emptyMap()
     private var t9PinyinByCandidate: Map<String, String> = emptyMap()
@@ -1259,7 +1262,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         btnBackspace = root.findViewById(R.id.key_backspace)
         btnEnter = root.findViewById(R.id.key_enter)
         val syncT9Columns = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            t9PinyinPad?.applyColumnWidths(btnSymbol.width, btnEnter.width)
+            removeCallbacks(syncT9ColumnsTask)
+            post(syncT9ColumnsTask)
         }
         btnSymbol.addOnLayoutChangeListener(syncT9Columns)
         btnEnter.addOnLayoutChangeListener(syncT9Columns)

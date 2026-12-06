@@ -410,6 +410,8 @@ class PrefsBackupCoverageTest {
         assertEquals(KeyAppearance.MAX_GAP_DP, KeyAppearance.clampGapDp(1_000f), 0.001f)
         assertEquals(KeyAppearance.MIN_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(-1_000f), 0.001f)
         assertEquals(KeyAppearance.MAX_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(1_000f), 0.001f)
+        assertEquals(KeyAppearance.MIN_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(-1_000f), 0.001f)
+        assertEquals(KeyAppearance.MAX_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(1_000f), 0.001f)
         assertEquals(KeyTransparency.MIN_PERCENT, KeyTransparency.clampPercent(-500))
         assertEquals(KeyTransparency.MAX_PERCENT, KeyTransparency.clampPercent(500))
         assertEquals(CandidateText.MIN_SP, CandidateText.clampSp(0f), 0.001f)
@@ -644,6 +646,7 @@ class PrefsBackupCoverageTest {
             "KEY_KEY_LETTER_UPPERCASE" to "key_letter_uppercase",
             "KEY_NUMBER_ROW_ENABLED" to "number_row_enabled",
             "KEY_NUMBER_ROW_LABELS" to "number_row_labels",
+            "KEY_T9_SIDE_SYMBOLS" to "t9_side_symbols",
             "KEY_CAPS_ONE_SHOT" to "caps_one_shot",
             "KEY_LONGPRESS_LOWER_UPPERCASE" to "longpress_lower_uppercase",
             // 外观页的滑杆

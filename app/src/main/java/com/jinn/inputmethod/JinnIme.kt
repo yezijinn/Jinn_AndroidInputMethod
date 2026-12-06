@@ -3859,6 +3859,9 @@ class JinnIme : InputMethodService() {
             Diagnostics.i(TAG, "符号分组顺序/收藏变更: 补重建（上次延后）")
             recreateKeyboardView()
         }
+        // 延迟重建被跳过（仍有未上屏输入）或配置导入后复用旧视图时，轻量刷新数字行与 9 键左右符号
+        pinyinKeyboard?.applyNumberRowLabels()
+        pinyinKeyboard?.applyT9SideSymbols()
         // 平台自带的点击音 / 长按触觉是否抑制，随两个开关走。必须排在可能重建的两处之后 ——
         // 重建会换掉整棵树，先装的那次会被一起换走（本方法上半段的 applyThemeIfNeeded 也会重建）。
         // 每次弹键盘重读一次开关，配置导入这类不经过设置页回调的改动也能在这里收口。
@@ -6496,7 +6499,7 @@ class JinnIme : InputMethodService() {
             ime.ui.post { ime.pinyinKeyboard?.applyNumberRowLabels() }
         }
 
-        /** 符号自定义页改了 9 键拼音左右两列符号后调用：只刷这 10 槽，不重建键盘视图。 */
+        /** 符号自定义页改了 9 键拼音左右两列符号后调用：只刷这 9 槽，不重建键盘视图。 */
         fun onT9SideSymbolsChanged() {
             val ime = instance?.get() ?: return
             ime.ui.post { ime.pinyinKeyboard?.applyT9SideSymbols() }

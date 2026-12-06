@@ -83,5 +83,7 @@ class T9SideSymbolsTest {
         assertEquals("甲乙丙", parsed[1])
         assertEquals("", parsed[2])
         assertEquals("\"\\", parsed[3])
+        assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(listOf("……"))).size)
+        assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(List(12) { "x" })).size)
     }
 }
