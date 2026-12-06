@@ -9482,6 +9482,23 @@ class RecentFixesRegressionTest {
         // Sherpa-ONNX 2.0.3 AAR 的 libsherpa-onnx-jni.so 必查 OfflineModelConfig.w2vBertCtc，缺失会触发 JNI SIGABRT
         val w2vField = com.k2fsa.sherpa.onnx.OfflineModelConfig::class.java.getDeclaredField("w2vBertCtc")
         assertEquals(com.k2fsa.sherpa.onnx.OfflineW2vBertCtcModelConfig::class.java, w2vField.type)
+
+        // 离线模型续传 Content-Range 解析边界校验 & 预设完整性校验
+        assertEquals(100L to 500L, LocalAsrManager.contentRange("bytes 100-499/500"))
+        assertEquals(100L to 500L, LocalAsrManager.contentRange("Bytes 100-499/500"))
+        assertNull(LocalAsrManager.contentRange("bytes 500-499/500"))
+        assertNull(LocalAsrManager.contentRange("bytes 100-50/500"))
+        assertNull(LocalAsrManager.contentRange("bytes 100-abc/500"))
+        assertNull(LocalAsrManager.contentRange("bytesfoo 100-499/500"))
+        assertNull(LocalAsrManager.contentRange("bytes 0-10/0"))
+        assertNull(LocalAsrManager.contentRange("bytes -1-10/100"))
+        assertNull(LocalAsrManager.contentRange("bytes 0-10/*"))
+        val hex64 = Regex("^[0-9a-f]{64}$")
+        for (p in LocalAsrManager.PRESETS) {
+            assertTrue("预设 ${p.id} 必须带 64 位小写 SHA-256", p.sha256 != null && hex64.matches(p.sha256!!))
+            assertEquals("预设 ${p.id} 必须配齐三路镜像源", 3, p.urls.size)
+            assertTrue("预设 ${p.id} 体积须为正数", p.sizeMb > 0)
+        }
     }
 
     /** 审查回归守卫：T9 边界、侧栏禁锁残声母、单键/长前缀联想、连删停机与旋屏重放。 */

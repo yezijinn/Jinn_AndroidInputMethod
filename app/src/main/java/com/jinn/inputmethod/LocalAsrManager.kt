@@ -833,6 +833,10 @@ internal object LocalAsrManager {
         val cleanId = sanitizeId(modelId).ifEmpty { "model_${System.currentTimeMillis()}" }
         val dir = modelsDir(context).apply { mkdirs() }
         val part = File(dir, cleanId + MODEL_PART_SUFFIX)
+        // 空间检查提到镜像循环之外只检一次，并扣除已有 .part 占用的空间，避免续传大包时误报不足
+        runCatching { ensureDownloadSpace(context, expectedBytes, part) }.onFailure {
+            return@withInstallLock Result.failure(it)
+        }
         var lastError: Throwable? = null
         for ((idx, url) in urls.withIndex()) {
             if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
@@ -843,11 +847,25 @@ internal object LocalAsrManager {
                 null
             } ?: continue
             onProgress("正在下载模型（源 ${idx + 1}/${urls.size}）…")
+            var verifiedExtractError: Throwable? = null
             val r = runCatching {
-                ensureDownloadSpace(context, expectedBytes)
-                fetchToPart(context, safeUrl, part, expectedBytes, sha256, isCancelled, onProgress)
-                part.inputStream().use { input ->
-                    extractAndInstallModel(context, cleanId, input, isCancelled, onProgress)
+                fetchToPart(safeUrl, part, expectedBytes, sha256, isCancelled, onProgress) { totalSize ->
+                    if (expectedBytes <= 0L) ensureDownloadSpace(context, totalSize, part)
+                }
+                if (isCancelled()) throw IOException("已取消")
+                try {
+                    part.inputStream().use { input ->
+                        extractAndInstallModel(context, cleanId, input, isCancelled, onProgress)
+                    }
+                } catch (t: Throwable) {
+                    if (sha256.isNullOrBlank()) {
+                        // 无校验和的自定义源若解压失败（例如下到了 HTML 错误页），丢弃脏 .part 避免下次误续传
+                        if (!isCancelled()) part.delete()
+                    } else if (!isCancelled()) {
+                        // 预设归档已通过 SHA-256 验真，保留 .part 并中止镜像重试（避免下一源退 200 重下）
+                        verifiedExtractError = t
+                    }
+                    throw t
                 }
             }
             if (r.isSuccess) {
@@ -855,18 +873,20 @@ internal object LocalAsrManager {
                 return@withInstallLock r
             }
             if (isCancelled()) return@withInstallLock Result.failure(IOException("已取消"))
+            verifiedExtractError?.let { return@withInstallLock Result.failure(it) }
             lastError = r.exceptionOrNull()
             Diagnostics.w(TAG, "下载模型失败(src=${idx + 1}): ${lastError?.message}")
         }
         Result.failure(lastError ?: IOException("下载模型失败"))
     }
 
-    /** 下载前按「归档 × 3」估算空间（解压后还要再占一份）；取不到可用空间时不拦。 */
-    private fun ensureDownloadSpace(context: Context, expectedBytes: Long) {
+    /** 下载前按「归档 × 3 − 已有 .part」估算所需剩余空间；取不到可用空间时不拦。 */
+    private fun ensureDownloadSpace(context: Context, expectedBytes: Long, part: File) {
         if (expectedBytes <= 0) return
         val free = StorageUsage.freeBytes(context)
         if (free <= 0) return
-        val need = expectedBytes * 3
+        val existing = if (part.isFile) part.length() else 0L
+        val need = (expectedBytes * 3 - existing).coerceAtLeast(0L)
         if (free < need) {
             throw IOException("存储空间不足：需约 ${formatMb(need)}，可用 ${formatMb(free)}")
         }
@@ -874,20 +894,15 @@ internal object LocalAsrManager {
 
     /** 把归档落到 `.part` 并续传；成功返回时文件已通过长度与 SHA-256 校验。 */
     private fun fetchToPart(
-        context: Context,
         url: String,
         part: File,
         expectedBytes: Long,
         sha256: String?,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
+        checkKnownSpace: (Long) -> Unit = {},
     ) {
-        var done = if (part.isFile) part.length() else 0L
-        if (expectedBytes in 1..done) {
-            part.delete()
-            done = 0L
-        }
-        var total = if (expectedBytes > 0) expectedBytes else 0L
+        val done = if (part.isFile) part.length() else 0L
         var expectedForCheck = 0L
         val builder = Request.Builder().url(url).header("User-Agent", "JinnIME/1.0")
         if (done > 0) builder.header("Range", "bytes=$done-")
@@ -896,8 +911,9 @@ internal object LocalAsrManager {
                 resp.code == 416 -> {
                     val all = contentRangeTotal(resp.header("Content-Range"))
                     if (all > 0 && done == all) {
-                        total = all
                         expectedForCheck = all
+                    } else if (all <= 0 && !sha256.isNullOrBlank() && done > 0) {
+                        // 部分代理在 416 时不带 Content-Range；保留给下方 SHA-256 校验判定是否已完整
                     } else {
                         part.delete()
                         throw IOException("服务端拒绝续传（416）")
@@ -906,13 +922,12 @@ internal object LocalAsrManager {
                 resp.isSuccessful -> {
                     val body = resp.body ?: throw IOException("空响应体")
                     val offset: Long
+                    val total: Long
                     if (resp.code == 206) {
                         val range = contentRange(resp.header("Content-Range"))
                             ?: throw IOException("续传响应缺少 Content-Range")
-                        if (range.first != done) {
-                            part.delete()
-                            throw IOException("续传起点不匹配")
-                        }
+                        // 206 起点不符多半是代理异常而非本地 .part 损坏，保留 .part 供下一镜像续传
+                        if (range.first != done) throw IOException("续传起点不匹配")
                         offset = done
                         total = range.second
                         expectedForCheck = range.second
@@ -923,6 +938,7 @@ internal object LocalAsrManager {
                         total = known.takeIf { it > 0 } ?: expectedBytes
                         expectedForCheck = known.takeIf { it > 0 } ?: 0L
                     }
+                    if (expectedForCheck > 0) checkKnownSpace(expectedForCheck)
                     val base = offset
                     val all = total
                     val counting = ProgressInputStream(body.byteStream(), all, isCancelled) { got, _ ->
@@ -932,7 +948,7 @@ internal object LocalAsrManager {
                                 val pct = ((written * 100L) / all).coerceIn(0, 100)
                                 "下载中 ${formatMb(written)} / ${formatMb(all)}（$pct%）"
                             } else {
-                                "下载并解压中 ${formatMb(written)}…"
+                                "下载中 ${formatMb(written)}…"
                             },
                         )
                     }
@@ -941,12 +957,16 @@ internal object LocalAsrManager {
                 else -> throw IOException("HTTP ${resp.code}")
             }
         }
-        // 只拿服务端给出的长度做完整性判据：预设体积是向上取整的 MB，不能当真值。
-        if (expectedForCheck > 0 && part.length() != expectedForCheck) {
-            throw IOException("下载不完整（${part.length()}/$expectedForCheck 字节）")
+        // 只拿服务端给出的长度做完整性判据：超长说明文件已脏直接丢弃；偏短则保留供下一源断点续传
+        val actualLen = part.length()
+        if (expectedForCheck > 0 && actualLen != expectedForCheck) {
+            if (actualLen > expectedForCheck) part.delete()
+            throw IOException("下载不完整（$actualLen/$expectedForCheck 字节）")
         }
         if (!sha256.isNullOrBlank()) {
-            val actual = OptionalDicts.sha256Of(part) ?: throw IOException("无法计算校验值")
+            if (isCancelled()) throw IOException("已取消")
+            onProgress("正在校验文件…")
+            val actual = sha256OfCancellable(part, isCancelled)
             if (!actual.equals(sha256, ignoreCase = true)) {
                 part.delete()
                 throw IOException("校验失败（文件损坏或被替换），已丢弃")
@@ -954,17 +974,32 @@ internal object LocalAsrManager {
         }
     }
 
+    private fun sha256OfCancellable(file: File, isCancelled: () -> Boolean): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
+    }
+
     private fun contentRangeTotal(header: String?): Long =
         header?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
 
-    /** 解析 `bytes START-END/TOTAL` → (起点, 总长)。 */
-    private fun contentRange(header: String?): Pair<Long, Long>? {
-        val raw = header?.trim().orEmpty()
-        if (!raw.startsWith("bytes")) return null
-        val slash = raw.indexOf('/')
-        if (slash < 0) return null
-        val start = raw.substringAfter(' ', "").substringBefore('-').trim().toLongOrNull() ?: return null
-        val total = raw.substring(slash + 1).trim().toLongOrNull() ?: return null
+    private val CONTENT_RANGE_REGEX = Regex("""(?i)^bytes\s+(\d+)-(\d+)/(\d+)$""")
+
+    /** 解析 `bytes START-END/TOTAL` → (起点, 总长)，严格校核范围合法性。 */
+    internal fun contentRange(header: String?): Pair<Long, Long>? {
+        val m = CONTENT_RANGE_REGEX.matchEntire(header?.trim().orEmpty()) ?: return null
+        val start = m.groupValues[1].toLongOrNull() ?: return null
+        val end = m.groupValues[2].toLongOrNull() ?: return null
+        val total = m.groupValues[3].toLongOrNull() ?: return null
+        if (start < 0 || total <= 0 || end < start || end >= total) return null
         return start to total
     }
 

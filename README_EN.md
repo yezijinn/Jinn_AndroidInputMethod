@@ -60,7 +60,7 @@ English ｜ [中文](README.md)
 
 **Voice dictation** (optional: on-device offline / self-hosted / 7 cloud backends)
 - 9 backends in Settings → Voice to text: on-device offline (Sherpa-ONNX, no network/key needed, on-demand engine & model download/import with live progress), self-hosted CapsWriter, Xunfei, Aliyun Bailian, Tencent, Baidu, OpenAI-compatible, Azure and Deepgram (credentials encrypted, screenshot-blocked)
-- Slow or blocked offline downloads: each preset tries the gh-proxy.com and ghproxy.net mirrors before the GitHub URL; you can also download an archive yourself and use "import local model", or point to a private-LAN `http://192.168.x.x/…` URL
+- Slow or blocked offline downloads: each preset tries the gh-proxy.com and ghproxy.net mirrors before the GitHub URL (with SHA-256 verification); you can also download an archive yourself and use "Import model", or point to a private-LAN `http://192.168.x.x/…` URL
 - Hold space or mic to speak, release to transcribe, swipe up to cancel; includes 3s voice self-test and local VAD silence detection
 
 ## Architecture
