@@ -9375,6 +9375,7 @@ class RecentFixesRegressionTest {
         assertTrue("9 键左右列必须支持按底栏宽对齐", "fun applyColumnWidths(" in t9Pad)
         assertFalse("9 键右栏不能重复底栏的回车", "text = \"回车\"" in t9Pad)
         assertTrue("键盘视图必须提供 applyT9SideSymbols() 轻量刷新", "fun applyT9SideSymbols()" in view)
+        assertTrue("onDetachedFromWindow 必须撤销 syncT9ColumnsTask", "removeCallbacks(syncT9ColumnsTask)" in blockAfter(view, "override fun onDetachedFromWindow()"))
         val ime = codeOf("JinnIme.kt")
         assertTrue("IME 必须提供 onT9SideSymbolsChanged()", "fun onT9SideSymbolsChanged()" in ime)
         assertTrue("onStartInputView 必须刷新 9 键左右符号与数字行", "applyT9SideSymbols()" in blockAfter(ime, "override fun onStartInputView("))
@@ -9647,8 +9648,9 @@ class RecentFixesRegressionTest {
             assertEquals("sanitizeId 必须先剥离查询参数与锚点", "sense-voice", LocalAsrManager.sanitizeId("https://example.com/sense-voice.tar.bz2?token=SECRET#frag"))
             val mgr = codeOf("LocalAsrManager.kt")
             assertTrue("deleteModel 必须持 installLock 防并发删除冲突", "fun deleteModel(context: Context, modelId: String): Boolean = withInstallLock" in mgr)
+            assertTrue("删除模型必须走后台任务避免主线程阻塞 installLock", "runLocalBackgroundTask(" in blockAfter(activity, "private fun confirmDeleteCurrentLocalModel()"))
             val fetch = TestSources.window(mgr, "private fun fetchToPart(", "private fun sha256OfCancellable")
-            assertBefore(fetch, "text/html", "if (done > 0) part.delete()", "200 响应必须先检 HTML 错误页再删旧 .part")
+            assertBefore(fetch, "text/", "if (done > 0) part.delete()", "200 响应必须先检异常错误页再删旧 .part")
         } finally {
             base.deleteRecursively()
         }
