@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -481,9 +482,9 @@ internal object SimpleCalculator {
 }
 
 /**
- * 需求 1：9 键全拼面板（标准 T9 布局：左侧拼音筛选/快捷标点 + 中间 3×3 九宫格 + 右侧退格/重输/省略号）。
+ * 9 键全拼面板（左列 5 等分符号/音节筛选 + 中间 3×3 九宫格 + 右列 5 等分成对符号）。
  * 仅在「9 键全拼」方案的中文模式下使用；双拼始终走 26 键。
- * 底栏已有「，」「。」「回车」，本面板不再重复出现。
+ * 左右列宽与底栏「符号」「回车」对齐，剩余宽度三等分给九宫格，不重复底栏按键。
  */
 internal class T9PinyinPadView(
     context: Context,
@@ -492,8 +493,6 @@ internal class T9PinyinPadView(
     private val onLockSyllable: (String) -> Unit,
     private val onUnlockLastSyllable: () -> Unit,
     private val onQuickPunct: (String) -> Unit,
-    private val onBackspaceStep: () -> Unit,
-    private val onResetComposing: () -> Unit,
 ) : LinearLayout(context) {
 
     private data class T9Cell(
@@ -503,17 +502,13 @@ internal class T9PinyinPadView(
         val box: LinearLayout,
     )
 
-    private val uiHandler = Handler(Looper.getMainLooper())
-    private var stopBackspace: (() -> Unit)? = null
     private val sidebarScroll: ScrollView
     private val sidebarList: LinearLayout
     private val centerCol: LinearLayout
     private val rightCol: LinearLayout
     private val gridRows = ArrayList<LinearLayout>(3)
     private val cells = ArrayList<T9Cell>(9)
-    private val btnBackspace: TextView
-    private val btnReset: TextView
-    private val btnEllipsis: TextView
+    private val rightButtons = ArrayList<TextView>(T9SideSymbols.RIGHT_COUNT)
 
     private var curCornerPx = 0f
     private var curInsetPx = 0
@@ -522,9 +517,15 @@ internal class T9PinyinPadView(
     private var curRipple = 0
     private var curKeyText = 0
     private var curHintText = 0
+    private var curFuncText = 0
     private var curAccentText = 0
     private var curRedText = 0
 
+    private var leftColWidthPx = 0
+    private var rightColWidthPx = 0
+    private var lastTotalHeightPx = 0
+
+    private var sideSymbols: List<String> = T9SideSymbols.DEFAULT_SYMBOLS
     private var lastComposingEmpty = true
     private var lastLocked: List<String> = emptyList()
     private var lastSidebar: List<String> = emptyList()
@@ -534,20 +535,21 @@ internal class T9PinyinPadView(
         val padH = (4 * resources.displayMetrics.density).toInt()
         setPadding(padH, 0, padH, 0)
 
-        // 左栏：拼音筛选 / 快捷标点（可垂直滚动）
+        // 左栏：空闲态 5 等分符号 / 打字态音节筛选列表
         sidebarList = LinearLayout(context).apply { orientation = VERTICAL }
         sidebarScroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = OVER_SCROLL_NEVER
+            isFillViewport = true
             addView(
                 sidebarList,
-                ViewGroup.LayoutParams(
+                FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
                 ),
             )
         }
-        addView(sidebarScroll, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f))
+        addView(sidebarScroll, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f))
 
         // 中栏：3 × 3 九宫格
         centerCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -596,52 +598,82 @@ internal class T9PinyinPadView(
             gridRows.add(row)
             centerCol.addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
-        addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 3.0f))
+        addView(centerCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 7.2f))
 
-        // 右栏：退格 / 重输 / 省略号（不重复底栏的回车）
+        // 右栏：5 等分成对符号（与底栏回车键同宽并垂直对齐）
         rightCol = LinearLayout(context).apply { orientation = VERTICAL }
-        btnBackspace = TextView(context).apply {
-            text = "⌫"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            isClickable = true
-            isFocusable = true
-            contentDescription = "删除"
-            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
-        }
-        btnReset = TextView(context).apply {
-            text = "重输"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            isClickable = true
-            isFocusable = true
-            contentDescription = "重新输入"
-            setOnClickListener {
-                if (!lastComposingEmpty) {
-                    KeyFeedback.fire(TapSound.G_ERASE)
-                    onResetComposing()
+        for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
+            val btn = TextView(context).apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val sym = sideSymbols.getOrElse(T9SideSymbols.LEFT_COUNT + i) {
+                        T9SideSymbols.DEFAULT_RIGHT[i]
+                    }
+                    KeyFeedback.fire(TapSound.G_TEXT)
+                    onQuickPunct(sym)
                 }
             }
+            rightButtons.add(btn)
+            rightCol.addView(btn, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        btnEllipsis = TextView(context).apply {
-            text = "……"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            isClickable = true
-            isFocusable = true
-            contentDescription = "省略号"
-            setOnClickListener {
-                KeyFeedback.fire(TapSound.G_TEXT)
-                onQuickPunct("……")
+        applyRightButtonTexts()
+        addView(rightCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f))
+    }
+
+    fun applyColumnWidths(leftPx: Int, rightPx: Int) {
+        if (leftPx <= 0 || rightPx <= 0) return
+        if (leftPx == leftColWidthPx && rightPx == rightColWidthPx) return
+        leftColWidthPx = leftPx
+        rightColWidthPx = rightPx
+        applyColumnLayoutParams()
+    }
+
+    private fun applyColumnLayoutParams() {
+        val totalH = if (lastTotalHeightPx > 0) lastTotalHeightPx else ViewGroup.LayoutParams.MATCH_PARENT
+        if (leftColWidthPx > 0 && rightColWidthPx > 0) {
+            sidebarScroll.layoutParams = LayoutParams(leftColWidthPx, totalH)
+            centerCol.layoutParams = LayoutParams(0, totalH, 1f)
+            rightCol.layoutParams = LayoutParams(rightColWidthPx, totalH)
+        } else {
+            sidebarScroll.layoutParams = LayoutParams(0, totalH, 1.3f)
+            centerCol.layoutParams = LayoutParams(0, totalH, 7.2f)
+            rightCol.layoutParams = LayoutParams(0, totalH, 1.4f)
+        }
+    }
+
+    fun updateSideSymbols(symbols: List<String>) {
+        val normalized = if (symbols.size == T9SideSymbols.COUNT) symbols else T9SideSymbols.DEFAULT_SYMBOLS
+        if (normalized == sideSymbols) return
+        sideSymbols = normalized.toList()
+        applyRightButtonTexts()
+        if (lastComposingEmpty) rebuildSidebar()
+    }
+
+    private fun sideTextSizeDp(text: String): Float {
+        val cp = text.codePointCount(0, text.length)
+        return when {
+            cp >= 3 -> 12f
+            cp == 2 -> 14f
+            else -> 16f
+        }
+    }
+
+    private fun applyRightButtonTexts() {
+        for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
+            val sym = sideSymbols.getOrElse(T9SideSymbols.LEFT_COUNT + i) {
+                T9SideSymbols.DEFAULT_RIGHT[i]
+            }
+            rightButtons[i].apply {
+                text = sym
+                contentDescription = sym
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
             }
         }
-        rightCol.addView(btnBackspace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-        rightCol.addView(btnReset, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-        rightCol.addView(btnEllipsis, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-        addView(rightCol, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f))
     }
 
     fun applyStyle(
@@ -651,15 +683,13 @@ internal class T9PinyinPadView(
         insetPx: Int,
         keyFaceAlpha: Float,
     ) {
-        val totalH = rowHeightPx * 3
-        sidebarScroll.layoutParams = LayoutParams(0, totalH, 0.95f)
-        centerCol.layoutParams = LayoutParams(0, totalH, 3.0f)
-        rightCol.layoutParams = LayoutParams(0, totalH, 0.95f)
+        lastTotalHeightPx = rowHeightPx * 3
+        applyColumnLayoutParams()
         for (row in gridRows) {
             row.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
         }
-        for (v in listOf(btnBackspace, btnReset, btnEllipsis)) {
-            v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
+        for (v in rightButtons) {
+            v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
         curCornerPx = cornerPx
@@ -669,7 +699,7 @@ internal class T9PinyinPadView(
         curFuncFill = KeyTransparency.withAlpha(skinToken(skin.functionFill, R.color.key_bg), keyFaceAlpha)
         curKeyText = skinToken(skin.glyph, R.color.kb_key_text)
         curHintText = KeyTransparency.withAlpha(curKeyText, 170f / 255f)
-        val funcText = skinToken(skin.functionGlyph, R.color.text_primary)
+        curFuncText = skinToken(skin.functionGlyph, R.color.text_primary)
         curAccentText = skinToken(skin.accent, R.color.aurora_purple)
         curRedText = skinToken(skin.hintRed, R.color.kb_key_hint_red)
 
@@ -678,12 +708,11 @@ internal class T9PinyinPadView(
             cell.primary.setTextColor(curKeyText)
             cell.sub.setTextColor(curHintText)
         }
-        for (v in listOf(btnBackspace, btnReset, btnEllipsis)) {
+        for (v in rightButtons) {
             v.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
-            v.setTextColor(funcText)
+            v.setTextColor(curFuncText)
         }
-        btnReset.alpha = if (lastComposingEmpty) 0.45f else 1f
-        sidebarScroll.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
+        applyRightButtonTexts()
         rebuildSidebar()
     }
 
@@ -701,7 +730,6 @@ internal class T9PinyinPadView(
         lastComposingEmpty = composingEmpty
         lastLocked = lockedSyllables.toList()
         lastSidebar = sidebarSyllables.toList()
-        btnReset.alpha = if (composingEmpty) 0.45f else 1f
         rebuildSidebar()
     }
 
@@ -712,30 +740,44 @@ internal class T9PinyinPadView(
         val itemH = (38 * density).toInt()
         val pad = (4 * density).toInt()
         if (lastComposingEmpty) {
-            val puncts = listOf("？", "！", "、", "：")
-            val punctH = (46 * density).toInt()
-            for (p in puncts) {
+            sidebarScroll.background = null
+            sidebarList.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            for (i in 0 until T9SideSymbols.LEFT_COUNT) {
+                val sym = sideSymbols.getOrElse(i) { T9SideSymbols.DEFAULT_LEFT[i] }
                 val tv = TextView(context).apply {
-                    text = p
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-                    typeface = Typeface.DEFAULT_BOLD
+                    text = sym
+                    contentDescription = sym
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
                     gravity = Gravity.CENTER
-                    setTextColor(if (curKeyText != 0) curKeyText else context.getColor(R.color.text_primary))
-                    setPadding(pad, 0, pad, 0)
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(if (curFuncText != 0) curFuncText else context.getColor(R.color.text_primary))
                     isClickable = true
                     isFocusable = true
-                    background = if (curRipple != 0) {
-                        makeNineKeyBg(Color.TRANSPARENT, curRipple, curCornerPx, 0)
+                    background = if (curFuncFill != 0 || curRipple != 0) {
+                        makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
                     } else null
                     setOnClickListener {
                         KeyFeedback.fire(TapSound.G_TEXT)
-                        onQuickPunct(p)
+                        onQuickPunct(sym)
                     }
                 }
-                sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, punctH))
+                sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             }
             return
         }
+
+        sidebarScroll.background = if (curFuncFill != 0 || curRipple != 0) {
+            makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
+        } else null
+        sidebarList.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
 
         if (lastLocked.isNotEmpty()) {
             val lockTv = TextView(context).apply {
@@ -778,20 +820,6 @@ internal class T9PinyinPadView(
             }
             sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemH))
         }
-    }
-
-    fun stopBackspaceRepeat() {
-        stopBackspace?.invoke()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE) stopBackspaceRepeat()
-    }
-
-    override fun onDetachedFromWindow() {
-        stopBackspaceRepeat()
-        super.onDetachedFromWindow()
     }
 
     private fun skinToken(override: Int?, tokenRes: Int): Int = skinColor(context, override, tokenRes)
