@@ -133,11 +133,11 @@ class FavoriteSymbolsActivity : Activity() {
         // 重建后把对话框连同已输入的内容一起恢复（BUG.md L-1136）
         savedInstanceState?.getString(STATE_ADD_TEXT)?.takeIf { it.isNotEmpty() }?.let { showAddDialog(it) }
         val li = savedInstanceState?.getInt(STATE_LABEL_INDEX, -1) ?: -1
-        if (li >= 0) {
+        if (li in 0 until NumberRowLabels.COUNT) {
             showLabelDialog(li, savedInstanceState?.getString(STATE_LABEL_TEXT) ?: "")
         }
         val ti = savedInstanceState?.getInt(STATE_T9_INDEX, -1) ?: -1
-        if (ti >= 0) {
+        if (ti in 0 until T9SideSymbols.COUNT) {
             showT9SideDialog(ti, savedInstanceState?.getString(STATE_T9_TEXT) ?: "")
         }
     }
@@ -374,12 +374,16 @@ class FavoriteSymbolsActivity : Activity() {
             .setNeutralButton(TEXT_LABEL_RESET) { _, _ -> saveLabel(index, "") }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        labelDialog?.dismiss()
         labelDialog = dialog
         labelInput = input
         labelDialogIndex = index
         dialog.setOnDismissListener {
-            labelInput = null
-            labelDialogIndex = -1
+            if (labelDialog === dialog) {
+                labelDialog = null
+                labelInput = null
+                labelDialogIndex = -1
+            }
         }
         dialog.show()
     }
@@ -396,6 +400,7 @@ class FavoriteSymbolsActivity : Activity() {
      *     不重建视图，因此**不需要**「有未上屏输入就延后」那一层。
      */
     private fun saveLabel(index: Int, raw: String) {
+        if (index !in 0 until NumberRowLabels.COUNT) return
         val item = FavoriteSymbols.clean(raw)
         if (item.isNotEmpty() && !FavoriteSymbols.withinLimit(item, NumberRowLabels.MAX_CHARS)) {
             Toast.makeText(this, TEXT_LABEL_TOO_LONG, Toast.LENGTH_SHORT).show()
@@ -483,17 +488,22 @@ class FavoriteSymbolsActivity : Activity() {
             .setNeutralButton(TEXT_LABEL_RESET) { _, _ -> saveT9SideSymbol(index, "") }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        t9Dialog?.dismiss()
         t9Dialog = dialog
         t9Input = input
         t9DialogIndex = index
         dialog.setOnDismissListener {
-            t9Input = null
-            t9DialogIndex = -1
+            if (t9Dialog === dialog) {
+                t9Dialog = null
+                t9Input = null
+                t9DialogIndex = -1
+            }
         }
         dialog.show()
     }
 
     private fun saveT9SideSymbol(index: Int, raw: String) {
+        if (index !in 0 until T9SideSymbols.COUNT) return
         val item = FavoriteSymbols.clean(raw)
         if (item.isNotEmpty() && !FavoriteSymbols.withinLimit(item, T9SideSymbols.MAX_CHARS)) {
             Toast.makeText(this, TEXT_T9_SIDE_TOO_LONG, Toast.LENGTH_SHORT).show()

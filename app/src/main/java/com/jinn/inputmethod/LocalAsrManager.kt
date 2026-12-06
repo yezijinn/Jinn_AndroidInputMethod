@@ -702,18 +702,18 @@ internal object LocalAsrManager {
         }
     }
 
-    fun deleteModel(context: Context, modelId: String): Boolean {
+    fun deleteModel(context: Context, modelId: String): Boolean = withInstallLock {
         val clean = sanitizeId(modelId)
-        if (clean.isEmpty()) return false
+        if (clean.isEmpty()) return@withInstallLock false
         val target = File(modelsDir(context), clean)
         val ok = target.exists() && deleteRecursivelySafe(target)
         if (ok) modelEpochCounter.incrementAndGet()
-        return ok
+        ok
     }
 
-    fun deleteRuntime(context: Context): Boolean {
-        val dir = runtimeDir(context) ?: return false
-        return dir.exists() && deleteRecursivelySafe(dir)
+    fun deleteRuntime(context: Context): Boolean = withInstallLock {
+        val dir = runtimeDir(context) ?: return@withInstallLock false
+        dir.exists() && deleteRecursivelySafe(dir)
     }
 
     /** 校验自定义下载 URL：只放行 https（以及本机/局域网调试用的 http）。 */
@@ -746,7 +746,8 @@ internal object LocalAsrManager {
     }
 
     fun sanitizeId(raw: String): String {
-        val base = raw.trim()
+        val noQuery = raw.trim().substringBefore('?').substringBefore('#')
+        val base = noQuery
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .removeSuffix(".tar.bz2")
@@ -886,7 +887,11 @@ internal object LocalAsrManager {
         val free = StorageUsage.freeBytes(context)
         if (free <= 0) return
         val existing = if (part.isFile) part.length() else 0L
-        val need = (expectedBytes * 3 - existing).coerceAtLeast(0L)
+        val need = if (expectedBytes > Long.MAX_VALUE / 3L) {
+            Long.MAX_VALUE
+        } else {
+            (expectedBytes * 3L - existing).coerceAtLeast(0L)
+        }
         if (free < need) {
             throw IOException("存储空间不足：需约 ${formatMb(need)}，可用 ${formatMb(free)}")
         }
@@ -919,7 +924,7 @@ internal object LocalAsrManager {
                         throw IOException("服务端拒绝续传（416）")
                     }
                 }
-                resp.isSuccessful -> {
+                resp.code == 206 || resp.code == 200 -> {
                     val body = resp.body ?: throw IOException("空响应体")
                     val offset: Long
                     val total: Long
@@ -931,14 +936,19 @@ internal object LocalAsrManager {
                         offset = done
                         total = range.second
                         expectedForCheck = range.second
+                        if (expectedForCheck > 0) checkKnownSpace(expectedForCheck)
                     } else {
-                        if (done > 0) part.delete()
-                        offset = 0L
+                        val ctype = resp.header("Content-Type")?.lowercase()?.trim().orEmpty()
+                        if (ctype.startsWith("text/html")) {
+                            throw IOException("镜像返回异常页面")
+                        }
                         val known = body.contentLength()
                         total = known.takeIf { it > 0 } ?: expectedBytes
                         expectedForCheck = known.takeIf { it > 0 } ?: 0L
+                        if (expectedForCheck > 0) checkKnownSpace(expectedForCheck)
+                        if (done > 0) part.delete()
+                        offset = 0L
                     }
-                    if (expectedForCheck > 0) checkKnownSpace(expectedForCheck)
                     val base = offset
                     val all = total
                     val counting = ProgressInputStream(body.byteStream(), all, isCancelled) { got, _ ->

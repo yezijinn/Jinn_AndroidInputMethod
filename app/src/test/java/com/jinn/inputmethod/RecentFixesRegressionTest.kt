@@ -9369,9 +9369,22 @@ class RecentFixesRegressionTest {
         assertTrue("双拼下 isT9Mode 必须恒为 false", "scheme == ShuangpinScheme.QUANPIN_T9" in view)
         val t9Pad = TestSources.window(pads, "internal class T9PinyinPadView(", "private fun skinToken")
         assertTrue("9 键空闲左栏必须走 T9SideSymbols 且含 5 等分符号", "T9SideSymbols.LEFT_COUNT" in t9Pad)
+        assertTrue("9 键空闲切回时必须清零 sidebarScroll 的 InsetDrawable padding", "sidebarScroll.setPadding(0, 0, 0, 0)" in t9Pad)
         assertTrue("9 键右栏必须走 T9SideSymbols 且含 4 等分符号与固定删除键", "T9SideSymbols.RIGHT_COUNT" in t9Pad && "btnBackspace" in t9Pad)
+        assertBefore(t9Pad, "rightCol.addView(btnBackspace", "rightCol.addView(btn,", "9 键右列删除键必须固定在首位")
         assertTrue("9 键左右列必须支持按底栏宽对齐", "fun applyColumnWidths(" in t9Pad)
         assertFalse("9 键右栏不能重复底栏的回车", "text = \"回车\"" in t9Pad)
+        assertTrue("键盘视图必须提供 applyT9SideSymbols() 轻量刷新", "fun applyT9SideSymbols()" in view)
+        val ime = codeOf("JinnIme.kt")
+        assertTrue("IME 必须提供 onT9SideSymbolsChanged()", "fun onT9SideSymbolsChanged()" in ime)
+        assertTrue("onStartInputView 必须刷新 9 键左右符号与数字行", "applyT9SideSymbols()" in blockAfter(ime, "override fun onStartInputView("))
+        val fav = codeOf("FavoriteSymbolsActivity.kt")
+        val saveT9 = blockAfter(fav, "private fun saveT9SideSymbol(")
+        assertBefore(saveT9, "T9SideSymbols.MAX_CHARS", "prefs.t9SideSymbols =", "超限必须拦在写盘前")
+        assertBefore(saveT9, "prefs.flush()", "JinnIme.onT9SideSymbolsChanged()", "须同步落盘后再通知 IME")
+        val prefsCode = codeOf("Prefs.kt")
+        assertTrue("导出必须带条件守卫 KEY_T9_SIDE_SYMBOLS", "if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)" in prefsCode)
+        assertTrue("导入必须支持 KEY_T9_SIDE_SYMBOLS 的 KIND_NULL 删键", "KEY_T9_SIDE_SYMBOLS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL)" in prefsCode)
     }
 
     /** 本地完全离线语音模型自动探测（流式/离线多家族开源模型与 int8 优先）。 */
@@ -9631,6 +9644,11 @@ class RecentFixesRegressionTest {
             assertTrue("离线下载须跑在独立守护线程 jinn-local-asr-dl 而非占用 BackgroundIo.runLong", "\"jinn-local-asr-dl\"" in activity)
             assertTrue("取消按钮与销毁路径须中断 OkHttp 请求", "LocalAsrManager.cancelActiveDownload()" in activity)
             assertTrue("全后端通用语音选项卡须随总开关显隐", "cardVoiceCommon.visibility = visibility" in activity)
+            assertEquals("sanitizeId 必须先剥离查询参数与锚点", "sense-voice", LocalAsrManager.sanitizeId("https://example.com/sense-voice.tar.bz2?token=SECRET#frag"))
+            val mgr = codeOf("LocalAsrManager.kt")
+            assertTrue("deleteModel 必须持 installLock 防并发删除冲突", "fun deleteModel(context: Context, modelId: String): Boolean = withInstallLock" in mgr)
+            val fetch = TestSources.window(mgr, "private fun fetchToPart(", "private fun sha256OfCancellable")
+            assertBefore(fetch, "text/html", "if (done > 0) part.delete()", "200 响应必须先检 HTML 错误页再删旧 .part")
         } finally {
             base.deleteRecursively()
         }

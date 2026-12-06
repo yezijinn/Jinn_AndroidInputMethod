@@ -757,6 +757,7 @@ internal class T9PinyinPadView(
         val pad = (4 * density).toInt()
         if (lastComposingEmpty) {
             sidebarScroll.background = null
+            sidebarScroll.setPadding(0, 0, 0, 0)
             sidebarList.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,

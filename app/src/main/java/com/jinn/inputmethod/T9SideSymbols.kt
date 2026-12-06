@@ -36,9 +36,9 @@ object T9SideSymbols {
     val DEFAULT_SYMBOLS: List<String> = DEFAULT_LEFT + DEFAULT_RIGHT
 
     /**
-     * 持久化串 → 10 个**原始槽位**（`""` = 该槽未自定义）。
+     * 持久化串 → 9 个**原始槽位**（`""` = 该槽未自定义）。
      *
-     * 结构不符（非 JSON / 非数组 / 长度≠10）→ 整份全空（= 全默认），不抛。
+     * 结构不符（非 JSON / 非数组 / 长度≠9）→ 整份全空（= 全默认），不抛。
      */
     fun parse(raw: String?): List<String> {
         val empty = List(COUNT) { "" }
@@ -52,13 +52,13 @@ object T9SideSymbols {
     }
 
     /**
-     * 生效文本（恒 10 项，**永不为空**）：面板展示与上屏的唯一取值口。
+     * 生效文本（恒 9 项，**永不为空**）：面板展示与上屏的唯一取值口。
      */
     fun effective(raw: String?): List<String> =
         parse(raw).mapIndexed { i, s -> s.ifEmpty { DEFAULT_SYMBOLS[i] } }
 
     /**
-     * 槽位列表 → 持久化串（恒 10 项；越界下标按空槽，脏值在此被压成 `""`）。
+     * 槽位列表 → 持久化串（恒 9 项；越界下标按空槽，脏值在此被压成 `""`）。
      */
     fun serialize(symbols: List<String>): String {
         val arr = JSONArray()
