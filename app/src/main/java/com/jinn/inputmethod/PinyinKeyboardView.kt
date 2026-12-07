@@ -9,6 +9,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.LayoutInflater
@@ -835,6 +836,16 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 长按起点（rawY）与是否已跨过取消阈值；rawY 用屏幕坐标，不受键盘自身位移影响 */
     private var voiceHoldDownRawY = 0f
     private var voiceHoldCancelArmed = false
+    private var voiceHoldStartUptimeMs = 0L
+    private var voiceHoldProgressBar: VoiceHoldProgressBar? = null
+    private var voiceHoldRippleOverlay: VoiceHoldRippleOverlay? = null
+    private val voiceHoldTickRunnable = object : Runnable {
+        override fun run() {
+            if (!voiceHoldActive) return
+            updateVoiceHoldFeedback()
+            postDelayed(this, 100L)
+        }
+    }
 
     private val btnBackspace: View
     private val btnEnter: View
@@ -1799,6 +1810,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     if (armed != voiceHoldCancelArmed) {
                         voiceHoldCancelArmed = armed
                         updateSpaceHint()
+                        updateVoiceHoldFeedback()
                         listener?.onVoiceHoldUpdate(armed)
                     }
                 }
@@ -1830,6 +1842,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 voiceHoldActive = true
                 voiceHoldCancelArmed = false
                 updateSpaceHint()
+                startVoiceHoldFeedback()
             }
             true
         }
@@ -4739,6 +4752,49 @@ class PinyinKeyboardView @JvmOverloads constructor(
         voiceHoldActive = false
         voiceHoldCancelArmed = false
         updateSpaceHint()
+        stopVoiceHoldFeedback()
+    }
+
+    private fun startVoiceHoldFeedback() {
+        val barContainer = candidateBar as? FrameLayout
+        val bar = voiceHoldProgressBar ?: VoiceHoldProgressBar(context).also {
+            barContainer?.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            voiceHoldProgressBar = it
+        }
+        val ripple = voiceHoldRippleOverlay ?: VoiceHoldRippleOverlay(context).attachTo(contentArea).also {
+            voiceHoldRippleOverlay = it
+        }
+        bar.bringToFront()
+        bar.visibility = View.VISIBLE
+        ripple.bringToFront()
+        val accent = skinToken(skin.accent, R.color.aurora_purple)
+        val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
+        ripple.start(accent, red)
+        voiceHoldStartUptimeMs = SystemClock.uptimeMillis()
+        removeCallbacks(voiceHoldTickRunnable)
+        updateVoiceHoldFeedback()
+        postDelayed(voiceHoldTickRunnable, 100L)
+    }
+
+    private fun updateVoiceHoldFeedback() {
+        val elapsedSec = ((SystemClock.uptimeMillis() - voiceHoldStartUptimeMs).coerceAtLeast(0L)) / 1000f
+        val accent = skinToken(skin.accent, R.color.aurora_purple)
+        val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
+        val plate = skinToken(skin.plate, R.color.kb_bg)
+        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, accent, red, plate)
+        voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed)
+    }
+
+    private fun stopVoiceHoldFeedback() {
+        removeCallbacks(voiceHoldTickRunnable)
+        voiceHoldProgressBar?.visibility = View.GONE
+        voiceHoldRippleOverlay?.stop()
     }
 
     /**
@@ -6502,6 +6558,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 「透明度不生效」的人带偏；顺带让这棵旧树能尽早回收，不必为空跑的任务再挂 500ms。
         removeCallbacks(backgroundsLogTask)
         removeCallbacks(syncT9ColumnsTask)
+        stopVoiceHoldFeedback()
         // 待揭示的面板请求同理（BUG.md L-1320）：键盘视图被换掉后还去揭示，操作的是旧树，
         // 而且会把 contentArea 的高度改到没人看的视图上
         cancelPendingPanelReveal()
