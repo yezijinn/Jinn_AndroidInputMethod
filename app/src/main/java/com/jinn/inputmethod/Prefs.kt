@@ -617,6 +617,12 @@ class Prefs(private val appContext: Context) {
         )
         set(value) = sp.edit { putFloat(KEY_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(value)) }
 
+    var bottomInsetDp: Float
+        get() = KeyAppearance.clampBottomInsetDp(
+            floatOr(KEY_BOTTOM_INSET_DP, KeyAppearance.DEFAULT_BOTTOM_INSET_DP)
+        )
+        set(value) = sp.edit { putFloat(KEY_BOTTOM_INSET_DP, KeyAppearance.clampBottomInsetDp(value)) }
+
     /**
      * 拼音输入时 26 键是否**常显大写字母**（默认开）。
      *
@@ -721,7 +727,7 @@ class Prefs(private val appContext: Context) {
 
     /** 符号面板均分（普通分组 3×8、变量分组 4×5 + 实时预览小字；默认关闭走 26 键位） */
     var symbolGridEven: Boolean
-        get() = boolOr(KEY_SYMBOL_GRID_EVEN, false)
+        get() = boolOr(KEY_SYMBOL_GRID_EVEN, true)
         set(value) = sp.edit { putBoolean(KEY_SYMBOL_GRID_EVEN, value) }
 
     /**
@@ -2156,6 +2162,7 @@ class Prefs(private val appContext: Context) {
         if (sp.contains(KEY_KEY_GAP_DP)) put(KEY_KEY_GAP_DP, keyGapDp)
         if (sp.contains(KEY_KEY_HEIGHT_DP)) put(KEY_KEY_HEIGHT_DP, keyHeightDp)
         if (sp.contains(KEY_BOTTOM_HEIGHT_DP)) put(KEY_BOTTOM_HEIGHT_DP, bottomHeightDp)
+        if (sp.contains(KEY_BOTTOM_INSET_DP)) put(KEY_BOTTOM_INSET_DP, bottomInsetDp)
         put(KEY_KEY_LETTER_UPPERCASE, keyLetterUppercase)
         // 大写只生效一次 / 小写长按转大写：两个开关默认 false，缺键回落与显式同值，
         // 按既有口径不套「用户改过才导出」的守卫
@@ -2426,6 +2433,7 @@ class Prefs(private val appContext: Context) {
                 KEY_KEY_GAP_DP -> asFloat(v)?.let { keyGapDp = it; ok() } ?: bad(key)
                 KEY_KEY_HEIGHT_DP -> asFloat(v)?.let { keyHeightDp = it; ok() } ?: bad(key)
                 KEY_BOTTOM_HEIGHT_DP -> asFloat(v)?.let { bottomHeightDp = it; ok() } ?: bad(key)
+                KEY_BOTTOM_INSET_DP -> asFloat(v)?.let { bottomInsetDp = it; ok() } ?: bad(key)
                 KEY_KEY_LETTER_UPPERCASE -> asBool(v)?.let { keyLetterUppercase = it; ok() } ?: bad(key)
                 KEY_NUMBER_ROW_ENABLED -> asBool(v)?.let { numberRowEnabled = it; ok() } ?: bad(key)
                 KEY_IGNORE_SYSTEM_INSETS -> asBool(v)?.let { ignoreSystemInsets = it; ok() } ?: bad(key)
@@ -2918,6 +2926,7 @@ class Prefs(private val appContext: Context) {
         private const val KEY_KEY_GAP_DP = "key_gap_dp"
         private const val KEY_KEY_HEIGHT_DP = "key_height_dp"
         private const val KEY_BOTTOM_HEIGHT_DP = "bottom_height_dp"
+        private const val KEY_BOTTOM_INSET_DP = "bottom_inset_dp"
         private const val KEY_KEY_LETTER_UPPERCASE = "key_letter_uppercase"
         private const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
         private const val KEY_IGNORE_SYSTEM_INSETS = "ignore_system_insets"

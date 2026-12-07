@@ -168,6 +168,29 @@ class KeyAppearanceActivity : Activity() {
             }
         })
 
+        val labelBottomInset = findViewById<TextView>(R.id.label_bottom_inset)
+        val seekBottomInset = findViewById<SeekBar>(R.id.seek_bottom_inset)
+        val textBottomInset = findViewById<TextView>(R.id.text_bottom_inset)
+        labelBottomInset.text = TEXT_BOTTOM_INSET_TITLE
+        seekBottomInset.max = KeyAppearance.BOTTOM_INSET_PROGRESS_MAX
+        seekBottomInset.progress = KeyAppearance.bottomInsetDpToProgress(prefs.bottomInsetDp)
+        textBottomInset.text = KeyAppearance.formatDp(prefs.bottomInsetDp)
+
+        seekBottomInset.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val dp = KeyAppearance.bottomInsetProgressToDp(progress)
+                prefs.bottomInsetDp = dp
+                textBottomInset.text = KeyAppearance.formatDp(dp)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                Diagnostics.i(TAG, "增高鞋垫: ${KeyAppearance.formatDp(prefs.bottomInsetDp)}")
+                JinnIme.onKeyAppearanceChanged()
+            }
+        })
+
         // 字距：候选栏里相邻候选词之间的水平间隔（标题走代码下发，
         // 本页其余三行的标题仍在 strings.xml，属历史遗留）
         val labelSpacing = findViewById<TextView>(R.id.label_candidate_spacing)
@@ -756,6 +779,9 @@ class KeyAppearanceActivity : Activity() {
 
     /** 「底栏高度」行的标题（同上：代码下发） */
     const val TEXT_BOTTOM_HEIGHT_TITLE = "底栏高度"
+
+    /** 「增高鞋垫」行的标题（面板最底部空白垫高行） */
+    const val TEXT_BOTTOM_INSET_TITLE = "增高鞋垫"
 
     /**
      * 「26 键常显大写」开关的标题与说明。

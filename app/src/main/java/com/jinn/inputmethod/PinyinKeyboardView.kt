@@ -851,6 +851,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private val btnBackspace: View
     private val btnEnter: View
+    private val bottomSpacer: View
     private val btnShift: ImageButton
     private val btnComma: TextView
     private val btnPeriod: TextView
@@ -1206,6 +1207,14 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val root = LayoutInflater.from(context).inflate(R.layout.keyboard_pinyin, this, false)
         addView(root)
         keyboardRoot = root
+        bottomSpacer = View(context).apply {
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        (root as? ViewGroup)?.addView(
+            bottomSpacer,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0),
+        )
         candidateBar = root.findViewById(R.id.candidate_bar)
         keyboardBody = root.findViewById(R.id.keyboard_body)
         // 展开态栏向下盖住字母区：被盖住的键**不得**再收到点击（否则看不见的键被误触上屏）。
@@ -2190,6 +2199,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         applyKeyInsets(btnBackspace)
         applyLetterRowHeight(p.keyHeightDp, density)
         applyBottomRowHeight(p.bottomHeightDp, density)
+        applyBottomInset(p.bottomInsetDp, density)
         styleNineKeyPads()
         val desc = "圆角=${KeyAppearance.formatDp(p.keyCornerDp)} 间隙=${KeyAppearance.formatDp(p.keyGapDp)}" +
             " 键高=${KeyAppearance.formatDp(p.keyHeightDp)} 底栏=${KeyAppearance.formatDp(p.bottomHeightDp)}"
@@ -2241,6 +2251,22 @@ class PinyinKeyboardView @JvmOverloads constructor(
             ViewGroup.LayoutParams.MATCH_PARENT,
             px,
         )).apply { height = px }
+    }
+
+    /** 增高鞋垫（面板最底部空白垫高行）：0dp 时设为 GONE 不显示不绘制 */
+    private fun applyBottomInset(bottomInsetDp: Float, density: Float) {
+        if (bottomInsetDp <= 0f) {
+            if (bottomSpacer.visibility != View.GONE) bottomSpacer.visibility = View.GONE
+            return
+        }
+        val px = (bottomInsetDp * density).roundToInt().coerceAtLeast(1)
+        if (bottomSpacer.layoutParams?.height != px) {
+            bottomSpacer.layoutParams = (bottomSpacer.layoutParams ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                px,
+            )).apply { height = px }
+        }
+        if (bottomSpacer.visibility != View.VISIBLE) bottomSpacer.visibility = View.VISIBLE
     }
 
     /**
@@ -4179,7 +4205,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         listener?.onCommitText(digit)
     }
     private fun symbolPageCount(group: SymbolGroup): Int =
-        if (prefs.symbolGridEven) EvenSymbolGrid.pageCount(group) else group.pages.size
+        if (prefs.symbolGridEven || EvenSymbolGrid.isVariableGroup(group)) EvenSymbolGrid.pageCount(group) else group.pages.size
 
     /** 符号层：候选栏渲染符号分组标签（横向可滚动），点击切换当前符号分组（不滑动切组） */
     private fun renderSymbolGroups() {
@@ -6255,7 +6281,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             val group = currentSymbolGroup()
             val maxPage = (symbolPageCount(group) - 1).coerceAtLeast(0)
             symbolPageInGroup = symbolPageInGroup.coerceIn(0, maxPage)
-            if (prefs.symbolGridEven) {
+            if (prefs.symbolGridEven || EvenSymbolGrid.isVariableGroup(group)) {
                 val pad = ensureEvenSymbolPad()
                 styleNineKeyPads()
                 pad.renderGroup(group, symbolPageInGroup)

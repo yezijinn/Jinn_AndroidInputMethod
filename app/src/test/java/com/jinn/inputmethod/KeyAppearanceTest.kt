@@ -95,8 +95,10 @@ class KeyAppearanceTest {
         assertEquals(66f, KeyAppearance.DEFAULT_KEY_HEIGHT_DP, 0f)
         assertEquals(90f, KeyAppearance.MAX_KEY_HEIGHT_DP, 0f)
         assertEquals(56f, KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP, 0f)
-        assertEquals(40f, KeyAppearance.MIN_BOTTOM_HEIGHT_DP, 0f)
-        assertEquals(120f, KeyAppearance.MAX_BOTTOM_HEIGHT_DP, 0f)
+        assertEquals(30f, KeyAppearance.MIN_BOTTOM_HEIGHT_DP, 0f)
+        assertEquals(99f, KeyAppearance.MAX_BOTTOM_HEIGHT_DP, 0f)
+        assertEquals(0f, KeyAppearance.MIN_BOTTOM_INSET_DP, 0f)
+        assertEquals(30f, KeyAppearance.MAX_BOTTOM_INSET_DP, 0f)
         assertTrue(KeyAppearance.DEFAULT_KEY_HEIGHT_DP in KeyAppearance.MIN_KEY_HEIGHT_DP..KeyAppearance.MAX_KEY_HEIGHT_DP)
         assertTrue(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP in KeyAppearance.MIN_BOTTOM_HEIGHT_DP..KeyAppearance.MAX_BOTTOM_HEIGHT_DP)
         assertTrue(KeyAppearance.DEFAULT_CORNER_DP in KeyAppearance.MIN_CORNER_DP..KeyAppearance.MAX_CORNER_DP)
@@ -123,8 +125,9 @@ class KeyAppearanceTest {
         assertEquals(50, KeyAppearance.SPACING_PROGRESS_MAX)
         // 键高定义域 40~90dp、步进 2 ⇒ (90-40)/2 = 25 格（2026-10-09 上界由 120 收到 90）
         assertEquals(25, KeyAppearance.KEY_HEIGHT_PROGRESS_MAX)
-        // 底栏高度定义域 40~120dp、步进 2 ⇒ (120-40)/2 = 40 格
-        assertEquals(40, KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX)
+        // 底栏高度定义域 30~99dp、步进 1 ⇒ (99-30)/1 = 69 格
+        assertEquals(69, KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX)
+        assertEquals(30, KeyAppearance.BOTTOM_INSET_PROGRESS_MAX)
         assertEquals(
             KeyAppearance.MAX_BOTTOM_HEIGHT_DP,
             KeyAppearance.bottomHeightProgressToDp(KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX),

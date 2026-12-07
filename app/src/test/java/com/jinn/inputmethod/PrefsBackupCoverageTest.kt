@@ -123,7 +123,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-05 起 136 → 137：新增底栏高度 1 键（bottom_height_dp）
         // 2026-12-06 起 137 → 138：新增 9 键拼音左右符号 1 键（t9_side_symbols）
         // 2026-12-07 起 138 → 140：新增面板下沉置底（ignore_system_insets）、符号面板均分（symbol_grid_even）
-        assertEquals("提取到的键常量应是 140 个（改键数请同步本断言）", 140, keyConstants.size)
+        // 2026-12-07 起 140 → 141：新增增高鞋垫 1 键（bottom_inset_dp）
+        assertEquals("提取到的键常量应是 141 个（改键数请同步本断言）", 141, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -251,6 +252,7 @@ class PrefsBackupCoverageTest {
             // 一落地就报出来）；取值工具逐一核对过类型，与各自 setter 的语义一致。
             "KEY_KEY_HEIGHT_DP" to "asFloat(v)",
             "KEY_BOTTOM_HEIGHT_DP" to "asFloat(v)",
+            "KEY_BOTTOM_INSET_DP" to "asFloat(v)",
             "KEY_KEY_LETTER_UPPERCASE" to "asBool(v)",
             // 数字行开关（26 键区第一行字母之上那排 1234567890，默认关）
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
@@ -417,6 +419,8 @@ class PrefsBackupCoverageTest {
         assertEquals(KeyAppearance.MAX_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(1_000f), 0.001f)
         assertEquals(KeyAppearance.MIN_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(-1_000f), 0.001f)
         assertEquals(KeyAppearance.MAX_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(1_000f), 0.001f)
+        assertEquals(KeyAppearance.MIN_BOTTOM_INSET_DP, KeyAppearance.clampBottomInsetDp(-1_000f), 0.001f)
+        assertEquals(KeyAppearance.MAX_BOTTOM_INSET_DP, KeyAppearance.clampBottomInsetDp(1_000f), 0.001f)
         assertEquals(KeyTransparency.MIN_PERCENT, KeyTransparency.clampPercent(-500))
         assertEquals(KeyTransparency.MAX_PERCENT, KeyTransparency.clampPercent(500))
         assertEquals(CandidateText.MIN_SP, CandidateText.clampSp(0f), 0.001f)
