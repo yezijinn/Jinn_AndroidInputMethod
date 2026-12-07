@@ -837,6 +837,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var voiceHoldDownRawY = 0f
     private var voiceHoldCancelArmed = false
     private var voiceHoldStartUptimeMs = 0L
+    private var voiceHoldModelLabel = ""
     private var voiceHoldProgressBar: VoiceHoldProgressBar? = null
     private var voiceHoldRippleOverlay: VoiceHoldRippleOverlay? = null
     private val voiceHoldTickRunnable = object : Runnable {
@@ -4772,6 +4773,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         ripple.bringToFront()
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
         ripple.start(red)
+        voiceHoldModelLabel = SpeechClients.activeModelLabel(prefs)
         voiceHoldStartUptimeMs = SystemClock.uptimeMillis()
         removeCallbacks(voiceHoldTickRunnable)
         updateVoiceHoldFeedback()
@@ -4782,7 +4784,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val elapsedSec = ((SystemClock.uptimeMillis() - voiceHoldStartUptimeMs).coerceAtLeast(0L)) / 1000f
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
         val plate = skinToken(skin.plate, R.color.kb_bg)
-        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, red, plate)
+        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, voiceHoldModelLabel, red, plate)
         voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed)
     }
 
