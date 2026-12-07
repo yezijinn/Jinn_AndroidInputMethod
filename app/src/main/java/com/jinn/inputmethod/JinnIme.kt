@@ -607,15 +607,6 @@ class JinnIme : InputMethodService() {
         if (mode != Mode.NONE) stopRecording(commit = true)
     }
 
-    private val backspaceRunnable = object : Runnable {
-        override fun run() {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            // 与拼音侧同口径：按住期间不发声（一次按下只响第一下，见 bindBackspace 的 ACTION_DOWN），
-            // 否则每 55ms 一次会叠成机关枪
-            ui.postDelayed(this, BACKSPACE_REPEAT_MS)
-        }
-    }
-
     // ── 生命周期 ──
 
     /**
@@ -1926,6 +1917,7 @@ class JinnIme : InputMethodService() {
         statusLabel = null
         hintLabel = null
         voiceBackspaceView = null
+        stopVoiceBackspace = null
         val wantVoice = prefs.voiceInputEnabled &&
             prefs.defaultKeyboardMode != DefaultKeyboardMode.PINYIN_CN &&
             prefs.defaultKeyboardMode != DefaultKeyboardMode.PINYIN_EN
@@ -3637,7 +3629,7 @@ class JinnIme : InputMethodService() {
         Diagnostics.event("IME", "FinishInput", "mode=$mode")
         // 停掉可能仍在运行的录音/延时任务
         if (mode != Mode.NONE) stopRecording(commit = false)
-        ui.removeCallbacks(backspaceRunnable)
+        stopVoiceBackspace?.invoke()
         ui.removeCallbacks(autoStopRunnable)
         ui.removeCallbacks(startHoldRunnable)
         // 会话边界：在途翻译作废（2026-09-30）。onFinishInput 早于下一个输入框的
@@ -4164,7 +4156,7 @@ class JinnIme : InputMethodService() {
         pinyinKeyboard?.hideGalleryPanel()
         // 会话边界：在途翻译作废（旧结果不得落到新输入框里）
         cancelTranslate(notify = true)
-        ui.removeCallbacks(backspaceRunnable)
+        stopVoiceBackspace?.invoke()
         // 拼音视图那份连删循环不归本服务的 ui 管：窗口隐藏时若平台没派发 ACTION_CANCEL、
         // 且 inputView 被跨会话复用（不 detach），它会继续发 DEL 并每 150ms 响一声删除音
         pinyinKeyboard?.stopBackspaceRepeat()
@@ -4343,6 +4335,8 @@ class JinnIme : InputMethodService() {
         statusLabel = null
         hintLabel = null
         // 语音退格键同样要断：它经 parent 链指着整棵语音键盘树（含主题包装的 Context）
+        stopVoiceBackspace?.invoke()
+        stopVoiceBackspace = null
         voiceBackspaceView = null
         unregisterNetwork()
         // 系统剪贴板监听挂在 ClipboardManager 上，不注销会随服务一起泄漏；
@@ -6000,33 +5994,21 @@ class JinnIme : InputMethodService() {
      * 两套布局各有一个 `key_backspace`，是两个实例，谁也不能替谁清。
      */
     private var voiceBackspaceView: View? = null
+    private var stopVoiceBackspace: (() -> Unit)? = null
 
-    /** 退格支持长按连删，纯语音输入改错字全靠它 */
+    /** 退格支持长按连删与双击+长按清空至行首，纯语音输入改错字全靠它 */
     private fun bindBackspace(key: View) {
         voiceBackspaceView = key
-        key.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    view.isPressed = true
-                    // 同 L-716：语音面板的退格也改宿主文本，它不经 commit（直接发 DEL 键）
-                    if (translateInFlight) cancelTranslate(notify = true)
-                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-                    KeyFeedback.fire(TapSound.G_ERASE)
-                    ui.postDelayed(backspaceRunnable, BACKSPACE_DELAY_MS)
-                    true
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
-                    ui.removeCallbacks(backspaceRunnable)
-                    // 无障碍：抬手时补 performClick（CANCEL 不算点击，不补）
-                    if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
-                    true
-                }
-
-                else -> false
-            }
-        }
+        stopVoiceBackspace = attachRepeatBackspaceTouch(
+            view = key,
+            handler = ui,
+            onStep = {
+                // 同 L-716：语音面板的退格也改宿主文本，它不经 commit（直接发 DEL 键）
+                if (translateInFlight) cancelTranslate(notify = true)
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            },
+            onClearToStart = { deleteAllText() },
+        )
     }
 
     /**

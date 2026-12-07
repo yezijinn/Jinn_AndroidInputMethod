@@ -97,7 +97,7 @@ object KeyAppearance {
 
     /** 底栏（符号/数字/空格/回车行）高度定义域（dp）：默认 56dp（与 keyboard_pinyin.xml 一致），步进 2dp */
     const val MIN_BOTTOM_HEIGHT_DP = 40f
-    const val MAX_BOTTOM_HEIGHT_DP = 84f
+    const val MAX_BOTTOM_HEIGHT_DP = 120f
     const val BOTTOM_HEIGHT_STEP_DP = 2f
     const val DEFAULT_BOTTOM_HEIGHT_DP = 56f
 

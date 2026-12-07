@@ -6518,7 +6518,11 @@ class RecentFixesRegressionTest {
         val overlay = codeOf("VoiceHoldOverlay.kt")
         assertTrue("录音遮罩不得绘制多余圆形", "drawCircle" !in overlay)
         assertTrue("录音遮罩与水柱必须同步精确高度防撑满全屏", "syncHeight(" in view && "syncHeight(padH)" in view)
-        assertTrue("录音开始前必须先收起展开的候选栏", "if (candidatesExpanded) collapseCandidates()" in TestSources.blockAfter(view, "private fun startVoiceHoldFeedback()"))
+        assertTrue(
+            "录音开始前必须先收起展开的候选栏",
+            "if (candidatesExpanded)" in TestSources.blockAfter(view, "private fun startVoiceHoldFeedback()") &&
+                "collapseCandidates()" in TestSources.blockAfter(view, "private fun startVoiceHoldFeedback()"),
+        )
         val imeSrc = codeOf("JinnIme.kt")
         val navBarFn = TestSources.blockAfter(imeSrc, "private fun applyNavBarTransparency(")
         assertTrue("手势导航栏必须同步皮肤背板色与深浅图标且悬浮态保持透明", "floatingActive" in navBarFn && "ThemeManager.keyboardSkin(" in navBarFn && "APPEARANCE_LIGHT_NAVIGATION_BARS" in navBarFn)
@@ -9599,6 +9603,7 @@ class RecentFixesRegressionTest {
             // 5. 连删停机、TalkBack、旋屏重放、悬浮拉伸与大写模式隔离守卫
             val pads = codeOf("NineKeyBoards.kt")
             assertTrue("连删绑定须挂无障碍 ACTION_CLICK", "AccessibilityNodeInfo.ACTION_CLICK" in pads)
+            assertTrue("连删绑定须支持双击+长按清空至行首", "onClearToStart: (() -> Unit)? = null" in pads && "clearOnLongPressRunnable" in pads)
             assertTrue("九键面板须暴露 stopBackspaceRepeat 并在 detach/隐藏时停机", "fun stopBackspaceRepeat()" in pads && "onDetachedFromWindow()" in pads)
             assertTrue("侧栏重建须复位滚动位置", "sidebarScroll.scrollTo(0, 0)" in pads)
 
@@ -9607,9 +9612,24 @@ class RecentFixesRegressionTest {
             assertTrue("setFloatingStretch 须同步九键面板高度", "styleNineKeyPads()" in blockAfter(view, "fun setFloatingStretch("))
             assertTrue("T9 内容态判定须避开 capsMode", "layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode" in view)
             assertTrue("stopBackspaceRepeat 须连带停九键面板连删", "digitNumpad?.stopBackspaceRepeat()" in view && "t9PinyinPad?.stopBackspaceRepeat()" in view)
+            assertTrue(
+                "所有子面板退格均须接入双击+长按清空至行首",
+                Regex("onBackspaceClear\\s*=\\s*\\{\\s*onTripleBackspace\\(\\)\\s*\\}").findAll(view).count() == 3,
+            )
+            assertTrue(
+                "长按空格录音收起展开态后须立即刷新候选栏高度",
+                "collapseCandidates()" in blockAfter(view, "private fun startVoiceHoldFeedback()") &&
+                    "refreshCandidateBar()" in blockAfter(view, "private fun startVoiceHoldFeedback()"),
+            )
+
+            val even = codeOf("EvenSymbolPadView.kt")
+            assertTrue("均分符号面板须在窗口隐藏时停机", "override fun onWindowVisibilityChanged(" in even)
+            assertTrue("均分符号面板空格起滑须返回 ACTION_DOWN", "MotionEvent.ACTION_DOWN ->" in blockAfter(even, "override fun onTouchEvent("))
+            assertTrue("均分符号超长变量输出须带省略兜底", "TextUtils.ellipsize(" in even)
 
             val ime = codeOf("JinnIme.kt")
             assertTrue("onStartInputView 须保留 onCreateInputView 重放的未上屏拼音", "replayedComposingInCreate" in ime)
+            assertTrue("语音退格须接入通用连删与双击+长按清空", "onClearToStart = { deleteAllText() }" in blockAfter(ime, "private fun bindBackspace("))
         } finally {
             PinyinEngine.resetForTest()
             UserFrequency.resetForTest()
