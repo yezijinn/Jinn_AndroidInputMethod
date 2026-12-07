@@ -1,25 +1,25 @@
 package com.jinn.inputmethod
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.LinearInterpolator
 import java.util.Locale
-import kotlin.math.min
 
 /**
- * 空格长按录音时叠在候选栏上的轻量进度水柱。
- * 从左往右随录音时长增长，右侧显示精确到 0.1 秒的计时与状态。
+ * 空格长按录音时叠在候选栏原有宽高内的轻量水柱进度条。
+ * 采用偏暗蓝色渐变与柔和流动波纹光带，居中显示精确到 0.1 秒的计时。
  */
 internal class VoiceHoldProgressBar(context: Context) : View(context) {
 
     private val bgPaint = Paint()
     private val barPaint = Paint()
+    private val shimmerPaint = Paint()
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
@@ -27,9 +27,12 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
 
     private var elapsedSec = 0f
     private var cancelArmed = false
-    private var accentColor = Color.parseColor("#5B8FF9")
     private var redColor = Color.parseColor("#FF5A5F")
     private var plateColor = Color.argb(235, 24, 28, 36)
+
+    private var cachedWidth = 0
+    private var cachedCancel = false
+    private var barShader: LinearGradient? = null
 
     init {
         isClickable = false
@@ -37,16 +40,34 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         visibility = GONE
     }
 
+    fun attachTo(parent: ViewGroup, heightPx: Int): VoiceHoldProgressBar {
+        parent.addView(
+            this,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx,
+            ),
+        )
+        return this
+    }
+
+    fun syncHeight(heightPx: Int) {
+        if (heightPx <= 0) return
+        val lp = layoutParams ?: return
+        if (lp.height != heightPx) {
+            lp.height = heightPx
+            layoutParams = lp
+        }
+    }
+
     fun updateState(
         elapsedSec: Float,
         cancelArmed: Boolean,
-        accentColor: Int,
         redColor: Int,
         plateColor: Int,
     ) {
         this.elapsedSec = elapsedSec.coerceAtLeast(0f)
         this.cancelArmed = cancelArmed
-        this.accentColor = accentColor
         this.redColor = redColor
         this.plateColor = plateColor
         invalidate()
@@ -62,19 +83,60 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         val progress = (elapsedSec / 60f).coerceIn(0f, 1f)
-        val activeColor = if (cancelArmed) redColor else accentColor
-        barPaint.color = Color.argb(
-            if (cancelArmed) 115 else 95,
-            Color.red(activeColor),
-            Color.green(activeColor),
-            Color.blue(activeColor),
-        )
-        canvas.drawRect(0f, 0f, w * progress, h, barPaint)
+        val fillW = (w * progress).coerceAtLeast(if (elapsedSec > 0f) 4f * resources.displayMetrics.density else 0f)
 
-        // 顶部 3dp 高亮进度线，让水柱增长边缘清晰可见
-        val lineH = 3f * resources.displayMetrics.density
-        barPaint.color = activeColor
-        canvas.drawRect(0f, h - lineH, w * progress, h, barPaint)
+        if (cachedWidth != width || cachedCancel != cancelArmed || barShader == null) {
+            cachedWidth = width
+            cachedCancel = cancelArmed
+            val colors = if (cancelArmed) {
+                intArrayOf(
+                    Color.parseColor("#4D1820"),
+                    Color.parseColor("#7E242E"),
+                    Color.parseColor("#A8303B"),
+                )
+            } else {
+                intArrayOf(
+                    Color.parseColor("#162C46"),
+                    Color.parseColor("#21476E"),
+                    Color.parseColor("#2D6396"),
+                )
+            }
+            barShader = LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
+        }
+
+        if (fillW > 0f) {
+            barPaint.shader = barShader
+            canvas.drawRect(0f, 0f, fillW, h, barPaint)
+            barPaint.shader = null
+
+            // 水柱内流动的柔和波纹光带（由 100ms 计时驱动，零额外动画线程）
+            val phase = (elapsedSec * 0.65f) % 1f
+            val waveW = (fillW * 0.35f).coerceAtLeast(24f * resources.displayMetrics.density)
+            val waveX = -waveW + (fillW + waveW) * phase
+            shimmerPaint.shader = LinearGradient(
+                waveX,
+                0f,
+                waveX + waveW,
+                0f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(if (cancelArmed) 48 else 64, 150, 205, 255),
+                    Color.TRANSPARENT,
+                ),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.save()
+            canvas.clipRect(0f, 0f, fillW, h)
+            canvas.drawRect(waveX, 0f, waveX + waveW, h, shimmerPaint)
+            canvas.restore()
+            shimmerPaint.shader = null
+
+            // 底部 2.5dp 柔亮水线
+            val lineH = 2.5f * resources.displayMetrics.density
+            barPaint.color = if (cancelArmed) redColor else Color.parseColor("#4A8FD1")
+            canvas.drawRect(0f, h - lineH, fillW, h, barPaint)
+        }
 
         val label = if (cancelArmed) {
             String.format(Locale.US, "松开手指，取消录音  %.1fs", elapsedSec)
@@ -83,7 +145,8 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         }
         val lum = 0.299 * Color.red(plateColor) + 0.587 * Color.green(plateColor) + 0.114 * Color.blue(plateColor)
         textPaint.color = when {
-            cancelArmed -> redColor
+            cancelArmed -> Color.WHITE
+            fillW >= w * 0.45f -> Color.WHITE
             lum > 140.0 -> Color.parseColor("#1A1D24")
             else -> Color.WHITE
         }
@@ -95,15 +158,12 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
 }
 
 /**
- * 空格长按录音时叠在整个拼音按键区域上的轻量水波纹与状态提示遮罩。
- * 只用单个 ValueAnimator 驱动两圈同心圆形扩散，无 Bitmap/Blur/对象分配。
+ * 空格长按录音时叠在原有拼音按键区域内的半透明文字提示遮罩。
+ * 严格限定为拼音按键区的精确高度，不绘制多余圆形，不撑大输入法面板。
  */
 internal class VoiceHoldRippleOverlay(context: Context) : View(context) {
 
     private val maskPaint = Paint()
-    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
     private val timerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
@@ -118,11 +178,8 @@ internal class VoiceHoldRippleOverlay(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
     }
 
-    private var animator: ValueAnimator? = null
-    private var phase = 0f
     private var elapsedSec = 0f
     private var cancelArmed = false
-    private var accentColor = Color.parseColor("#5B8FF9")
     private var redColor = Color.parseColor("#FF5A5F")
 
     init {
@@ -131,37 +188,31 @@ internal class VoiceHoldRippleOverlay(context: Context) : View(context) {
         visibility = GONE
     }
 
-    fun attachTo(parent: ViewGroup): VoiceHoldRippleOverlay {
+    fun attachTo(parent: ViewGroup, heightPx: Int): VoiceHoldRippleOverlay {
         parent.addView(
             this,
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx,
             ),
         )
         return this
     }
 
-    fun start(accentColor: Int, redColor: Int) {
-        this.accentColor = accentColor
+    fun syncHeight(heightPx: Int) {
+        if (heightPx <= 0) return
+        val lp = layoutParams ?: return
+        if (lp.height != heightPx) {
+            lp.height = heightPx
+            layoutParams = lp
+        }
+    }
+
+    fun start(redColor: Int) {
         this.redColor = redColor
         this.elapsedSec = 0f
         this.cancelArmed = false
         visibility = VISIBLE
-        if (animator == null) {
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1800L
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    phase = it.animatedValue as Float
-                    invalidate()
-                }
-            }
-        }
-        if (animator?.isRunning != true) {
-            animator?.start()
-        }
         invalidate()
     }
 
@@ -172,19 +223,7 @@ internal class VoiceHoldRippleOverlay(context: Context) : View(context) {
     }
 
     fun stop() {
-        animator?.cancel()
         visibility = GONE
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE) animator?.cancel()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
-        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -193,41 +232,24 @@ internal class VoiceHoldRippleOverlay(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        maskPaint.color = Color.argb(180, 16, 20, 28)
+        maskPaint.color = Color.argb(165, 16, 22, 32)
         canvas.drawRect(0f, 0f, w, h, maskPaint)
 
         val cx = w * 0.5f
         val cy = h * 0.5f
         val density = resources.displayMetrics.density
-        val minRadius = 24f * density
-        val maxRadius = min(w, h) * 0.62f
-        val ringColor = if (cancelArmed) redColor else accentColor
-
-        ripplePaint.strokeWidth = 2.5f * density
-        for (i in 0..1) {
-            val t = (phase + i * 0.5f) % 1f
-            val r = minRadius + (maxRadius - minRadius) * t
-            val alpha = ((1f - t) * 145f).toInt().coerceIn(0, 255)
-            ripplePaint.color = Color.argb(
-                alpha,
-                Color.red(ringColor),
-                Color.green(ringColor),
-                Color.blue(ringColor),
-            )
-            canvas.drawCircle(cx, cy, r, ripplePaint)
-        }
 
         timerPaint.color = if (cancelArmed) redColor else Color.WHITE
-        timerPaint.textSize = 28f * density
+        timerPaint.textSize = 26f * density
         val timerText = String.format(Locale.US, "%.1fs", elapsedSec)
-        canvas.drawText(timerText, cx, cy - 16f * density, timerPaint)
+        canvas.drawText(timerText, cx, cy - 14f * density, timerPaint)
 
         titlePaint.color = if (cancelArmed) redColor else Color.WHITE
         titlePaint.textSize = 17f * density
         val titleText = if (cancelArmed) "松开手指 · 取消录音" else "正在录音 · 松开结束"
         canvas.drawText(titleText, cx, cy + 16f * density, titlePaint)
 
-        hintPaint.color = Color.argb(200, 225, 230, 240)
+        hintPaint.color = Color.argb(210, 225, 232, 242)
         hintPaint.textSize = 12f * density
         val hintText = if (cancelArmed) "下滑恢复录音" else "上滑取消"
         canvas.drawText(hintText, cx, cy + 38f * density, hintPaint)
