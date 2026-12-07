@@ -1814,15 +1814,52 @@ class JinnIme : InputMethodService() {
      */
     private fun applyNavBarTransparency() {
         val w = window?.window ?: return
-        w.navigationBarColor = Color.TRANSPARENT
+        val percent = prefs.keyTransparencyPercent
+        val plateAlpha = KeyTransparency.plateAlpha(percent)
+        val ctx = pinyinKeyboard?.context ?: ThemeManager.themedContext(this, prefs)
+        val isDark = ThemeManager.paletteIsDark(ctx)
+        val skin = ThemeManager.keyboardSkin(prefs, isDark)
+        val basePlate = skin.plate ?: ctx.getColor(R.color.kb_bg)
+        val navColor = if (plateAlpha <= 0f) {
+            Color.TRANSPARENT
+        } else {
+            KeyTransparency.withAlpha(basePlate, plateAlpha)
+        }
+        w.navigationBarColor = navColor
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             w.navigationBarDividerColor = Color.TRANSPARENT
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // 系统默认给非不透明导航栏叠一层对比度纱罩，会把透明底又压灰，关掉
+            // 系统默认给非不透明导航栏叠一层对比度纱罩，会把透明/半透明底压灰，关掉
             w.isNavigationBarContrastEnforced = false
         }
-        Diagnostics.i(TAG, "导航栏: navigationBarColor=${String.format(java.util.Locale.US, "#%08X", w.navigationBarColor)}")
+        val isLightBg = if (Color.alpha(navColor) == 0) {
+            !isDark
+        } else {
+            val lum = 0.299 * Color.red(navColor) + 0.587 * Color.green(navColor) + 0.114 * Color.blue(navColor)
+            lum > 140.0
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.insetsController?.setSystemBarsAppearance(
+                if (isLightBg) android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val decor = w.decorView
+            @Suppress("DEPRECATION")
+            val vis = decor.systemUiVisibility
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = if (isLightBg) {
+                vis or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            } else {
+                vis and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+            }
+        }
+        Diagnostics.i(
+            TAG,
+            "导航栏: navigationBarColor=${String.format(java.util.Locale.US, "#%08X", w.navigationBarColor)} lightIcons=$isLightBg",
+        )
     }
 
     override fun onCreateInputView(): View {
@@ -6520,6 +6557,7 @@ class JinnIme : InputMethodService() {
                 // 语音面板与 26 键面板同属「键盘面」：不同步刷新的话，
                 // 默认语音模式下拖滑杆将毫无反应（只能重弹键盘才生效）。
                 ime.applyTransparencyToVoicePanel()
+                ime.applyNavBarTransparency()
             }
         }
 
