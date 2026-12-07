@@ -7,6 +7,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import java.util.Locale
@@ -20,13 +22,14 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
     private val bgPaint = Paint()
     private val barPaint = Paint()
     private val shimmerPaint = Paint()
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
 
     private var elapsedSec = 0f
     private var cancelArmed = false
+    private var modelLabel = ""
     private var redColor = Color.parseColor("#FF5A5F")
     private var plateColor = Color.argb(235, 24, 28, 36)
 
@@ -63,11 +66,13 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
     fun updateState(
         elapsedSec: Float,
         cancelArmed: Boolean,
+        modelLabel: String,
         redColor: Int,
         plateColor: Int,
     ) {
         this.elapsedSec = elapsedSec.coerceAtLeast(0f)
         this.cancelArmed = cancelArmed
+        this.modelLabel = modelLabel
         this.redColor = redColor
         this.plateColor = plateColor
         invalidate()
@@ -82,7 +87,7 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         bgPaint.color = plateColor
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        val progress = (elapsedSec / 60f).coerceIn(0f, 1f)
+        val progress = (elapsedSec / 24f).coerceIn(0f, 1f)
         val fillW = (w * progress).coerceAtLeast(if (elapsedSec > 0f) 4f * resources.displayMetrics.density else 0f)
 
         if (cachedWidth != width || cachedCancel != cancelArmed || barShader == null) {
@@ -138,11 +143,6 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
             canvas.drawRect(0f, h - lineH, fillW, h, barPaint)
         }
 
-        val label = if (cancelArmed) {
-            String.format(Locale.US, "松开手指，取消录音  %.1fs", elapsedSec)
-        } else {
-            String.format(Locale.US, "正在录音  %.1fs  ·  松开结束", elapsedSec)
-        }
         val lum = 0.299 * Color.red(plateColor) + 0.587 * Color.green(plateColor) + 0.114 * Color.blue(plateColor)
         textPaint.color = when {
             cancelArmed -> Color.WHITE
@@ -150,7 +150,15 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
             lum > 140.0 -> Color.parseColor("#1A1D24")
             else -> Color.WHITE
         }
-        textPaint.textSize = 15f * resources.displayMetrics.density
+        val density = resources.displayMetrics.density
+        textPaint.textSize = 15f * density
+        val maxTextW = (w - 24f * density).coerceAtLeast(1f)
+        val label = TextUtils.ellipsize(
+            modelLabel.ifBlank { "语音识别" },
+            textPaint,
+            maxTextW,
+            TextUtils.TruncateAt.END,
+        ).toString()
         val fm = textPaint.fontMetrics
         val textY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
         canvas.drawText(label, w * 0.5f, textY, textPaint)

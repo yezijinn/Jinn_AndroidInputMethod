@@ -29,4 +29,21 @@ object SpeechClients {
         VoiceBackend.LOCAL -> LocalAsrClient(prefs, onState, onMessage)
         else -> AsrClient(prefs, onState, onMessage)
     }
+
+    /** 返回当前语音后端/模型的可读名称（供录音候选栏水柱展示）。 */
+    fun activeModelLabel(prefs: Prefs): String = when (prefs.voiceBackend) {
+        VoiceBackend.LOCAL -> {
+            val id = prefs.localAsrModel.trim()
+            LocalAsrManager.PRESETS.firstOrNull { it.id == id }?.title
+                ?: id.ifEmpty { "本地离线语音" }
+        }
+        VoiceBackend.OAI -> prefs.oaiModel.trim().ifEmpty { "OpenAI 兼容语音" }
+        VoiceBackend.ALI -> prefs.aliModel.trim().ifEmpty { "阿里云百炼语音" }
+        VoiceBackend.TENCENT -> prefs.tencentEngine.trim().ifEmpty { "腾讯云语音" }
+        VoiceBackend.DEEPGRAM -> prefs.deepgramModel.trim().ifEmpty { "Deepgram 语音" }
+        VoiceBackend.XF -> "讯飞听写"
+        VoiceBackend.AZURE -> "Azure 语音"
+        VoiceBackend.BAIDU -> "百度短语音"
+        else -> "CapsWriter 自建服务"
+    }
 }
