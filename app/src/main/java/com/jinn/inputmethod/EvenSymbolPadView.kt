@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.text.TextPaint
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -88,6 +89,7 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
 
     private var displayText = ""
     private var textColor = Color.BLACK
+    private var insetPx = 0
 
     init {
         isClickable = true
@@ -97,11 +99,13 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
     fun bind(
         text: String,
         textColor: Int,
+        insetPx: Int,
         desc: String,
     ) {
-        val changed = displayText != text || this.textColor != textColor
+        val changed = displayText != text || this.textColor != textColor || this.insetPx != insetPx
         displayText = text
         this.textColor = textColor
+        this.insetPx = insetPx
         contentDescription = desc
         if (changed) invalidate()
     }
@@ -129,16 +133,21 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val density = resources.displayMetrics.density
-        val padH = 4f * density
+        val padH = 4f * density + insetPx.toFloat()
         val maxW = (w - padH * 2f).coerceAtLeast(4f)
         val cx = w * 0.5f
 
         textPaint.typeface = Typeface.DEFAULT
         textPaint.color = textColor
-        fitSize(textPaint, displayText, maxW, 17f * density, 6.5f * density)
+        fitSize(textPaint, displayText, maxW, 17f * density, 5.5f * density)
+        val drawn = if (textPaint.measureText(displayText) > maxW) {
+            TextUtils.ellipsize(displayText, textPaint, maxW, TextUtils.TruncateAt.END).toString()
+        } else {
+            displayText
+        }
         val fm = textPaint.fontMetrics
         val y = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
-        canvas.drawText(displayText, cx, y, textPaint)
+        canvas.drawText(drawn, cx, y, textPaint)
     }
 }
 
@@ -149,6 +158,7 @@ internal class EvenSymbolPadView(
     context: Context,
     private val onCommitSymbol: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
+    private val onBackspaceClear: () -> Unit,
     private val onSwipePage: (delta: Int) -> Unit,
 ) : LinearLayout(context) {
 
@@ -162,8 +172,8 @@ internal class EvenSymbolPadView(
     private var curFuncFill = 0
     private var curRipple = 0
     private var curKeyText = 0
-    private var curSubText = 0
     private var curFuncText = 0
+    private var styleDirty = false
 
     private var currentGroup: SymbolGroup? = null
     private var currentPage = 0
@@ -177,7 +187,7 @@ internal class EvenSymbolPadView(
 
     private val varTickRunnable = object : Runnable {
         override fun run() {
-            if (visibility != VISIBLE || !currentVariableMode || !isAttachedToWindow) return
+            if (!isShown || windowVisibility != VISIBLE || !currentVariableMode || !isAttachedToWindow) return
             refreshVariablePreviews()
             uiHandler.postDelayed(this, 1000L)
         }
@@ -207,28 +217,50 @@ internal class EvenSymbolPadView(
         insetPx: Int,
         keyFaceAlpha: Float,
     ) {
+        val newRipple = context.getColor(R.color.key_ripple)
+        val newKeyFill = KeyTransparency.withAlpha(skinColor(context, skin.keyFill, R.color.kb_key), keyFaceAlpha)
+        val newFuncFill = KeyTransparency.withAlpha(skinColor(context, skin.functionFill, R.color.key_bg), keyFaceAlpha)
+        val newKeyText = skinColor(context, skin.glyph, R.color.kb_key_text)
+        val newFuncText = skinColor(context, skin.functionGlyph, R.color.text_primary)
+        val changed = this.totalHeightPx != totalHeightPx ||
+            curCornerPx != cornerPx ||
+            curInsetPx != insetPx ||
+            curRipple != newRipple ||
+            curKeyFill != newKeyFill ||
+            curFuncFill != newFuncFill ||
+            curKeyText != newKeyText ||
+            curFuncText != newFuncText
         this.totalHeightPx = totalHeightPx
-        layoutParams = layoutParams?.apply { height = totalHeightPx }
-            ?: LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, totalHeightPx)
+        if (layoutParams?.height != totalHeightPx) {
+            layoutParams = layoutParams?.apply { height = totalHeightPx }
+                ?: LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, totalHeightPx)
+        }
         curCornerPx = cornerPx
         curInsetPx = insetPx
-        curRipple = context.getColor(R.color.key_ripple)
-        curKeyFill = KeyTransparency.withAlpha(skinColor(context, skin.keyFill, R.color.kb_key), keyFaceAlpha)
-        curFuncFill = KeyTransparency.withAlpha(skinColor(context, skin.functionFill, R.color.key_bg), keyFaceAlpha)
-        curKeyText = skinColor(context, skin.glyph, R.color.kb_key_text)
-        curSubText = KeyTransparency.withAlpha(curKeyText, 185f / 255f)
-        curFuncText = skinColor(context, skin.functionGlyph, R.color.text_primary)
-        currentGroup?.let { rebuildGrid(it, currentPage) }
+        curRipple = newRipple
+        curKeyFill = newKeyFill
+        curFuncFill = newFuncFill
+        curKeyText = newKeyText
+        curFuncText = newFuncText
+        if (changed) {
+            if (visibility == VISIBLE && currentGroup != null) {
+                styleDirty = false
+                currentGroup?.let { rebuildGrid(it, currentPage) }
+            } else {
+                styleDirty = true
+            }
+        }
     }
 
     fun renderGroup(group: SymbolGroup, pageIndex: Int) {
         val count = EvenSymbolGrid.pageCount(group)
         val safePage = pageIndex.coerceIn(0, count - 1)
-        val same = currentGroup === group && currentPage == safePage && childCount > 0
+        val same = !styleDirty && currentGroup === group && currentPage == safePage && childCount > 0
         currentGroup = group
         currentPage = safePage
         currentVariableMode = EvenSymbolGrid.isVariableGroup(group)
         if (!same) {
+            styleDirty = false
             rebuildGrid(group, safePage)
         } else if (currentVariableMode) {
             refreshVariablePreviews()
@@ -266,7 +298,7 @@ internal class EvenSymbolPadView(
                             background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
                         }
                         setTextColor(if (curFuncText != 0) curFuncText else context.getColor(R.color.text_primary))
-                        stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+                        stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep, onBackspaceClear)
                     }
                     row.addView(del, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 } else {
@@ -281,6 +313,7 @@ internal class EvenSymbolPadView(
                         cell.bind(
                             text = shown,
                             textColor = if (curKeyText != 0) curKeyText else context.getColor(R.color.kb_key_text),
+                            insetPx = curInsetPx,
                             desc = if (isVar) "$label $shown" else label,
                         )
                         cell.setOnClickListener {
@@ -312,7 +345,7 @@ internal class EvenSymbolPadView(
 
     private fun syncVarTicker() {
         uiHandler.removeCallbacks(varTickRunnable)
-        if (visibility == VISIBLE && currentVariableMode && isAttachedToWindow) {
+        if (isShown && windowVisibility == VISIBLE && currentVariableMode && isAttachedToWindow) {
             uiHandler.postDelayed(varTickRunnable, 1000L)
         }
     }
@@ -338,13 +371,21 @@ internal class EvenSymbolPadView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_MOVE && !swipeTriggered) {
-            val dx = event.rawX - swipeStartX
-            val dy = event.rawY - swipeStartY
-            if (abs(dx) >= swipeThresholdPx && abs(dx) > abs(dy)) {
-                swipeTriggered = true
-                onSwipePage(if (dx < 0) 1 else -1)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeStartX = event.rawX
+                swipeStartY = event.rawY
+                swipeTriggered = false
                 return true
+            }
+            MotionEvent.ACTION_MOVE -> if (!swipeTriggered) {
+                val dx = event.rawX - swipeStartX
+                val dy = event.rawY - swipeStartY
+                if (abs(dx) >= swipeThresholdPx && abs(dx) > abs(dy)) {
+                    swipeTriggered = true
+                    onSwipePage(if (dx < 0) 1 else -1)
+                    return true
+                }
             }
         }
         return super.onTouchEvent(event) || swipeTriggered
@@ -362,7 +403,17 @@ internal class EvenSymbolPadView(
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE) {
+        if (visibility != VISIBLE || !isShown || windowVisibility != VISIBLE) {
+            stopBackgroundWork()
+        } else {
+            if (currentVariableMode) refreshVariablePreviews()
+            syncVarTicker()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE || !isShown) {
             stopBackgroundWork()
         } else {
             if (currentVariableMode) refreshVariablePreviews()

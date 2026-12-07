@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -55,25 +56,45 @@ internal fun makeNineKeyBg(
 }
 
 /**
- * 通用触摸连删绑定（不碰 `btnBackspace` 的既有路径，专供九宫格数字盘 / 9 键全拼面板使用）。
+ * 通用触摸连删绑定（含双击+长按清空至行首，供九宫格数字盘 / 9 键全拼 / 均分符号盘 / 语音面板共用）。
  */
 internal fun attachRepeatBackspaceTouch(
     view: View,
     handler: Handler,
     onStep: () -> Unit,
+    onClearToStart: (() -> Unit)? = null,
 ): () -> Unit {
+    val repeatDelayMs = 380L
+    val repeatIntervalMs = 55L
+    val doubleTapWindowMs = 350L
+    val clearGestureWindowMs = 500L
+    val longPressClearMs = 800L
+
     var held = false
+    var pressStart = 0L
+    var tapCount = 0
+    var lastTapAt = 0L
+
     val repeatRunnable = object : Runnable {
         override fun run() {
             if (!held) return
             onStep()
-            handler.postDelayed(this, 55L)
+            handler.postDelayed(this, repeatIntervalMs)
         }
+    }
+    val clearOnLongPressRunnable = Runnable {
+        if (!held) return@Runnable
+        tapCount = 0
+        handler.removeCallbacks(repeatRunnable)
+        KeyFeedback.fire(TapSound.G_ERASE, force = true)
+        onClearToStart?.invoke()
     }
     val stop: () -> Unit = {
         held = false
+        tapCount = 0
         view.isPressed = false
         handler.removeCallbacks(repeatRunnable)
+        handler.removeCallbacks(clearOnLongPressRunnable)
     }
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
@@ -88,12 +109,22 @@ internal fun attachRepeatBackspaceTouch(
     view.setOnTouchListener { v, event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                val now = SystemClock.elapsedRealtime()
                 held = true
+                pressStart = now
                 v.isPressed = true
                 onStep()
                 KeyFeedback.fire(TapSound.G_ERASE)
                 handler.removeCallbacks(repeatRunnable)
-                handler.postDelayed(repeatRunnable, 450L)
+                handler.postDelayed(repeatRunnable, repeatDelayMs)
+                if (onClearToStart != null) {
+                    if (tapCount == 2 && now - lastTapAt <= clearGestureWindowMs) {
+                        handler.removeCallbacks(clearOnLongPressRunnable)
+                        handler.postDelayed(clearOnLongPressRunnable, longPressClearMs)
+                    } else if (tapCount == 2) {
+                        tapCount = 0
+                    }
+                }
                 true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -103,8 +134,28 @@ internal fun attachRepeatBackspaceTouch(
                 true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                stop()
-                if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                v.isPressed = false
+                if (!held) return@setOnTouchListener true
+                held = false
+                val now = SystemClock.elapsedRealtime()
+                val heldMs = now - pressStart
+                handler.removeCallbacks(repeatRunnable)
+                handler.removeCallbacks(clearOnLongPressRunnable)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (heldMs < repeatDelayMs && onClearToStart != null) {
+                        tapCount = when (tapCount) {
+                            0 -> 1
+                            1 -> if (now - lastTapAt < doubleTapWindowMs) 2 else 1
+                            else -> 0
+                        }
+                        lastTapAt = now
+                    } else {
+                        tapCount = 0
+                    }
+                    v.performClick()
+                } else {
+                    tapCount = 0
+                }
                 true
             }
             else -> false
@@ -121,6 +172,7 @@ internal class DigitNumpadView(
     context: Context,
     private val onCommitDigit: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
+    private val onBackspaceClear: () -> Unit,
     private val onCalculate: () -> Unit,
 ) : LinearLayout(context) {
 
@@ -189,7 +241,7 @@ internal class DigitNumpadView(
         val smallPadH = (2 * density).toInt()
         btnBackspace = createKeyView("⌫", "删除").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
-            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep, onBackspaceClear)
         }
         btnCalc = createKeyView("计算", "计算").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
@@ -494,6 +546,7 @@ internal class T9PinyinPadView(
     private val onUnlockLastSyllable: () -> Unit,
     private val onQuickPunct: (String) -> Unit,
     private val onBackspaceStep: () -> Unit,
+    private val onBackspaceClear: () -> Unit,
 ) : LinearLayout(context) {
 
     private data class T9Cell(
@@ -614,7 +667,7 @@ internal class T9PinyinPadView(
             isClickable = true
             isFocusable = true
             contentDescription = "删除"
-            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep)
+            stopBackspace = attachRepeatBackspaceTouch(this, uiHandler, onBackspaceStep, onBackspaceClear)
         }
         rightCol.addView(btnBackspace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         for (i in 0 until T9SideSymbols.RIGHT_COUNT) {

@@ -1098,7 +1098,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private val backspaceRepeatIntervalMs = 55L
 
     /** 双击窗口：两次短按间隔小于该值视为双击（双击后长按触发清空输入框） */
-    private val doubleTapWindowMs = 280L
+    private val doubleTapWindowMs = 350L
 
     /** 双击后第三次按住超过该时长触发全部清空（长按确认，杜绝误触） */
     private val longPressClearMs = 800L
@@ -1526,10 +1526,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
                         val dx = event.rawX - g.startX
                         if (Math.abs(dx) >= dpFloat(24f)) {
                             g.consumed = true
+                            val base = symbolPageInGroup.coerceIn(0, group.pages.size - 1)
                             if (dx < 0) {
-                                symbolPageInGroup = (symbolPageInGroup + 1) % group.pages.size
+                                symbolPageInGroup = (base + 1) % group.pages.size
                             } else {
-                                symbolPageInGroup = (symbolPageInGroup - 1 + group.pages.size) % group.pages.size
+                                symbolPageInGroup = (base - 1 + group.pages.size) % group.pages.size
                             }
                             refreshKeyLabels()
                             refreshCandidateBar() // 同步选中组右下角的页码小字
@@ -2917,9 +2918,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
         capsOneShotActive = false
         capsMode = false
         refreshKeyLabels()
-        // 外观页改了「面板下沉置底 / 符号面板均分」等开关时，立即刷新内容态与符号分组页码
-        syncKeyboardContentMode()
-        if (layer == LAYER_SYMBOL) refreshCandidateBar()
     }
 
     private fun onLetterPressed(c: Char) {
@@ -4766,9 +4764,14 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     private fun startVoiceHoldFeedback() {
-        if (candidatesExpanded) collapseCandidates()
+        if (candidatesExpanded) {
+            collapseCandidates()
+            refreshCandidateBar()
+        }
         val barContainer = candidateBar as? FrameLayout
-        val barH = candidateBar.height.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val barH = candidateBar.layoutParams?.height?.takeIf { it > 0 }
+            ?: candidateBar.height.takeIf { it > 0 }
+            ?: ViewGroup.LayoutParams.WRAP_CONTENT
         val bar = voiceHoldProgressBar ?: barContainer?.let {
             VoiceHoldProgressBar(context).attachTo(it, barH).also { v -> voiceHoldProgressBar = v }
         }
@@ -6063,11 +6066,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
             onBackspaceStep = { deleteOne() },
+            onBackspaceClear = { onTripleBackspace() },
             onSwipePage = { delta ->
                 val group = currentSymbolGroup()
                 val total = symbolPageCount(group)
                 if (total > 1) {
-                    symbolPageInGroup = (symbolPageInGroup + delta + total) % total
+                    val base = symbolPageInGroup.coerceIn(0, total - 1)
+                    symbolPageInGroup = (base + delta + total) % total
                     evenSymbolPad?.renderGroup(group, symbolPageInGroup)
                     refreshCandidateBar()
                 }
@@ -6091,6 +6096,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
             onBackspaceStep = { deleteOne() },
+            onBackspaceClear = { onTripleBackspace() },
             onCalculate = {
                 if (isPanelSearch()) {
                     searchPanel?.calculateSearch()
@@ -6147,6 +6153,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
             onBackspaceStep = { deleteOne() },
+            onBackspaceClear = { onTripleBackspace() },
         ).apply {
             visibility = View.GONE
             updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
@@ -6244,15 +6251,20 @@ class PinyinKeyboardView @JvmOverloads constructor(
             pad.visibility = View.VISIBLE
             return
         }
-        if (layer == LAYER_SYMBOL && prefs.symbolGridEven) {
-            val pad = ensureEvenSymbolPad()
-            styleNineKeyPads()
-            pad.renderGroup(currentSymbolGroup(), symbolPageInGroup)
-            viewLetters.visibility = View.GONE
-            digitNumpad?.visibility = View.GONE
-            t9PinyinPad?.visibility = View.GONE
-            pad.visibility = View.VISIBLE
-            return
+        if (layer == LAYER_SYMBOL) {
+            val group = currentSymbolGroup()
+            val maxPage = (symbolPageCount(group) - 1).coerceAtLeast(0)
+            symbolPageInGroup = symbolPageInGroup.coerceIn(0, maxPage)
+            if (prefs.symbolGridEven) {
+                val pad = ensureEvenSymbolPad()
+                styleNineKeyPads()
+                pad.renderGroup(group, symbolPageInGroup)
+                viewLetters.visibility = View.GONE
+                digitNumpad?.visibility = View.GONE
+                t9PinyinPad?.visibility = View.GONE
+                pad.visibility = View.VISIBLE
+                return
+            }
         }
         if (layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode) {
             val pad = ensureT9PinyinPad()
