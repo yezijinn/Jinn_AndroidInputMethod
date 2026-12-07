@@ -9612,6 +9612,8 @@ class RecentFixesRegressionTest {
             assertTrue("setFloatingStretch 须同步九键面板高度", "styleNineKeyPads()" in blockAfter(view, "fun setFloatingStretch("))
             assertTrue("T9 内容态判定须避开 capsMode", "layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode" in view)
             assertTrue("stopBackspaceRepeat 须连带停九键面板连删", "digitNumpad?.stopBackspaceRepeat()" in view && "t9PinyinPad?.stopBackspaceRepeat()" in view)
+            assertTrue("增高鞋垫必须挂在纵向 keyboardBody 内", "keyboardBody.addView(" in view && "bottomSpacer" in view)
+            assertTrue("变量分组必须统一走均分变量布局", "prefs.symbolGridEven || EvenSymbolGrid.isVariableGroup(group)" in view)
             assertTrue(
                 "所有子面板退格均须接入双击+长按清空至行首",
                 Regex("onBackspaceClear\\s*=\\s*\\{\\s*onTripleBackspace\\(\\)\\s*\\}").findAll(view).count() == 3,

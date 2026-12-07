@@ -1207,16 +1207,16 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val root = LayoutInflater.from(context).inflate(R.layout.keyboard_pinyin, this, false)
         addView(root)
         keyboardRoot = root
+        candidateBar = root.findViewById(R.id.candidate_bar)
+        keyboardBody = root.findViewById(R.id.keyboard_body)
         bottomSpacer = View(context).apply {
             visibility = View.GONE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        (root as? ViewGroup)?.addView(
+        keyboardBody.addView(
             bottomSpacer,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0),
         )
-        candidateBar = root.findViewById(R.id.candidate_bar)
-        keyboardBody = root.findViewById(R.id.keyboard_body)
         // 展开态栏向下盖住字母区：被盖住的键**不得**再收到点击（否则看不见的键被误触上屏）。
         // 收起态返回 false ⇒ 事件照旧下落，行为与改造前逐帧一致。
         // 必须在子项都没消费之后才轮到它（ViewGroup 的分发顺序），所以候选点击 / 滑动手势不受影响。

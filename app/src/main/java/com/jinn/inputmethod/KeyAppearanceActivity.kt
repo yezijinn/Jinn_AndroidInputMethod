@@ -181,6 +181,7 @@ class KeyAppearanceActivity : Activity() {
                 val dp = KeyAppearance.bottomInsetProgressToDp(progress)
                 prefs.bottomInsetDp = dp
                 textBottomInset.text = KeyAppearance.formatDp(dp)
+                if (fromUser) JinnIme.onKeyAppearanceChanged()
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
