@@ -4757,25 +4757,21 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private fun startVoiceHoldFeedback() {
         val barContainer = candidateBar as? FrameLayout
-        val bar = voiceHoldProgressBar ?: VoiceHoldProgressBar(context).also {
-            barContainer?.addView(
-                it,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
-            voiceHoldProgressBar = it
+        val barH = candidateBar.height.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val bar = voiceHoldProgressBar ?: barContainer?.let {
+            VoiceHoldProgressBar(context).attachTo(it, barH).also { v -> voiceHoldProgressBar = v }
         }
-        val ripple = voiceHoldRippleOverlay ?: VoiceHoldRippleOverlay(context).attachTo(contentArea).also {
+        val padH = contentArea.height.takeIf { it > 0 } ?: viewLetters.height.takeIf { it > 0 } ?: 1
+        val ripple = voiceHoldRippleOverlay ?: VoiceHoldRippleOverlay(context).attachTo(contentArea, padH).also {
             voiceHoldRippleOverlay = it
         }
-        bar.bringToFront()
-        bar.visibility = View.VISIBLE
+        bar?.syncHeight(barH)
+        bar?.bringToFront()
+        bar?.visibility = View.VISIBLE
+        ripple.syncHeight(padH)
         ripple.bringToFront()
-        val accent = skinToken(skin.accent, R.color.aurora_purple)
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
-        ripple.start(accent, red)
+        ripple.start(red)
         voiceHoldStartUptimeMs = SystemClock.uptimeMillis()
         removeCallbacks(voiceHoldTickRunnable)
         updateVoiceHoldFeedback()
@@ -4784,10 +4780,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private fun updateVoiceHoldFeedback() {
         val elapsedSec = ((SystemClock.uptimeMillis() - voiceHoldStartUptimeMs).coerceAtLeast(0L)) / 1000f
-        val accent = skinToken(skin.accent, R.color.aurora_purple)
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
         val plate = skinToken(skin.plate, R.color.kb_bg)
-        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, accent, red, plate)
+        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, red, plate)
         voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed)
     }
 
