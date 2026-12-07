@@ -95,17 +95,26 @@ object KeyAppearance {
      */
     const val DEFAULT_KEY_HEIGHT_DP = 66f
 
-    /** 底栏（符号/数字/空格/回车行）高度定义域（dp）：默认 56dp（与 keyboard_pinyin.xml 一致），步进 2dp */
-    const val MIN_BOTTOM_HEIGHT_DP = 40f
-    const val MAX_BOTTOM_HEIGHT_DP = 120f
-    const val BOTTOM_HEIGHT_STEP_DP = 2f
+    /** 底栏（符号/数字/空格/回车行）高度定义域（dp）：默认 56dp（与 keyboard_pinyin.xml 一致），步进 1dp */
+    const val MIN_BOTTOM_HEIGHT_DP = 30f
+    const val MAX_BOTTOM_HEIGHT_DP = 99f
+    const val BOTTOM_HEIGHT_STEP_DP = 1f
     const val DEFAULT_BOTTOM_HEIGHT_DP = 56f
+
+    /** 增高鞋垫（面板最底部空白垫高行）定义域（dp）：0 = 不显示、不绘制，步进 1dp */
+    const val MIN_BOTTOM_INSET_DP = 0f
+    const val MAX_BOTTOM_INSET_DP = 30f
+    const val BOTTOM_INSET_STEP_DP = 1f
+    const val DEFAULT_BOTTOM_INSET_DP = 0f
 
     /** SeekBar 最大进度（高度：见 [MIN_KEY_HEIGHT_DP]~[MAX_KEY_HEIGHT_DP]，步进 [KEY_HEIGHT_STEP_DP]） */
     val KEY_HEIGHT_PROGRESS_MAX: Int = progressSteps(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP, KEY_HEIGHT_STEP_DP)
 
     /** SeekBar 最大进度（底栏高度：见 [MIN_BOTTOM_HEIGHT_DP]~[MAX_BOTTOM_HEIGHT_DP]，步进 [BOTTOM_HEIGHT_STEP_DP]） */
     val BOTTOM_HEIGHT_PROGRESS_MAX: Int = progressSteps(MIN_BOTTOM_HEIGHT_DP, MAX_BOTTOM_HEIGHT_DP, BOTTOM_HEIGHT_STEP_DP)
+
+    /** SeekBar 最大进度（增高鞋垫：见 [MIN_BOTTOM_INSET_DP]~[MAX_BOTTOM_INSET_DP]，步进 [BOTTOM_INSET_STEP_DP]） */
+    val BOTTOM_INSET_PROGRESS_MAX: Int = progressSteps(MIN_BOTTOM_INSET_DP, MAX_BOTTOM_INSET_DP, BOTTOM_INSET_STEP_DP)
 
     /** 把任意输入钳到高度定义域内，并对齐到 [KEY_HEIGHT_STEP_DP] 的整数倍 */
     fun clampKeyHeightDp(dp: Float): Float =
@@ -132,6 +141,19 @@ object KeyAppearance {
     /** SeekBar 进度 → 底栏高度 dp */
     fun bottomHeightProgressToDp(progress: Int): Float =
         clampBottomHeightDp(MIN_BOTTOM_HEIGHT_DP + progress.coerceIn(0, BOTTOM_HEIGHT_PROGRESS_MAX) * BOTTOM_HEIGHT_STEP_DP)
+
+    /** 把任意输入钳到增高鞋垫定义域内，并对齐到 [BOTTOM_INSET_STEP_DP] 的整数倍 */
+    fun clampBottomInsetDp(dp: Float): Float =
+        snap(dp, MIN_BOTTOM_INSET_DP, MAX_BOTTOM_INSET_DP, DEFAULT_BOTTOM_INSET_DP, BOTTOM_INSET_STEP_DP)
+
+    /** 增高鞋垫 dp → SeekBar 进度 */
+    fun bottomInsetDpToProgress(dp: Float): Int =
+        ((clampBottomInsetDp(dp) - MIN_BOTTOM_INSET_DP) / BOTTOM_INSET_STEP_DP).roundToInt()
+            .coerceIn(0, BOTTOM_INSET_PROGRESS_MAX)
+
+    /** SeekBar 进度 → 增高鞋垫 dp */
+    fun bottomInsetProgressToDp(progress: Int): Float =
+        clampBottomInsetDp(MIN_BOTTOM_INSET_DP + progress.coerceIn(0, BOTTOM_INSET_PROGRESS_MAX) * BOTTOM_INSET_STEP_DP)
 
     // ── 候选栏字距（dp）──
 

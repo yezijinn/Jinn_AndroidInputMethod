@@ -221,6 +221,43 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <!-- 增高鞋垫：面板最底部空白垫高行（0 = 不显示、不绘制）。标题与数值由代码下发 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/label_bottom_inset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seek_bottom_inset"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="0dp"
+                    android:layout_weight="1"
+                    android:progressBackgroundTint="@color/card_stroke"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent"
+                    android:saveEnabled="false" />
+
+                <TextView
+                    android:id="@+id/text_bottom_inset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:minWidth="52dp"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!--
               字距：候选栏里**相邻候选词之间的水平间隔**（只影响水平方向，行高不变）。
               标题与数值都由代码下发 —— `android:text` 留空是因为 strings.xml 默认禁改，
@@ -472,7 +509,7 @@
                      从「大写键不锁定」那一行挪上来，数字行换到下一行右列（`switch_number_row`）。
                      标题由代码下发（strings.xml 默认禁改，见 KeyAppearanceActivity.TEXT_LONGPRESS_UPPER_TITLE）。 -->
                 <Switch
-                    android:id="@+id/switch_longpress_lower_uppercase"
+                    android:id="@+id/switch_symbol_grid_even"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -501,7 +538,7 @@
                     android:saveEnabled="false" />
 
                 <Switch
-                    android:id="@+id/switch_symbol_grid_even"
+                    android:id="@+id/switch_longpress_lower_uppercase"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
