@@ -144,9 +144,8 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         }
 
         val lum = 0.299 * Color.red(plateColor) + 0.587 * Color.green(plateColor) + 0.114 * Color.blue(plateColor)
-        textPaint.color = when {
-            cancelArmed -> Color.WHITE
-            fillW >= w * 0.45f -> Color.WHITE
+        val unfillColor = when {
+            cancelArmed -> redColor
             lum > 140.0 -> Color.parseColor("#1A1D24")
             else -> Color.WHITE
         }
@@ -161,7 +160,22 @@ internal class VoiceHoldProgressBar(context: Context) : View(context) {
         ).toString()
         val fm = textPaint.fontMetrics
         val textY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
-        canvas.drawText(label, w * 0.5f, textY, textPaint)
+
+        // 双段裁切：水柱已覆盖区恒画高对比白字，未覆盖区按底板亮度 / 取消红绘制
+        if (fillW > 0f) {
+            canvas.save()
+            canvas.clipRect(0f, 0f, fillW, h)
+            textPaint.color = Color.WHITE
+            canvas.drawText(label, w * 0.5f, textY, textPaint)
+            canvas.restore()
+        }
+        if (fillW < w) {
+            canvas.save()
+            canvas.clipRect(fillW, 0f, w, h)
+            textPaint.color = unfillColor
+            canvas.drawText(label, w * 0.5f, textY, textPaint)
+            canvas.restore()
+        }
     }
 }
 

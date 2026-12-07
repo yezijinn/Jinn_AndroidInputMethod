@@ -1812,18 +1812,22 @@ class JinnIme : InputMethodService() {
      *
      * 每次 [onStartInputView] 都要设一遍：框架显示窗口时会用主题属性重写窗口参数。
      */
-    private fun applyNavBarTransparency() {
+    private fun applyNavBarTransparency(ctxOverride: Context? = null) {
         val w = window?.window ?: return
-        val percent = prefs.keyTransparencyPercent
-        val plateAlpha = KeyTransparency.plateAlpha(percent)
-        val ctx = pinyinKeyboard?.context ?: ThemeManager.themedContext(this, prefs)
+        val ctx = ctxOverride ?: pinyinKeyboard?.context ?: ThemeManager.themedContext(this, prefs)
         val isDark = ThemeManager.paletteIsDark(ctx)
-        val skin = ThemeManager.keyboardSkin(prefs, isDark)
-        val basePlate = skin.plate ?: ctx.getColor(R.color.kb_bg)
-        val navColor = if (plateAlpha <= 0f) {
+        val navColor = if (floatingActive) {
             Color.TRANSPARENT
         } else {
-            KeyTransparency.withAlpha(basePlate, plateAlpha)
+            val percent = prefs.keyTransparencyPercent
+            val plateAlpha = KeyTransparency.plateAlpha(percent)
+            val skin = ThemeManager.keyboardSkin(prefs, isDark)
+            val basePlate = skin.plate ?: ctx.getColor(R.color.kb_bg)
+            if (plateAlpha <= 0f) {
+                Color.TRANSPARENT
+            } else {
+                KeyTransparency.withAlpha(basePlate, plateAlpha)
+            }
         }
         w.navigationBarColor = navColor
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1872,7 +1876,6 @@ class JinnIme : InputMethodService() {
         // 等视图真正挂到窗口后再清（见 clearOpaqueAncestorBackgrounds）。
         // 0% 透明度时键盘面完全不透明，观感与历史一致。
         window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        applyNavBarTransparency()
 
         // 旧视图先留一份引用：下面的重放要读它的手选态（英文 / 大写 / 符号层），
         // 而 `pinyinKeyboard` 字段在本函数尾部就被新视图覆盖，晚一步就读不到了
@@ -1885,6 +1888,7 @@ class JinnIme : InputMethodService() {
         perf?.mark("主题Context")
         keyboardThemeCtx = themeCtx
         appliedThemeDark = ThemeManager.isDark(this, prefs)
+        applyNavBarTransparency(themeCtx)
 
         // 语音键盘：**按需创建**（MEM-06）——
         // 语音关闭或默认拼音模式的用户根本不看这棵树，原先无条件 inflate 等于白付一份常驻内存
@@ -2456,6 +2460,7 @@ class JinnIme : InputMethodService() {
             // 面板开着时窗口从「固定内容高」变回 wrap_content ⇒ 面板可用高重新变成「不受限」，
             // 要收回首选高度，否则回到底部后仍是一块矮面板
             pinyinKeyboard?.refitActivePanelHeight()
+            applyNavBarTransparency()
             return
         }
         if (defaultGravity == Int.MIN_VALUE && !floatingApplied) {
@@ -2533,6 +2538,7 @@ class JinnIme : InputMethodService() {
         handle?.visibility = View.VISIBLE
         floatingCorners.forEach { it.visibility = View.VISIBLE }
         floatingApplied = true
+        applyNavBarTransparency()
         // 百分比 → 行高倍率 → 窗口参数：与四角拖动共用同一条落地路径（见 [applyGeometryToWindow]）
         val geometry = applyGeometryToWindow(source, Gravity.TOP or Gravity.START)
         // 面板（若开着）按**新窗口**的可用高摆回去：这里才轮到它，因为可用高要到容器定高之后才知道
@@ -3883,11 +3889,11 @@ class JinnIme : InputMethodService() {
         // 主题变更（设置页改了模式，或定时模式跨过切换点）：用新色板重建键盘
         applyThemeIfNeeded()
         perf?.mark("前置与主题")
-        // 系统导航栏透明：框架在显示窗口时可能已用主题属性重写过窗口参数，这里每会话补一次
-        applyNavBarTransparency()
         // 悬浮键盘：按当前宿主与绑定列表判定形态，并套窗口参数（关闭 / 未绑定时这一步只做恢复）
         resolveFloatingState(info)
         applyFloatingWindow()
+        // 系统导航栏颜色与图标深浅：放在悬浮态落定之后，悬浮时不染底栏
+        applyNavBarTransparency()
         perf?.mark("悬浮")
         // 上次因「未上屏输入」被延后的符号布局重建：新会话开始，补一次
         // （真机实证：框架跨会话复用同一视图，不补则一直显示旧符号）。
@@ -4141,6 +4147,7 @@ class JinnIme : InputMethodService() {
         // 拼音视图那份连删循环不归本服务的 ui 管：窗口隐藏时若平台没派发 ACTION_CANCEL、
         // 且 inputView 被跨会话复用（不 detach），它会继续发 DEL 并每 150ms 响一声删除音
         pinyinKeyboard?.stopBackspaceRepeat()
+        pinyinKeyboard?.cancelVoiceHold()
         // 语音面板的退格同理：按下态在它自己身上（另一个实例），收起时一并复位
         voiceBackspaceView?.isPressed = false
         themeTicker.stop() // 键盘已收起：到点检查交给下次弹出
@@ -4211,6 +4218,7 @@ class JinnIme : InputMethodService() {
         // 这是「隐藏但视图可能被复用」的最后一道：清掉退格连删与字母键按住计数，
         // 否则换肤会一直被判定成「用户按着键」而静默延后。
         pinyinKeyboard?.stopBackspaceRepeat()
+        pinyinKeyboard?.cancelVoiceHold()
         // 悬浮把手的长按换档同样要撤：窗口隐藏不保证补发 ACTION_CANCEL，留着会在**键盘已经没了
         // 之后**照样回调 `cycleFloatingScale()` —— 在别的应用上弹一次「80%」，还会把已隐藏窗口的
         // 几何改掉（下次弹出时尺寸莫名变了）。与上面退格同一条口径：隐藏即收工。

@@ -4757,6 +4757,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     private fun startVoiceHoldFeedback() {
+        if (candidatesExpanded) collapseCandidates()
         val barContainer = candidateBar as? FrameLayout
         val barH = candidateBar.height.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
         val bar = voiceHoldProgressBar ?: barContainer?.let {
