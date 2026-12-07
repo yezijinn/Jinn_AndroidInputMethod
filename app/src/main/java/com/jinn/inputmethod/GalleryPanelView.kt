@@ -87,7 +87,9 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
         private var swipeStartX = 0f
         private var swipeStartY = 0f
         private var swipeTriggered = false
+        private var verticalLocked = false
         private val swipeThresholdPx = dp(28).toFloat()
+        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
@@ -95,15 +97,22 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
                     swipeStartX = ev.rawX
                     swipeStartY = ev.rawY
                     swipeTriggered = false
+                    verticalLocked = false
                 }
-                MotionEvent.ACTION_MOVE -> if (!swipeTriggered) {
+                MotionEvent.ACTION_MOVE -> if (!swipeTriggered && !verticalLocked && pageCount > 1) {
                     val dx = ev.rawX - swipeStartX
                     val dy = ev.rawY - swipeStartY
-                    if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
+                    if (kotlin.math.abs(dy) >= touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                        verticalLocked = true
+                    } else if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
                         swipeTriggered = true
                         stepPage(if (dx < 0) 1 else -1)
                         return true
                     }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    swipeTriggered = false
+                    verticalLocked = false
                 }
             }
             return super.onInterceptTouchEvent(ev)
@@ -115,18 +124,30 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
                     swipeStartX = ev.rawX
                     swipeStartY = ev.rawY
                     swipeTriggered = false
+                    verticalLocked = false
                 }
-                MotionEvent.ACTION_MOVE -> if (!swipeTriggered) {
-                    val dx = ev.rawX - swipeStartX
-                    val dy = ev.rawY - swipeStartY
-                    if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
-                        swipeTriggered = true
-                        stepPage(if (dx < 0) 1 else -1)
-                        return true
+                MotionEvent.ACTION_MOVE -> {
+                    if (swipeTriggered) return true
+                    if (!verticalLocked && pageCount > 1) {
+                        val dx = ev.rawX - swipeStartX
+                        val dy = ev.rawY - swipeStartY
+                        if (kotlin.math.abs(dy) >= touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                            verticalLocked = true
+                        } else if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
+                            swipeTriggered = true
+                            stepPage(if (dx < 0) 1 else -1)
+                            return true
+                        }
                     }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val consumed = swipeTriggered
+                    swipeTriggered = false
+                    verticalLocked = false
+                    if (consumed) return true
+                }
             }
-            return super.onTouchEvent(ev) || swipeTriggered
+            return super.onTouchEvent(ev)
         }
     }
 

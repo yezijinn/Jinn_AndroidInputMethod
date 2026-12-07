@@ -9613,6 +9613,7 @@ class RecentFixesRegressionTest {
             assertTrue("T9 内容态判定须避开 capsMode", "layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode" in view)
             assertTrue("stopBackspaceRepeat 须连带停九键面板连删", "digitNumpad?.stopBackspaceRepeat()" in view && "t9PinyinPad?.stopBackspaceRepeat()" in view)
             assertTrue("增高鞋垫必须挂在纵向 keyboardBody 内", "keyboardBody.addView(" in view && "bottomSpacer" in view)
+            assertTrue("悬浮模式必须关闭增高鞋垫", "if (floatingMode || bottomInsetDp <= 0f)" in view)
             assertTrue("变量分组必须统一走均分变量布局", "prefs.symbolGridEven || EvenSymbolGrid.isVariableGroup(group)" in view)
             assertTrue(
                 "所有子面板退格均须接入双击+长按清空至行首",
@@ -9631,6 +9632,7 @@ class RecentFixesRegressionTest {
 
             val ime = codeOf("JinnIme.kt")
             assertTrue("onStartInputView 须保留 onCreateInputView 重放的未上屏拼音", "replayedComposingInCreate" in ime)
+            assertTrue("进入与退出悬浮模式必须同步增高鞋垫开关", "pinyinKeyboard?.setFloatingMode(true)" in ime && "pinyinKeyboard?.setFloatingMode(false)" in ime)
             assertTrue("语音退格须接入通用连删与双击+长按清空", "onClearToStart = { deleteAllText() }" in blockAfter(ime, "private fun bindBackspace("))
         } finally {
             PinyinEngine.resetForTest()

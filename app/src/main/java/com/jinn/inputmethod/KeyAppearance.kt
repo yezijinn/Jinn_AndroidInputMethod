@@ -103,7 +103,7 @@ object KeyAppearance {
 
     /** 增高鞋垫（面板最底部空白垫高行）定义域（dp）：0 = 不显示、不绘制，步进 1dp */
     const val MIN_BOTTOM_INSET_DP = 0f
-    const val MAX_BOTTOM_INSET_DP = 30f
+    const val MAX_BOTTOM_INSET_DP = 50f
     const val BOTTOM_INSET_STEP_DP = 1f
     const val DEFAULT_BOTTOM_INSET_DP = 0f
 

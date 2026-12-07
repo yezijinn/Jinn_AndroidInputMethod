@@ -367,11 +367,13 @@ internal class EvenSymbolPadView(
         val maxH = (cellH - (3f * density + curInsetPx) * 2f).coerceAtLeast(4f)
         val upper = minOf(maxH * 0.72f, 26f * density)
         val lower = 8f * density
+        val baseCells = normalCells.filter { (_, txt) -> txt.codePointCount(0, txt.length) <= 1 }
+            .ifEmpty { normalCells }
         measurePaint.typeface = Typeface.DEFAULT
         var size = upper
         while (size > lower) {
             measurePaint.textSize = size
-            if (normalCells.all { (_, txt) -> measurePaint.measureText(txt) <= maxW }) break
+            if (baseCells.all { (_, txt) -> measurePaint.measureText(txt) <= maxW }) break
             size = (size - 1f).coerceAtLeast(lower)
         }
         for ((cell, _) in normalCells) {

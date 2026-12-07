@@ -2452,6 +2452,7 @@ class JinnIme : InputMethodService() {
             // 拉伸倍率必须一起还原：它是直接改行高的，留着会让「回到底部」后的全宽键盘
             // 保留悬浮时的键高（而且再也变不回来）
             pinyinKeyboard?.setFloatingStretch(null)
+            pinyinKeyboard?.setFloatingMode(false)
             floatingStretchChromePx = 0
             floatingStretchBlockPx = 0
             container.scaleX = 1f
@@ -2505,6 +2506,7 @@ class JinnIme : InputMethodService() {
         //   关面板后不回收（N2）。测量是只读操作，摆回去的布局参数量完立刻还原。
         val naturalW = screenW
         pinyinKeyboard?.setFloatingStretch(null)
+        pinyinKeyboard?.setFloatingMode(true)
         val panelSuspended = pinyinKeyboard?.suspendPanelForMeasure() == true
         val naturalH = measureNaturalHeight(container, naturalW)
         if (naturalH <= 0) {
@@ -2513,6 +2515,7 @@ class JinnIme : InputMethodService() {
             // 底部全宽键盘直接压住正在输入的框（比不悬浮更糟）。
             Diagnostics.w(TAG, "悬浮键盘: 自然高度量不到（${naturalH}px），本次不悬浮")
             if (panelSuspended) pinyinKeyboard?.resumePanelAfterMeasure()
+            pinyinKeyboard?.setFloatingMode(false)
             floatingActive = false
             return
         }
@@ -6570,6 +6573,11 @@ class JinnIme : InputMethodService() {
                 ime.applyTransparencyToVoicePanel()
                 ime.applyNavBarTransparency()
             }
+        }
+
+        fun onBottomInsetPreview() {
+            val ime = instance?.get() ?: return
+            ime.ui.post { ime.pinyinKeyboard?.refreshBottomInset() }
         }
 
         /**

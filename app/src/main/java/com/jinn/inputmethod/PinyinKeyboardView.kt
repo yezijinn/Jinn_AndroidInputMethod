@@ -386,6 +386,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /** 拉伸倍率（null = 用户设定的键高，与不受浮层影响时逐像素一致） */
     private var floatingStretch: Float? = null
+    private var floatingMode = false
 
     /** 字母行高的覆盖值（px；[floatingStretch] 派生，null = 用用户键高） */
     private var letterRowHeightOverridePx: Int? = null
@@ -539,6 +540,16 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /** 当前是否处于拉伸态（调试日志用） */
     fun floatingStretchFactor(): Float? = floatingStretch
+
+    fun setFloatingMode(active: Boolean) {
+        if (floatingMode == active) return
+        floatingMode = active
+        applyBottomInset(prefs.bottomInsetDp, resources.displayMetrics.density)
+    }
+
+    fun refreshBottomInset() {
+        applyBottomInset(prefs.bottomInsetDp, resources.displayMetrics.density)
+    }
 
     private fun bottomRowView(): View? = keyboardBody.getChildAt(1)
 
@@ -2253,9 +2264,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         )).apply { height = px }
     }
 
-    /** 增高鞋垫（面板最底部空白垫高行）：0dp 时设为 GONE 不显示不绘制 */
+    /** 增高鞋垫（面板最底部空白垫高行）：悬浮模式或 0dp 时设为 GONE 不显示不绘制 */
     private fun applyBottomInset(bottomInsetDp: Float, density: Float) {
-        if (bottomInsetDp <= 0f) {
+        if (floatingMode || bottomInsetDp <= 0f) {
             if (bottomSpacer.visibility != View.GONE) bottomSpacer.visibility = View.GONE
             return
         }
