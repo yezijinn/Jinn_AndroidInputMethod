@@ -714,6 +714,16 @@ class Prefs(private val appContext: Context) {
         get() = boolOr(KEY_NUMBER_ROW_ENABLED, false)
         set(value) = sp.edit { putBoolean(KEY_NUMBER_ROW_ENABLED, value) }
 
+    /** 面板下沉置底（忽略系统底部 WindowInsets，仅贴底模式生效；默认关闭） */
+    var ignoreSystemInsets: Boolean
+        get() = boolOr(KEY_IGNORE_SYSTEM_INSETS, false)
+        set(value) = sp.edit { putBoolean(KEY_IGNORE_SYSTEM_INSETS, value) }
+
+    /** 符号面板均分（普通分组 3×8、变量分组 4×5 + 实时预览小字；默认关闭走 26 键位） */
+    var symbolGridEven: Boolean
+        get() = boolOr(KEY_SYMBOL_GRID_EVEN, false)
+        set(value) = sp.edit { putBoolean(KEY_SYMBOL_GRID_EVEN, value) }
+
     /**
      * 数字行 10 个按钮的文本（见 [NumberRowLabels]）。null = 从未自定义。
      *
@@ -2159,6 +2169,8 @@ class Prefs(private val appContext: Context) {
         if (sp.contains(KEY_PINYIN_LINE_GAP_DP)) put(KEY_PINYIN_LINE_GAP_DP, pinyinLineGapDp)
         // 数字行开关（默认 false）：与「26 键常显大写」同款 —— 缺键回落与显式同值，不套守卫
         put(KEY_NUMBER_ROW_ENABLED, numberRowEnabled)
+        put(KEY_IGNORE_SYSTEM_INSETS, ignoreSystemInsets)
+        put(KEY_SYMBOL_GRID_EVEN, symbolGridEven)
         // 数字行文本：与收藏符号 / 拼音字号同款「只在改过时导出」—— 否则会把 10 个默认
         // 字面量固化成用户值，将来调默认顺序对老用户永久失效
         if (sp.contains(KEY_NUMBER_ROW_LABELS)) put(KEY_NUMBER_ROW_LABELS, numberRowLabels)
@@ -2416,6 +2428,8 @@ class Prefs(private val appContext: Context) {
                 KEY_BOTTOM_HEIGHT_DP -> asFloat(v)?.let { bottomHeightDp = it; ok() } ?: bad(key)
                 KEY_KEY_LETTER_UPPERCASE -> asBool(v)?.let { keyLetterUppercase = it; ok() } ?: bad(key)
                 KEY_NUMBER_ROW_ENABLED -> asBool(v)?.let { numberRowEnabled = it; ok() } ?: bad(key)
+                KEY_IGNORE_SYSTEM_INSETS -> asBool(v)?.let { ignoreSystemInsets = it; ok() } ?: bad(key)
+                KEY_SYMBOL_GRID_EVEN -> asBool(v)?.let { symbolGridEven = it; ok() } ?: bad(key)
                 // 数字行文本：null（导出时未自定义）= 删键回落默认；脏 JSON 由 parse 归一，
                 // 归一后仍超上限才算坏键（长度闸比归一后，与 favoriteSymbols 同一条教训）
                 KEY_NUMBER_ROW_LABELS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL) {
@@ -2906,6 +2920,8 @@ class Prefs(private val appContext: Context) {
         private const val KEY_BOTTOM_HEIGHT_DP = "bottom_height_dp"
         private const val KEY_KEY_LETTER_UPPERCASE = "key_letter_uppercase"
         private const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
+        private const val KEY_IGNORE_SYSTEM_INSETS = "ignore_system_insets"
+        private const val KEY_SYMBOL_GRID_EVEN = "symbol_grid_even"
 
         /** 数字行 10 个按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [NumberRowLabels]） */
         private const val KEY_NUMBER_ROW_LABELS = "number_row_labels"

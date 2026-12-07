@@ -809,6 +809,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private var digitNumpad: DigitNumpadView? = null
     private var t9PinyinPad: T9PinyinPadView? = null
+    private var evenSymbolPad: EvenSymbolPadView? = null
     private val syncT9ColumnsTask = Runnable {
         t9PinyinPad?.applyColumnWidths(btnSymbol.width, btnEnter.width)
     }
@@ -2916,6 +2917,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         capsOneShotActive = false
         capsMode = false
         refreshKeyLabels()
+        // 外观页改了「面板下沉置底 / 符号面板均分」等开关时，立即刷新内容态与符号分组页码
+        syncKeyboardContentMode()
+        if (layer == LAYER_SYMBOL) refreshCandidateBar()
     }
 
     private fun onLetterPressed(c: Char) {
@@ -4176,6 +4180,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         commitComposing()
         listener?.onCommitText(digit)
     }
+    private fun symbolPageCount(group: SymbolGroup): Int =
+        if (prefs.symbolGridEven) EvenSymbolGrid.pageCount(group) else group.pages.size
+
     /** 符号层：候选栏渲染符号分组标签（横向可滚动），点击切换当前符号分组（不滑动切组） */
     private fun renderSymbolGroups() {
         showPinyin(null)
@@ -4194,11 +4201,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 // 可点击容器必须自报名字（L-764 / L-1276）：焦点与点击都落在这个容器上，
                 // 名字里带组名，选中组再带当前页；未选中态交给 isSelected 播报。
                 isSelected = sel
+                val totalPages = symbolPageCount(group)
                 contentDescription = symbolGroupDescription(
                     group.label,
                     sel,
-                    symbolPageInGroup.coerceIn(0, group.pages.lastIndex) + 1,
-                    group.pages.size,
+                    symbolPageInGroup.coerceIn(0, (totalPages - 1).coerceAtLeast(0)) + 1,
+                    totalPages,
                 )
             }
             // 符号分组标签：切分组属「功能切换」组（与符号层入口同一个语义）
@@ -4222,8 +4230,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             // 选中组：右下角显示「当前页/总页数」小字
             if (sel) {
+                val totalPages = symbolPageCount(group)
                 val pageText = TextView(context).apply {
-                    text = "${symbolPageInGroup.coerceIn(0, group.pages.lastIndex) + 1}/${group.pages.size}"
+                    text = "${symbolPageInGroup.coerceIn(0, (totalPages - 1).coerceAtLeast(0)) + 1}/$totalPages"
                     textSize = 9f // sp
                     setTextColor(skinToken(skin.functionHint, R.color.text_secondary))
                     gravity = android.view.Gravity.END or android.view.Gravity.BOTTOM
@@ -6038,6 +6047,35 @@ class PinyinKeyboardView @JvmOverloads constructor(
             pad.applyColumnWidths(btnSymbol.width, btnEnter.width)
             pad.applyStyle(skin, rowPx, keyCornerPx, insetPx, keyFaceAlpha)
         }
+        evenSymbolPad?.applyStyle(skin, rowPx * 3, keyCornerPx, insetPx, keyFaceAlpha)
+    }
+
+    private fun ensureEvenSymbolPad(): EvenSymbolPadView {
+        evenSymbolPad?.let { return it }
+        val pad = EvenSymbolPadView(
+            context = context,
+            onCommitSymbol = { text ->
+                if (isPanelSearch()) {
+                    searchPanel?.appendSearch(text)
+                } else {
+                    commitComposing()
+                    listener?.onCommitText(text)
+                }
+            },
+            onBackspaceStep = { deleteOne() },
+            onSwipePage = { delta ->
+                val group = currentSymbolGroup()
+                val total = symbolPageCount(group)
+                if (total > 1) {
+                    symbolPageInGroup = (symbolPageInGroup + delta + total) % total
+                    evenSymbolPad?.renderGroup(group, symbolPageInGroup)
+                    refreshCandidateBar()
+                }
+            },
+        ).apply { visibility = View.GONE }.attachTo(contentArea)
+        evenSymbolPad = pad
+        styleNineKeyPads()
+        return pad
     }
 
     private fun ensureDigitNumpad(): DigitNumpadView {
@@ -6186,12 +6224,14 @@ class PinyinKeyboardView @JvmOverloads constructor(
         if (!panelSuspendedForMeasure && (clipboardActive || galleryActive)) {
             digitNumpad?.visibility = View.GONE
             t9PinyinPad?.visibility = View.GONE
+            evenSymbolPad?.visibility = View.GONE
             viewLetters.visibility = View.GONE
             return
         }
         if (directionPanelVisible || passwordPad) {
             digitNumpad?.visibility = View.GONE
             t9PinyinPad?.visibility = View.GONE
+            evenSymbolPad?.visibility = View.GONE
             viewLetters.visibility = View.VISIBLE
             return
         }
@@ -6199,6 +6239,17 @@ class PinyinKeyboardView @JvmOverloads constructor(
             val pad = ensureDigitNumpad()
             styleNineKeyPads()
             viewLetters.visibility = View.GONE
+            t9PinyinPad?.visibility = View.GONE
+            evenSymbolPad?.visibility = View.GONE
+            pad.visibility = View.VISIBLE
+            return
+        }
+        if (layer == LAYER_SYMBOL && prefs.symbolGridEven) {
+            val pad = ensureEvenSymbolPad()
+            styleNineKeyPads()
+            pad.renderGroup(currentSymbolGroup(), symbolPageInGroup)
+            viewLetters.visibility = View.GONE
+            digitNumpad?.visibility = View.GONE
             t9PinyinPad?.visibility = View.GONE
             pad.visibility = View.VISIBLE
             return
@@ -6209,11 +6260,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
             if (composing.isEmpty()) pad.updateSidebar(true, emptyList(), emptyList())
             viewLetters.visibility = View.GONE
             digitNumpad?.visibility = View.GONE
+            evenSymbolPad?.visibility = View.GONE
             pad.visibility = View.VISIBLE
             return
         }
         digitNumpad?.visibility = View.GONE
         t9PinyinPad?.visibility = View.GONE
+        evenSymbolPad?.visibility = View.GONE
         viewLetters.visibility = View.VISIBLE
     }
 
@@ -6557,6 +6610,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         removeCallbacks(backgroundsLogTask)
         removeCallbacks(syncT9ColumnsTask)
         stopVoiceHoldFeedback()
+        evenSymbolPad?.stopBackgroundWork()
         // 待揭示的面板请求同理（BUG.md L-1320）：键盘视图被换掉后还去揭示，操作的是旧树，
         // 而且会把 contentArea 的高度改到没人看的视图上
         cancelPendingPanelReveal()
@@ -6580,6 +6634,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         backspaceTapCount = 0
         digitNumpad?.stopBackspaceRepeat()
         t9PinyinPad?.stopBackspaceRepeat()
+        evenSymbolPad?.stopBackgroundWork()
         // 按下态也要复位：清理点里的「键盘收起」不保证收到 ACTION_CANCEL（那条路径才会关掉它），
         // 不复位的话退格键会停在按下外观，直到用户再点它一次
         btnBackspace.isPressed = false

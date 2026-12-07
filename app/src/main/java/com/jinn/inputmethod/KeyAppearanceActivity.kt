@@ -431,6 +431,26 @@ class KeyAppearanceActivity : Activity() {
             Diagnostics.i(TAG, "数字行: ${if (checked) "开启" else "关闭"}")
             JinnIme.onKeyAppearanceChanged()
         }
+
+        findViewById<Switch>(R.id.switch_ignore_system_insets).apply {
+            text = TEXT_IGNORE_SYSTEM_INSETS
+            isChecked = prefs.ignoreSystemInsets
+            setOnCheckedChangeListener { _, checked ->
+                prefs.ignoreSystemInsets = checked
+                Diagnostics.i(TAG, "面板下沉置底: ${if (checked) "开启" else "关闭"}")
+                JinnIme.onKeyAppearanceChanged()
+            }
+        }
+
+        findViewById<Switch>(R.id.switch_symbol_grid_even).apply {
+            text = TEXT_SYMBOL_GRID_EVEN
+            isChecked = prefs.symbolGridEven
+            setOnCheckedChangeListener { _, checked ->
+                prefs.symbolGridEven = checked
+                Diagnostics.i(TAG, "符号面板均分: ${if (checked) "开启" else "关闭"}")
+                JinnIme.onKeyAppearanceChanged()
+            }
+        }
     }
 
     /**
@@ -728,6 +748,8 @@ class KeyAppearanceActivity : Activity() {
          * 不拿设置键名 `number_row_enabled` 当文案，否则设置页直接显示键名。
          */
         const val TEXT_NUMBER_ROW_TITLE = "加一行数字键"
+        const val TEXT_IGNORE_SYSTEM_INSETS = "面板下沉置底"
+        const val TEXT_SYMBOL_GRID_EVEN = "符号面板均分"
 
     /** 「键高」行的标题（同上：代码下发，见 [TEXT_SPACING_TITLE] 的说明） */
     const val TEXT_KEY_HEIGHT_TITLE = "按钮键高"

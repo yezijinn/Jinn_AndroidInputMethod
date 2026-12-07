@@ -1816,13 +1816,14 @@ class JinnIme : InputMethodService() {
         val w = window?.window ?: return
         val ctx = ctxOverride ?: pinyinKeyboard?.context ?: ThemeManager.themedContext(this, prefs)
         val isDark = ThemeManager.paletteIsDark(ctx)
-        val navColor = if (floatingActive) {
+        val sinkBottom = prefs.ignoreSystemInsets && !floatingActive
+        val skin = ThemeManager.keyboardSkin(prefs, isDark)
+        val basePlate = skin.plate ?: ctx.getColor(R.color.kb_bg)
+        val navColor = if (floatingActive || sinkBottom) {
             Color.TRANSPARENT
         } else {
             val percent = prefs.keyTransparencyPercent
             val plateAlpha = KeyTransparency.plateAlpha(percent)
-            val skin = ThemeManager.keyboardSkin(prefs, isDark)
-            val basePlate = skin.plate ?: ctx.getColor(R.color.kb_bg)
             if (plateAlpha <= 0f) {
                 Color.TRANSPARENT
             } else {
@@ -1837,13 +1838,27 @@ class JinnIme : InputMethodService() {
             // 系统默认给非不透明导航栏叠一层对比度纱罩，会把透明/半透明底压灰，关掉
             w.isNavigationBarContrastEnforced = false
         }
-        val isLightBg = if (Color.alpha(navColor) == 0) {
+        val iconRefColor = if (sinkBottom) basePlate else navColor
+        val isLightBg = if (Color.alpha(iconRefColor) == 0) {
             !isDark
         } else {
-            val lum = 0.299 * Color.red(navColor) + 0.587 * Color.green(navColor) + 0.114 * Color.blue(navColor)
+            val lum = 0.299 * Color.red(iconRefColor) + 0.587 * Color.green(iconRefColor) + 0.114 * Color.blue(iconRefColor)
             lum > 140.0
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(!sinkBottom)
+            if (sinkBottom) {
+                w.decorView.setOnApplyWindowInsetsListener { v, insets ->
+                    val stripped = android.view.WindowInsets.Builder(insets)
+                        .setInsets(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.NONE)
+                        .setInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.NONE)
+                        .build()
+                    v.onApplyWindowInsets(stripped)
+                }
+            } else {
+                w.decorView.setOnApplyWindowInsetsListener(null)
+            }
+            w.decorView.requestApplyInsets()
             w.insetsController?.setSystemBarsAppearance(
                 if (isLightBg) android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
                 android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
@@ -1852,7 +1867,13 @@ class JinnIme : InputMethodService() {
             @Suppress("DEPRECATION")
             val decor = w.decorView
             @Suppress("DEPRECATION")
-            val vis = decor.systemUiVisibility
+            var vis = decor.systemUiVisibility
+            @Suppress("DEPRECATION")
+            vis = if (sinkBottom) {
+                vis or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            } else {
+                vis and (View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE).inv()
+            }
             @Suppress("DEPRECATION")
             decor.systemUiVisibility = if (isLightBg) {
                 vis or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -1862,7 +1883,7 @@ class JinnIme : InputMethodService() {
         }
         Diagnostics.i(
             TAG,
-            "导航栏: navigationBarColor=${String.format(java.util.Locale.US, "#%08X", w.navigationBarColor)} lightIcons=$isLightBg",
+            "导航栏: sinkBottom=$sinkBottom navigationBarColor=${String.format(java.util.Locale.US, "#%08X", w.navigationBarColor)} lightIcons=$isLightBg",
         )
     }
 
