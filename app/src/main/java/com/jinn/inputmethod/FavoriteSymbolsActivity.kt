@@ -182,7 +182,7 @@ class FavoriteSymbolsActivity : Activity() {
 
         // ── 符号面板 · 「收藏」分组 ──
         const val TEXT_FAVORITE_SECTION = "符号面板 · 「收藏」分组"
-        const val TEXT_FAVORITE_HINT = "仅用于底栏【符号】面板的「收藏」分组：每页最多 26 个，满了自动开新页，点右上角 × 删除"
+        const val TEXT_FAVORITE_HINT = "每页满了自动开新页，点右上角×删除"
 
         /** 跨重建保存的对话框输入（BUG.md L-1136） */
         private const val STATE_ADD_TEXT = "favorite_add_text"
