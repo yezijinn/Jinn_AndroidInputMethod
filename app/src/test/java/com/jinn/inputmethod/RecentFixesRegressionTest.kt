@@ -4593,7 +4593,8 @@ class RecentFixesRegressionTest {
             "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_bottom_height", "seek_candidate_spacing",
             "seek_candidate_text_size", "seek_pinyin_text_size", "seek_pinyin_line_gap", "seek_key_transparency",
             "switch_letter_uppercase", "switch_key_hint", "switch_pinyin_quanpin",
-            "switch_longpress_lower_uppercase", "switch_caps_oneshot", "switch_number_row",
+            "switch_longpress_lower_uppercase", "switch_ignore_system_insets", "switch_symbol_grid_even",
+            "switch_caps_oneshot", "switch_number_row",
             "spinner_candidate_rows", "spinner_theme",
         )
         val writeBackEls = Regex("""<(SeekBar|Switch|com\.jinn\.inputmethod\.UserAwareSpinner)\b[\s\S]*?/>""")
@@ -9397,6 +9398,16 @@ class RecentFixesRegressionTest {
         val prefsCode = codeOf("Prefs.kt")
         assertTrue("导出必须带条件守卫 KEY_T9_SIDE_SYMBOLS", "if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)" in prefsCode)
         assertTrue("导入必须支持 KEY_T9_SIDE_SYMBOLS 的 KIND_NULL 删键", "KEY_T9_SIDE_SYMBOLS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL)" in prefsCode)
+
+        // 面板下沉置底 & 符号面板均分（3×8 普通 / 4×5 变量）
+        val varGroup = SYMBOL_GROUPS.first { it.label == "变量" }
+        assertEquals("变量分组均分应为 4×5（1 页 19 项 + 删除键）", 1, EvenSymbolGrid.pageCount(varGroup))
+        assertEquals(19, EvenSymbolGrid.pageItems(varGroup, 0).size)
+        val fullGroup = SYMBOL_GROUPS.first { it.label == "全角" }
+        assertEquals(23, EvenSymbolGrid.pageItems(fullGroup, 0).size)
+        assertTrue("下沉置底必须通过 setDecorFitsSystemWindows 控制边衬区", "setDecorFitsSystemWindows(!sinkBottom)" in ime)
+        val evenSrc = codeOf("EvenSymbolPadView.kt")
+        assertTrue("变量刷新定时器必须在隐藏与卸载时撤销", "uiHandler.removeCallbacks(varTickRunnable)" in evenSrc && "stopBackgroundWork()" in blockAfter(evenSrc, "override fun onDetachedFromWindow()"))
     }
 
     /** 本地完全离线语音模型自动探测（流式/离线多家族开源模型与 int8 优先）。 */

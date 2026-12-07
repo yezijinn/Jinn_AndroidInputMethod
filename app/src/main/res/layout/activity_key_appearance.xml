@@ -483,6 +483,35 @@
                     android:saveEnabled="false" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <Switch
+                    android:id="@+id/switch_ignore_system_insets"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="40dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:saveEnabled="false" />
+
+                <Switch
+                    android:id="@+id/switch_symbol_grid_even"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:minHeight="40dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:saveEnabled="false" />
+            </LinearLayout>
+
             <!-- 第 3 行 大写键不锁定 / 加一行数字键（左侧那键 2026-10-17 加入、2026-10-18 上移一行，
                  右列 2026-10-21 与「小写长按变大」对调后换成数字行）；
                  第 4 行 候选词的行数 / 界面明暗切换。

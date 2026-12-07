@@ -122,7 +122,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-04 起 133 → 136：新增本地离线语音模型 3 键（模型 ID / 线程数 / 语种提示）
         // 2026-12-05 起 136 → 137：新增底栏高度 1 键（bottom_height_dp）
         // 2026-12-06 起 137 → 138：新增 9 键拼音左右符号 1 键（t9_side_symbols）
-        assertEquals("提取到的键常量应是 138 个（改键数请同步本断言）", 138, keyConstants.size)
+        // 2026-12-07 起 138 → 140：新增面板下沉置底（ignore_system_insets）、符号面板均分（symbol_grid_even）
+        assertEquals("提取到的键常量应是 140 个（改键数请同步本断言）", 140, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -168,6 +169,8 @@ class PrefsBackupCoverageTest {
             "KEY_SHOW_KEY_HINT" to "asBool(v)",
             "KEY_SHOW_QUANPIN" to "asBool(v)",
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
+            "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
+            "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
             "KEY_USER_LEARNING" to "asBool(v)",
             "KEY_USER_PHRASE_ENABLED" to "asBool(v)",
             "KEY_RARE_TIER2" to "asBool(v)",
@@ -251,6 +254,8 @@ class PrefsBackupCoverageTest {
             "KEY_KEY_LETTER_UPPERCASE" to "asBool(v)",
             // 数字行开关（26 键区第一行字母之上那排 1234567890，默认关）
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
+            "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
+            "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
             // KEY_NUMBER_ROW_LABELS 走归一分支，与 KEY_FAVORITE_SYMBOLS 同款单列在下面，
             //   不进本表（本表的判据是 `-> asXxx(v)` 形态）
             // 大写仅一次 / 长按小写转大写：外观页两个开关
@@ -645,6 +650,8 @@ class PrefsBackupCoverageTest {
             "KEY_SHOW_QUANPIN" to "show_quanpin",
             "KEY_KEY_LETTER_UPPERCASE" to "key_letter_uppercase",
             "KEY_NUMBER_ROW_ENABLED" to "number_row_enabled",
+            "KEY_IGNORE_SYSTEM_INSETS" to "ignore_system_insets",
+            "KEY_SYMBOL_GRID_EVEN" to "symbol_grid_even",
             "KEY_NUMBER_ROW_LABELS" to "number_row_labels",
             "KEY_T9_SIDE_SYMBOLS" to "t9_side_symbols",
             "KEY_CAPS_ONE_SHOT" to "caps_one_shot",
