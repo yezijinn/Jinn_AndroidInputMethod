@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.LruCache
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -82,7 +83,52 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
     private val title = TextView(context)
     private val status = TextView(context)
     private val grid = LinearLayout(context)
-    private val scroll = ScrollView(context)
+    private val scroll = object : ScrollView(context) {
+        private var swipeStartX = 0f
+        private var swipeStartY = 0f
+        private var swipeTriggered = false
+        private val swipeThresholdPx = dp(28).toFloat()
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = ev.rawX
+                    swipeStartY = ev.rawY
+                    swipeTriggered = false
+                }
+                MotionEvent.ACTION_MOVE -> if (!swipeTriggered) {
+                    val dx = ev.rawX - swipeStartX
+                    val dy = ev.rawY - swipeStartY
+                    if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
+                        swipeTriggered = true
+                        stepPage(if (dx < 0) 1 else -1)
+                        return true
+                    }
+                }
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = ev.rawX
+                    swipeStartY = ev.rawY
+                    swipeTriggered = false
+                }
+                MotionEvent.ACTION_MOVE -> if (!swipeTriggered) {
+                    val dx = ev.rawX - swipeStartX
+                    val dy = ev.rawY - swipeStartY
+                    if (kotlin.math.abs(dx) >= swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f) {
+                        swipeTriggered = true
+                        stepPage(if (dx < 0) 1 else -1)
+                        return true
+                    }
+                }
+            }
+            return super.onTouchEvent(ev) || swipeTriggered
+        }
+    }
 
     /** 本面板全部按钮：换肤 / 改透明度后统一重设文字与键面 */
     private val buttons = mutableListOf<TextView>()

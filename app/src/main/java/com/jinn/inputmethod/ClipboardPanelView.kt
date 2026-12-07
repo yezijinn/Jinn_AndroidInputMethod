@@ -384,6 +384,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         for (cell in cells) {
             topRow.addView(cell, LinearLayout.LayoutParams(0, dp(36), 1f))
         }
+        applyTabFaces()
         addView(topRow, lp())
 
         // ── 列表（占据面板主要空间，可滚动） ──
@@ -1303,8 +1304,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             } else {
                 skinColor(context, skin.functionFill, R.color.key_bg)
             }
+            val corner = if (isTopBarButton(b)) 0f else KEY_FACE_CORNER_DP
             b.background = buildKeyFaceBackground(
-                context, if (selected) 1f else surfaceAlpha, KEY_FACE_CORNER_DP, base, faceRipple(base),
+                context, if (selected) 1f else surfaceAlpha, corner, base, faceRipple(base),
             )
         }
     }
@@ -1315,6 +1317,16 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
      */
     private fun faceRipple(base: Int): Int =
         if (skin.isToken) context.getColor(R.color.key_ripple) else KeyboardSkins.rippleOn(base)
+
+    private fun isTopBarButton(b: TextView): Boolean =
+        b === btnCategoryAll ||
+            b === btnCategoryUrl ||
+            b === btnCategoryNumber ||
+            b === btnCategoryImage ||
+            b === btnCategoryFavorite ||
+            b === btnSearch ||
+            b === btnLayout ||
+            b === btnClear
 
     /** [b] 是否为「当前选中分类」的按钮（搜索 / 布局 / 清空等非分类按钮恒为 false） */
     private fun isSelectedCategoryButton(b: TextView): Boolean {

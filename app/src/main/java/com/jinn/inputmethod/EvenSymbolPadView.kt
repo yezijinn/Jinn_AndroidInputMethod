@@ -90,6 +90,7 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
     private var displayText = ""
     private var textColor = Color.BLACK
     private var insetPx = 0
+    private var uniformTextSizePx = 0f
 
     init {
         isClickable = true
@@ -108,6 +109,12 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
         this.insetPx = insetPx
         contentDescription = desc
         if (changed) invalidate()
+    }
+
+    fun setUniformTextSizePx(sizePx: Float) {
+        if (uniformTextSizePx == sizePx) return
+        uniformTextSizePx = sizePx
+        invalidate()
     }
 
     fun updateText(text: String) {
@@ -139,7 +146,8 @@ internal class EvenSymbolCellView(context: Context) : View(context) {
 
         textPaint.typeface = Typeface.DEFAULT
         textPaint.color = textColor
-        fitSize(textPaint, displayText, maxW, 17f * density, 5.5f * density)
+        val maxSize = if (uniformTextSizePx > 0f) uniformTextSizePx else 17f * density
+        fitSize(textPaint, displayText, maxW, maxSize, 5.5f * density)
         val drawn = if (textPaint.measureText(displayText) > maxW) {
             TextUtils.ellipsize(displayText, textPaint, maxW, TextUtils.TruncateAt.END).toString()
         } else {
@@ -179,6 +187,8 @@ internal class EvenSymbolPadView(
     private var currentPage = 0
     private var currentVariableMode = false
     private val variableCellTokens = ArrayList<Pair<EvenSymbolCellView, String>>()
+    private val normalCells = ArrayList<Pair<EvenSymbolCellView, String>>()
+    private val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
     private var swipeStartX = 0f
     private var swipeStartY = 0f
@@ -273,12 +283,20 @@ internal class EvenSymbolPadView(
         stopBackspace = null
         removeAllViews()
         variableCellTokens.clear()
+        normalCells.clear()
 
         val isVar = EvenSymbolGrid.isVariableGroup(group)
         val rows = if (isVar) EvenSymbolGrid.VAR_ROWS else EvenSymbolGrid.NORMAL_ROWS
         val cols = if (isVar) EvenSymbolGrid.VAR_COLS else EvenSymbolGrid.NORMAL_COLS
-        val items = EvenSymbolGrid.pageItems(group, pageIndex)
+        val rawItems = EvenSymbolGrid.pageItems(group, pageIndex)
         val now = if (isVar) LocalDateTime.now() else null
+        val items = if (isVar && now != null) {
+            measurePaint.typeface = Typeface.DEFAULT
+            measurePaint.textSize = 17f * resources.displayMetrics.density
+            rawItems.sortedBy { measurePaint.measureText(DynamicSymbols.expand(it, now)) }
+        } else {
+            rawItems
+        }
         val totalSlots = rows * cols
 
         for (r in 0 until rows) {
@@ -322,6 +340,8 @@ internal class EvenSymbolPadView(
                         }
                         if (isVar) {
                             variableCellTokens.add(cell to raw)
+                        } else {
+                            normalCells.add(cell to shown)
                         }
                     } else {
                         cell.isClickable = false
@@ -332,6 +352,37 @@ internal class EvenSymbolPadView(
                 }
             }
             addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        if (!isVar && width > 0 && height > 0) {
+            applyUniformNormalFontSize()
+        }
+    }
+
+    private fun applyUniformNormalFontSize() {
+        if (currentVariableMode || normalCells.isEmpty() || width <= 0 || height <= 0) return
+        val density = resources.displayMetrics.density
+        val cellW = (width - paddingLeft - paddingRight).toFloat() / EvenSymbolGrid.NORMAL_COLS
+        val cellH = height.toFloat() / EvenSymbolGrid.NORMAL_ROWS
+        val maxW = (cellW - (4f * density + curInsetPx) * 2f).coerceAtLeast(4f)
+        val maxH = (cellH - (3f * density + curInsetPx) * 2f).coerceAtLeast(4f)
+        val upper = minOf(maxH * 0.72f, 26f * density)
+        val lower = 8f * density
+        measurePaint.typeface = Typeface.DEFAULT
+        var size = upper
+        while (size > lower) {
+            measurePaint.textSize = size
+            if (normalCells.all { (_, txt) -> measurePaint.measureText(txt) <= maxW }) break
+            size = (size - 1f).coerceAtLeast(lower)
+        }
+        for ((cell, _) in normalCells) {
+            cell.setUniformTextSizePx(size)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (!currentVariableMode && w > 0 && h > 0) {
+            applyUniformNormalFontSize()
         }
     }
 
