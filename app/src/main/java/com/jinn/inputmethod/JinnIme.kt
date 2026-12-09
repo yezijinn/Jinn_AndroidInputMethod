@@ -4266,7 +4266,10 @@ class JinnIme : InputMethodService() {
         // 判据收敛在 [ClipboardThumbLoader.shouldReleaseForTrim]：同一套白名单还要给
         // 「本服务不在、只有历史页活着」那条路径用（见该文件里的进程级 ComponentCallbacks2），
         // 两处各写一份就会在下次改档位时只改一处、留下一半按旧口径释放
-        if (ClipboardThumbLoader.shouldReleaseForTrim(level)) ClipboardThumbLoader.releaseMemory()
+        if (ClipboardThumbLoader.shouldReleaseForTrim(level)) {
+            ClipboardThumbLoader.releaseMemory()
+            (asr as? LocalAsrClient)?.releaseIfIdle()
+        }
     }
 
     /** 比我方进程更早的「已无回旋余地」信号：与 [onTrimMemory] 的 COMPLETE 档同款处理 */

@@ -103,6 +103,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
          */
         fun onVoiceHoldStart(): Boolean = false
 
+        /** 工具栏「说话」由按住转为点按连续录音态 */
+        fun onVoiceTapModeEntered() {}
+
         /** 长按录音中上滑跨过取消阈值（true = 已武装取消，松手丢弃本次结果） */
         fun onVoiceHoldUpdate(cancelArmed: Boolean) = Unit
 
@@ -844,6 +847,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 这里只决定「这次 MOVE / UP 要不要转发成语音手势」。
      */
     private var voiceHoldActive = false
+    private var speakTapMode = false
 
     /** 长按起点（rawY）与是否已跨过取消阈值；rawY 用屏幕坐标，不受键盘自身位移影响 */
     private var voiceHoldDownRawY = 0f
@@ -4795,6 +4799,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     fun cancelVoiceHold() {
         if (!voiceHoldActive && !voiceHoldCancelArmed) return
         voiceHoldActive = false
+        speakTapMode = false
         voiceHoldCancelArmed = false
         updateSpaceHint()
         stopVoiceHoldFeedback()
@@ -5176,36 +5181,40 @@ class PinyinKeyboardView @JvmOverloads constructor(
         } else {
             translateButtonBox = null
         }
-        if (prefs.toolbarHideEnabled) {
-            viewCandidateList.addView(buildFunctionButton(
-                label = "收起",
-                hint = "键盘",
-                onClick = { listener?.onHideKeyboard() },
-            ))
-        }
         if (prefs.toolbarSpeakEnabled) {
             val speakBtn = buildFunctionButton(
                 label = "说话",
                 hint = "按住",
                 onClick = {},
             )
+            var speakDownAt = 0L
+            var speakStoppingTap = false
             speakBtn.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        v.isPressed = true
+                        if (voiceHoldActive && speakTapMode) {
+                            speakStoppingTap = true
+                            speakTapMode = false
+                            endVoiceHold(cancelled = false)
+                            return@setOnTouchListener true
+                        }
+                        speakStoppingTap = false
+                        speakDownAt = SystemClock.uptimeMillis()
                         voiceHoldDownRawY = event.rawY
                         cancelVoiceHold()
                         listener?.onVoicePrepare()
-                        v.isPressed = true
                         if (listener?.canVoice() == true && listener?.onVoiceHoldStart() == true) {
                             voiceHoldActive = true
                             voiceHoldCancelArmed = false
+                            speakTapMode = false
                             KeyFeedback.fire(TapSound.G_CONFIRM)
                             startVoiceHoldFeedback()
                         }
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (voiceHoldActive) {
+                        if (voiceHoldActive && !speakTapMode && !speakStoppingTap) {
                             val armed = voiceHoldDownRawY - event.rawY > voiceCancelSlidePx()
                             if (armed != voiceHoldCancelArmed) {
                                 voiceHoldCancelArmed = armed
@@ -5218,18 +5227,41 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     }
                     MotionEvent.ACTION_UP -> {
                         v.isPressed = false
-                        if (voiceHoldActive) endVoiceHold(cancelled = voiceHoldCancelArmed)
+                        if (speakStoppingTap) {
+                            speakStoppingTap = false
+                            return@setOnTouchListener true
+                        }
+                        if (voiceHoldActive) {
+                            val heldMs = SystemClock.uptimeMillis() - speakDownAt
+                            if (heldMs < 350L && !voiceHoldCancelArmed) {
+                                speakTapMode = true
+                                listener?.onVoiceTapModeEntered()
+                            } else {
+                                speakTapMode = false
+                                endVoiceHold(cancelled = voiceHoldCancelArmed)
+                            }
+                        }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         v.isPressed = false
-                        if (voiceHoldActive) endVoiceHold(cancelled = true)
+                        speakStoppingTap = false
+                        if (voiceHoldActive && !speakTapMode) {
+                            endVoiceHold(cancelled = true)
+                        }
                         true
                     }
                     else -> false
                 }
             }
             viewCandidateList.addView(speakBtn)
+        }
+        if (prefs.toolbarHideEnabled) {
+            viewCandidateList.addView(buildFunctionButton(
+                label = "收起",
+                hint = "键盘",
+                onClick = { listener?.onHideKeyboard() },
+            ))
         }
         // 8 键（图库 + 翻译同开）时按钮会被压到标签放不下：weight 均分下 360dp 屏每键内容区
         // 只剩 25dp，而 13sp 的两个汉字约 26dp；容器宽度是 match_parent，横向滚动条这时不介入

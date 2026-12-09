@@ -159,6 +159,7 @@ class MicRecorder(
 
         val buffer = ShortArray(CHUNK_SAMPLES)
         var silenceMs = 0L
+        var recordedMs = 0L
         var silenceFired = false
         var chunkCount = 0L
         while (running) {
@@ -177,10 +178,11 @@ class MicRecorder(
                 }
                 val raw = rmsRaw(buffer, count)
                 onLevel((raw * LEVEL_GAIN).toFloat().coerceIn(0f, 1f))
-                // 本地 VAD：长段静音回调一次，由 IME 决定是否自动收尾以减少无效上传
+                // 本地 VAD：长段静音回调一次，由 IME 决定是否自动收尾以减少无效上传（前 800ms 不触发）
+                recordedMs += CHUNK_MS
                 if (raw < SILENCE_RMS) {
                     silenceMs += CHUNK_MS
-                    if (silenceMs >= SILENCE_TIMEOUT_MS && !silenceFired) {
+                    if (recordedMs >= 800L && silenceMs >= SILENCE_TIMEOUT_MS && !silenceFired) {
                         silenceFired = true
                         onSilence?.invoke()
                         Diagnostics.w(TAG, "VAD: 连续静音 $silenceMs ms 触发 onSilence")
