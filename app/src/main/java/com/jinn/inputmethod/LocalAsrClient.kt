@@ -312,6 +312,13 @@ class LocalAsrClient(
         main.removeCallbacks(idleRunnable)
     }
 
+    fun releaseIfIdle() {
+        if (taskId == null && acceptingTask == null && state != LinkState.OFFLINE) {
+            Diagnostics.i(TAG, "系统内存紧张且当前空闲，卸载离线语音模型")
+            close()
+        }
+    }
+
     private fun onIdleCloseDue() {
         if (taskId != null || acceptingTask != null) return
         if (state != LinkState.ONLINE) return
