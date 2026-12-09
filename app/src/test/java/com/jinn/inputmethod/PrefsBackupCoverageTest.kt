@@ -124,7 +124,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-06 起 137 → 138：新增 9 键拼音左右符号 1 键（t9_side_symbols）
         // 2026-12-07 起 138 → 140：新增面板下沉置底（ignore_system_insets）、符号面板均分（symbol_grid_even）
         // 2026-12-07 起 140 → 141：新增增高鞋垫 1 键（bottom_inset_dp）
-        assertEquals("提取到的键常量应是 141 个（改键数请同步本断言）", 141, keyConstants.size)
+        // 2026-12-09 起 141 → 145：新增工具栏 4 个显隐开关（方向 / 全选 / 收起 / 说话）
+        assertEquals("提取到的键常量应是 145 个（改键数请同步本断言）", 145, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -172,6 +173,10 @@ class PrefsBackupCoverageTest {
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
             "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
             "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
+            "KEY_TOOLBAR_DIRECTION" to "asBool(v)",
+            "KEY_TOOLBAR_SELECT_ALL" to "asBool(v)",
+            "KEY_TOOLBAR_HIDE" to "asBool(v)",
+            "KEY_TOOLBAR_SPEAK" to "asBool(v)",
             "KEY_USER_LEARNING" to "asBool(v)",
             "KEY_USER_PHRASE_ENABLED" to "asBool(v)",
             "KEY_RARE_TIER2" to "asBool(v)",
@@ -258,6 +263,10 @@ class PrefsBackupCoverageTest {
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
             "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
             "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
+            "KEY_TOOLBAR_DIRECTION" to "asBool(v)",
+            "KEY_TOOLBAR_SELECT_ALL" to "asBool(v)",
+            "KEY_TOOLBAR_HIDE" to "asBool(v)",
+            "KEY_TOOLBAR_SPEAK" to "asBool(v)",
             // KEY_NUMBER_ROW_LABELS 走归一分支，与 KEY_FAVORITE_SYMBOLS 同款单列在下面，
             //   不进本表（本表的判据是 `-> asXxx(v)` 形态）
             // 大写仅一次 / 长按小写转大写：外观页两个开关
