@@ -4983,6 +4983,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
         append(if (galleryActive) 'G' else '-')
         append(if (prefs.translateEnabled) 'T' else '-')
         append(if (translateInFlight) 'F' else '-')
+        append(if (prefs.toolbarDirectionEnabled) 'D' else '-')
+        append(if (prefs.toolbarSelectAllEnabled) 'L' else '-')
+        append(if (prefs.toolbarHideEnabled) 'H' else '-')
+        append(if (prefs.toolbarSpeakEnabled) 'V' else '-')
         append('|').append(skin.id)
         append('|').append(keyFaceAlpha)
         append('|').append(reuseBlockMinPx())
@@ -5077,21 +5081,27 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 }
             },
         ))
-        directionButtonBox = buildFunctionButton(
-            label = "方向",
-            hint = "控制",
-            onClick = {
-                if (directionPanelVisible) hideDirectionPanel() else showDirectionPanel()
-            },
-        )
-        viewCandidateList.addView(directionButtonBox)
-        // 面板可能是重建的（候选栏刷新），而方向面板状态仍为激活，立即同步一次文案
-        refreshDirectionButton()
-        viewCandidateList.addView(buildFunctionButton(
-            label = "全选",
-            hint = "文本",
-            onClick = { listener?.onSelectAll() },
-        ))
+        if (prefs.toolbarDirectionEnabled) {
+            directionButtonBox = buildFunctionButton(
+                label = "方向",
+                hint = "控制",
+                onClick = {
+                    if (directionPanelVisible) hideDirectionPanel() else showDirectionPanel()
+                },
+            )
+            viewCandidateList.addView(directionButtonBox)
+            // 面板可能是重建的（候选栏刷新），而方向面板状态仍为激活，立即同步一次文案
+            refreshDirectionButton()
+        } else {
+            directionButtonBox = null
+        }
+        if (prefs.toolbarSelectAllEnabled) {
+            viewCandidateList.addView(buildFunctionButton(
+                label = "全选",
+                hint = "文本",
+                onClick = { listener?.onSelectAll() },
+            ))
+        }
         viewCandidateList.addView(buildFunctionButton(
             label = "复制",
             hint = "编辑",
@@ -5166,11 +5176,61 @@ class PinyinKeyboardView @JvmOverloads constructor(
         } else {
             translateButtonBox = null
         }
-        viewCandidateList.addView(buildFunctionButton(
-            label = "收起",
-            hint = "键盘",
-            onClick = { listener?.onHideKeyboard() },
-        ))
+        if (prefs.toolbarHideEnabled) {
+            viewCandidateList.addView(buildFunctionButton(
+                label = "收起",
+                hint = "键盘",
+                onClick = { listener?.onHideKeyboard() },
+            ))
+        }
+        if (prefs.toolbarSpeakEnabled) {
+            val speakBtn = buildFunctionButton(
+                label = "说话",
+                hint = "按住",
+                onClick = {},
+            )
+            speakBtn.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        voiceHoldDownRawY = event.rawY
+                        cancelVoiceHold()
+                        listener?.onVoicePrepare()
+                        v.isPressed = true
+                        if (listener?.canVoice() == true && listener?.onVoiceHoldStart() == true) {
+                            voiceHoldActive = true
+                            voiceHoldCancelArmed = false
+                            KeyFeedback.fire(TapSound.G_CONFIRM)
+                            startVoiceHoldFeedback()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (voiceHoldActive) {
+                            val armed = voiceHoldDownRawY - event.rawY > voiceCancelSlidePx()
+                            if (armed != voiceHoldCancelArmed) {
+                                voiceHoldCancelArmed = armed
+                                updateSpaceHint()
+                                updateVoiceHoldFeedback()
+                                listener?.onVoiceHoldUpdate(armed)
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.isPressed = false
+                        if (voiceHoldActive) endVoiceHold(cancelled = voiceHoldCancelArmed)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.isPressed = false
+                        if (voiceHoldActive) endVoiceHold(cancelled = true)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            viewCandidateList.addView(speakBtn)
+        }
         // 8 键（图库 + 翻译同开）时按钮会被压到标签放不下：weight 均分下 360dp 屏每键内容区
         // 只剩 25dp，而 13sp 的两个汉字约 26dp；容器宽度是 match_parent，横向滚动条这时不介入
         // （L-1010）。内边距从 8dp 收到 4dp，320dp 屏也能给到 28dp。

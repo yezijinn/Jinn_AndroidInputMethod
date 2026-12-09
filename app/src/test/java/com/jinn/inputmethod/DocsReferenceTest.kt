@@ -879,10 +879,10 @@ class DocsReferenceTest {
             4,
             labels.indexOf("粘贴"),
         )
-        assertEquals("「收起」必须恒为最右端（用户 2026-09-30 指定）：$labels", "收起", labels.last())
+        assertEquals("「说话」必须位于功能面板最右端：$labels", "说话", labels.last())
         assertTrue(
-            "面板按钮数只允许 6/7/8 三态（5 个常驻 + 图库? + 翻译? + 收起），实际 ${labels.size}：$labels",
-            labels.size in 6..8,
+            "面板按钮数只允许 6..9 态（5 个常驻 + 图库? + 翻译? + 收起 + 说话），实际 ${labels.size}：$labels",
+            labels.size in 6..9,
         )
         // 两个条件键的开关：自动化要算键数只能靠这两处，换判据等于换合同
         assertTrue("「图库」键的存在条件必须是宿主声明（if (hostImageCapable)）", "if (hostImageCapable)" in body)

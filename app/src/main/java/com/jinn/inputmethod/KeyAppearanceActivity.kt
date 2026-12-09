@@ -357,6 +357,31 @@ class KeyAppearanceActivity : Activity() {
             }
         })
 
+        bindToolbarToggle(
+            R.id.btn_toolbar_direction,
+            TEXT_TOOLBAR_DIRECTION,
+            { prefs.toolbarDirectionEnabled },
+            { prefs.toolbarDirectionEnabled = it },
+        )
+        bindToolbarToggle(
+            R.id.btn_toolbar_select_all,
+            TEXT_TOOLBAR_SELECT_ALL,
+            { prefs.toolbarSelectAllEnabled },
+            { prefs.toolbarSelectAllEnabled = it },
+        )
+        bindToolbarToggle(
+            R.id.btn_toolbar_hide,
+            TEXT_TOOLBAR_HIDE,
+            { prefs.toolbarHideEnabled },
+            { prefs.toolbarHideEnabled = it },
+        )
+        bindToolbarToggle(
+            R.id.btn_toolbar_speak,
+            TEXT_TOOLBAR_SPEAK,
+            { prefs.toolbarSpeakEnabled },
+            { prefs.toolbarSpeakEnabled = it },
+        )
+
         // 26 键常显大写：只改键面字形（拼音模式），不改上屏；文案同样走代码下发。
         // 开关在切换瞬间落盘并即时刷键盘 —— 与滑杆同一套即时生效口径（JinnIme.onKeyAppearanceChanged）。
         val switchLetterUpper = findViewById<Switch>(R.id.switch_letter_uppercase)
@@ -736,6 +761,34 @@ class KeyAppearanceActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun bindToolbarToggle(
+        viewId: Int,
+        label: String,
+        read: () -> Boolean,
+        write: (Boolean) -> Unit,
+    ) {
+        val tv = findViewById<TextView>(viewId)
+        tv.text = label
+        tv.isClickable = true
+        tv.isFocusable = true
+        fun render(enabled: Boolean) {
+            tv.paintFlags = if (enabled) {
+                tv.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            } else {
+                tv.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+            }
+            tv.setTextColor(getColor(if (enabled) R.color.text_primary else R.color.text_secondary))
+        }
+        render(read())
+        tv.setOnClickListener {
+            val next = !read()
+            write(next)
+            render(next)
+            Diagnostics.i(TAG, "工具栏[$label]: ${if (next) "开启" else "关闭"}")
+            JinnIme.onKeyAppearanceChanged()
+        }
+    }
+
     private companion object {
         const val TAG = "KeyAppearance"
 
@@ -783,6 +836,11 @@ class KeyAppearanceActivity : Activity() {
 
     /** 「增高鞋垫」行的标题（面板最底部空白垫高行） */
     const val TEXT_BOTTOM_INSET_TITLE = "增高鞋垫"
+
+    const val TEXT_TOOLBAR_DIRECTION = "方向"
+    const val TEXT_TOOLBAR_SELECT_ALL = "全选"
+    const val TEXT_TOOLBAR_HIDE = "收起"
+    const val TEXT_TOOLBAR_SPEAK = "说话"
 
     /**
      * 「26 键常显大写」开关的标题与说明。
