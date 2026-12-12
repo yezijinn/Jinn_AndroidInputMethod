@@ -159,6 +159,10 @@ data class OfflineSenseVoiceModelConfig(
     var qnnConfig: QnnConfig = QnnConfig(),
 )
 
+data class KaldiModelConfig(
+    var modelDir: String = "",
+)
+
 data class OfflineModelConfig(
     var transducer: OfflineTransducerModelConfig = OfflineTransducerModelConfig(),
     var paraformer: OfflineParaformerModelConfig = OfflineParaformerModelConfig(),
@@ -178,6 +182,7 @@ data class OfflineModelConfig(
     var canary: OfflineCanaryModelConfig = OfflineCanaryModelConfig(),
     var cohereTranscribe: OfflineCohereTranscribeModelConfig = OfflineCohereTranscribeModelConfig(),
     var w2vBertCtc: OfflineW2vBertCtcModelConfig = OfflineW2vBertCtcModelConfig(),
+    var kaldi: KaldiModelConfig = KaldiModelConfig(),
     var teleSpeech: String = "",
     var numThreads: Int = 1,
     var debug: Boolean = false,
@@ -332,6 +337,7 @@ data class OnlineModelConfig(
     var zipformer2Ctc: OnlineZipformer2CtcModelConfig = OnlineZipformer2CtcModelConfig(),
     var neMoCtc: OnlineNeMoCtcModelConfig = OnlineNeMoCtcModelConfig(),
     var toneCtc: OnlineToneCtcModelConfig = OnlineToneCtcModelConfig(),
+    var kaldi: KaldiModelConfig = KaldiModelConfig(),
     var tokens: String = "",
     var numThreads: Int = 1,
     var debug: Boolean = false,

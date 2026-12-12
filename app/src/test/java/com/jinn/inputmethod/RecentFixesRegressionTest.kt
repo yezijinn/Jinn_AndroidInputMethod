@@ -9524,7 +9524,11 @@ class RecentFixesRegressionTest {
         assertTrue("离线提示缺少 LOCAL 分支", "VoiceBackend.LOCAL -> TEXT_LOCAL_OFFLINE" in ime)
         val proguard = TestSources.rawSource("proguard-rules.pro", "app/proguard-rules.pro")
         assertTrue("proguard-rules.pro 必须保留 Sherpa-ONNX JNI 类", "-keep class com.k2fsa.sherpa.onnx.** { *; }" in proguard)
-        // Sherpa-ONNX 2.0.3 AAR 的 libsherpa-onnx-jni.so 必查 OfflineModelConfig.w2vBertCtc，缺失会触发 JNI SIGABRT
+        // Sherpa-ONNX 2.0.3 AAR 的 libsherpa-onnx-jni.so 按名取配置字段，缺一个就 SIGABRT：
+        // 离线与在线模型配置都必须有 kaldi，离线还必须有 w2vBertCtc
+        val kaldiType = com.k2fsa.sherpa.onnx.KaldiModelConfig::class.java
+        assertEquals(kaldiType, com.k2fsa.sherpa.onnx.OfflineModelConfig::class.java.getDeclaredField("kaldi").type)
+        assertEquals(kaldiType, com.k2fsa.sherpa.onnx.OnlineModelConfig::class.java.getDeclaredField("kaldi").type)
         val w2vField = com.k2fsa.sherpa.onnx.OfflineModelConfig::class.java.getDeclaredField("w2vBertCtc")
         assertEquals(com.k2fsa.sherpa.onnx.OfflineW2vBertCtcModelConfig::class.java, w2vField.type)
 
