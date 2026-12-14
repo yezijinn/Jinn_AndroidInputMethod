@@ -65,6 +65,9 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var switchPredict: Switch
     private lateinit var switchHardwareKeyboard: Switch
 
+    /** 回填开关状态期间为 true：避免 loadPrefs 触发「开启提示」一类监听副作用 */
+    private var loadingPrefs = false
+
     /** 在线翻译（BYOK）：总开关 + 入口按钮 + 状态摘要（文案全部代码下发） */
     private lateinit var switchTranslate: Switch
     private lateinit var btnTranslateSettings: Button
@@ -412,6 +415,13 @@ class SettingsActivity : ComponentActivity() {
         switchHardwareKeyboard.setOnCheckedChangeListener { _, checked ->
             prefs.hardwareKeyboardEnabled = checked
             Diagnostics.i(TAG, "硬件键盘接管: ${if (checked) "开启" else "关闭"}（立即生效）")
+            if (checked && !loadingPrefs) hintWhenSystemKeyboardSuppressed()
+        }
+        // 长按开关直达系统「物理键盘」设置页：系统那道「有硬键盘就不弹软键盘」的闸门
+        // 在系统设置里（Settings.Secure.SHOW_IME_WITH_HARD_KEYBOARD），输入法自己改不了
+        switchHardwareKeyboard.setOnLongClickListener {
+            openHardwareKeyboardSettings()
+            true
         }
 
         // 保活相关（前台服务 / 无障碍互保 / ROOT 白名单 / 电池白名单）已全部移除：
@@ -603,8 +613,10 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun loadPrefs() {
+        loadingPrefs = true
         switchAutoShowKeyboard.isChecked = prefs.autoShowKeyboard
         switchHardwareKeyboard.isChecked = prefs.hardwareKeyboardEnabled
+        loadingPrefs = false
         bindTranslateCard()
 
         switchUseTraditional.isChecked = prefs.useTraditional
@@ -616,6 +628,31 @@ class SettingsActivity : ComponentActivity() {
             ShuangpinScheme.ALL.indexOf(prefs.effectiveShuangpinScheme).coerceAtLeast(0)
         )
 
+    }
+
+    /**
+     * 外接键盘接入时，系统若关着「显示屏幕键盘」（`Settings.Secure.SHOW_IME_WITH_HARD_KEYBOARD`），
+     * 点进输入框不会弹软键盘，输入法侧也无从显示候选栏（键事件根本不到 IME）。
+     * 该开关只能由用户在系统设置里改，所以打开接管开关时提示一次怎么去开。
+     */
+    private fun hintWhenSystemKeyboardSuppressed() {
+        val suppressed = runCatching {
+            Settings.Secure.getInt(
+                contentResolver,
+                KEY_SHOW_IME_WITH_HARD_KEYBOARD,
+                1,
+            ) == 0
+        }.getOrDefault(false)
+        if (!suppressed) return
+        Toast.makeText(this, TEXT_HARDWARE_KB_SYSTEM_HINT, Toast.LENGTH_LONG).show()
+    }
+
+    /** 直达系统「物理键盘」设置页；老系统没有这个入口时退回提示文案。 */
+    private fun openHardwareKeyboardSettings() {
+        val opened = runCatching {
+            startActivity(Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS))
+        }.isSuccess
+        if (!opened) Toast.makeText(this, TEXT_HARDWARE_KB_SYSTEM_HINT, Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -1771,6 +1808,19 @@ class SettingsActivity : ComponentActivity() {
         /** 硬件键盘接管（开关标题 + 说明小字；布局不写 android:text） */
         const val TEXT_HARDWARE_KEYBOARD = "硬件键盘接管"
         const val TEXT_HARDWARE_KEYBOARD_DESC = "外接键盘直接输入中文：字母走拼音、数字选候选；密码框与组合键直通"
+
+        /**
+         * 系统「显示屏幕键盘」关着时的提示（长按接管开关也会直达该设置页）。
+         * 系统闸门在系统设置里，输入法改不了，只能引导。
+         */
+        const val TEXT_HARDWARE_KB_SYSTEM_HINT =
+            "外接键盘时不弹键盘：请到 系统设置 → 语言和输入法 → 物理键盘 打开「显示屏幕键盘」"
+
+        /**
+         * `Settings.Secure.SHOW_IME_WITH_HARD_KEYBOARD` 是 @hide 常量（框架里有、SDK 里没有），
+         * 这里按框架里的字面量读。
+         */
+        const val KEY_SHOW_IME_WITH_HARD_KEYBOARD = "show_ime_with_hard_keyboard"
 
     /** 反馈入口按钮：全宽一行，点开系统浏览器直达问卷（作者域文案，逐字固定） */
     const val TEXT_FEEDBACK = "填写反馈意见 可直发给作者"

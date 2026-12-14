@@ -9797,24 +9797,77 @@ class RecentFixesRegressionTest {
         }
 
         val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
-        // ① 返回键第一判：全文覆盖层打开时只关覆盖层，且先于接管开关
-        val backIdx = ime.indexOf("KEYCODE_BACK && pinyinKeyboard?.closeClipboardFullText() == true")
+        // ① 返回键第一判：全文覆盖层 / 剪贴板面板先关掉，且先于接管开关
+        val backIdx = ime.indexOf("if (pinyinKeyboard?.closeClipboardFullText() == true) return true")
         val switchIdx = ime.indexOf("if (!prefs.hardwareKeyboardEnabled)")
-        assertTrue("onKeyDown 必须先判全文覆盖层的返回键", backIdx >= 0 && backIdx < switchIdx)
+        assertTrue("onKeyDown 必须先判返回键", backIdx >= 0 && backIdx < switchIdx)
+        assertTrue("返回键必须先关剪贴板面板", ime.contains("pinyinKeyboard?.hideClipboardPanel()"))
         assertTrue("密码框必须直通", ime.contains("if (suppressLearningForSession) return super.onKeyDown"))
         assertTrue(
             "组合键必须直通",
             ime.contains("event.isCtrlPressed || event.isMetaPressed || event.isAltPressed"),
         )
-        assertTrue("数字键必须走可见候选", ime.contains("pickVisibleCandidate(keyCode - KeyEvent.KEYCODE_0)"))
+        assertTrue("数字键必须走可见候选", ime.contains("PhysicalKeyMap.candidateIndex(keyCode)"))
+        assertTrue("减号等号必须能翻页", ime.contains("PhysicalKeyMap.pageDirection(keyCode)"))
+        assertTrue(
+            "Shift + 数字 / 减号是符号，不能当热键",
+            ime.contains("if (!event.isShiftPressed) {"),
+        )
         assertTrue("未接管的键要先提交拼音串", ime.contains("if (keyboard.hasComposing()) keyboard.commitComposing()"))
+        // 大写：Shift 与 CapsLock 同义（英文模式出大写，拼音串只收小写）
+        assertTrue(
+            "CapsLock 必须与 Shift 同义",
+            ime.contains("event.metaState and KeyEvent.META_CAPS_LOCK_ON"),
+        )
+
+        // ② 硬件键盘接入时系统默认不弹软键盘：接管开启必须绕过父类闸门，否则只能盲打
+        val showRequested = TestSources.window(
+            ime,
+            "override fun onShowInputRequested",
+            "override fun onEvaluateInputViewShown",
+        )
+        assertTrue(
+            "接管开启时 onShowInputRequested 必须绕过系统的硬键盘闸门",
+            Regex("if \\(prefs\\.hardwareKeyboardEnabled\\) \\{\\s*return true")
+                .containsMatchIn(showRequested),
+        )
+        val evaluated = TestSources.blockAfter(ime, "override fun onEvaluateInputViewShown")
+        assertTrue(
+            "插拔键盘后系统重新评估时必须继续显示",
+            evaluated.contains("if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard) return true"),
+        )
+        // 视图没显示时不能当作「不接管」：主动要求显示，视图建好前的第一键交还宿主
+        val keyDown = TestSources.window(ime, "override fun onKeyDown", "private fun handleHardwareKey")
+        assertTrue("视图没显示时必须主动唤起软键盘", keyDown.contains("revealForHardwareKeyboard()"))
+        assertTrue("视图建好前的第一键必须交还宿主", keyDown.contains("if (pinyinKeyboard == null) {"))
+        assertTrue("唤起必须节流", ime.contains("lastHardwareRevealAt"))
+        assertTrue("唤起失败必须留痕", ime.contains("requestShowSelf(InputMethodManager.SHOW_IMPLICIT)"))
+        assertTrue(
+            "换框时硬键盘接入也必须主动唤起",
+            ime.contains("resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS"),
+        )
 
         val kb = src("src/main/java/com/jinn/inputmethod/PinyinKeyboardView.kt")
         assertTrue(
             "数字选候选必须与渲染同源",
-            kb.contains("val text = renderedItems(inputEmpty).getOrNull(n - 1)"),
+            kb.contains("val text = items.getOrNull(visibleCandidateStart() + n - 1) ?: return true"),
         )
+        assertTrue(
+            "数字 / 翻页只在字母层生效",
+            kb.contains("if (passwordPad || isPanelSearch() || layer != LAYER_LETTER) return false"),
+        )
+        assertTrue(
+            "中文模式必须把小写送进拼音串",
+            kb.contains("onLetterPressed(if (englishMode && shifted) lower.uppercaseChar() else lower)"),
+        )
+        assertTrue("翻页必须能先渲染下一批", kb.contains("private fun renderNextCandidateBatch()"))
+        assertTrue("横向翻页上限必须与渲染同式", kb.contains("private fun maxCandidateScrollX()"))
+        assertTrue("展开态纵向翻页上限必须与渲染同式", kb.contains("private fun maxCandidateScrollY()"))
         assertTrue("关闭剪贴板面板必须摘掉全文覆盖层", kb.contains("clipboardPanel?.hideFullText()"))
+        assertTrue(
+            "物理字母必须先把界面拉回字母层",
+            kb.contains("if (layer != LAYER_LETTER && !passwordPad) {"),
+        )
 
         val panel = src("src/main/java/com/jinn/inputmethod/ClipboardPanelView.kt")
         assertTrue("文本条目必须有「全文」入口", panel.contains("actionFullText = tabButton(TEXT_FULL_TEXT)"))
@@ -9834,6 +9887,11 @@ class RecentFixesRegressionTest {
         assertTrue("设置页必须有硬件键盘开关", layout.contains("android:id=\"@+id/switch_hardware_keyboard\""))
         val settings = src("src/main/java/com/jinn/inputmethod/SettingsActivity.kt")
         assertTrue("开关文案必须代码下发", settings.contains("switchHardwareKeyboard.text = TEXT_HARDWARE_KEYBOARD"))
+        // 系统「显示屏幕键盘」关着时不会有任何键盘/候选栏：只能引导用户去系统设置
+        assertTrue("开启时必须检查系统闸门", settings.contains("hintWhenSystemKeyboardSuppressed()"))
+        assertTrue("系统闸门键名按框架字面量读", settings.contains("KEY_SHOW_IME_WITH_HARD_KEYBOARD"))
+        assertTrue("长按必须能直达系统物理键盘页", settings.contains("Settings.ACTION_HARD_KEYBOARD_SETTINGS"))
+        assertTrue("回填开关状态不得触发提示", settings.contains("if (checked && !loadingPrefs) hintWhenSystemKeyboardSuppressed()"))
     }
 
 }

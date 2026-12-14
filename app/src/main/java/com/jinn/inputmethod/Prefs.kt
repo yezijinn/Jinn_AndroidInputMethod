@@ -222,10 +222,14 @@ class Prefs(private val appContext: Context) {
 
     /**
      * 硬件键盘接管：外接键盘的字母 / 数字 / 空格 / 回车 / 退格直接走本输入法的
-     * 拼音与候选链路（[JinnIme.onKeyDown]）。默认关闭，密码框与组合键始终直通。
+     * 拼音与候选链路（[JinnIme.onKeyDown]）。
+     *
+     * **默认开启**：投屏（Escrcpy / scrcpy 一类）、扩展坞、蓝牙键盘接入后开箱即可用拼音，
+     * 不必先摸到设置页 —— 这些场景下系统默认连软键盘都不弹，用户只会看到「打不了字」。
+     * 关掉即恢复系统原生行为（按键直通宿主）；密码框与组合键始终直通。
      */
     var hardwareKeyboardEnabled: Boolean
-        get() = boolOr(KEY_HARDWARE_KB, false)
+        get() = boolOr(KEY_HARDWARE_KB, true)
         set(value) = sp.edit { putBoolean(KEY_HARDWARE_KB, value) }
 
     /**
