@@ -500,11 +500,13 @@ class GalleryInsertTest {
         val page = TestSources.codeSource("GallerySettingsActivity.kt")
         assertTrue("开关挪到了设置子页面", "galleryAutoReturn" in page)
         assertTrue("开关态用提示红与普通前景色区分", "kb_key_hint_red" in page && "text_primary" in page)
-        assertTrue("翻页控件与页码", "\"←\"" in panel && "\"→\"" in panel && "\"%d/%d\"" in panel)
-        // L-1028：标题与按钮拆两行 —— 原先挤在一行，系统字体放大到 1.3 倍时末尾按钮会被挤出可视区
+        assertTrue("页码标签", "\"%d/%d\"" in panel)
+        // 2026-12-14 用户指定：去掉左右翻页按钮（网格可横滑切页），标题与按钮收进同一行
         val titleRow = TestSources.blockAfter(panel, "private fun buildTitleRow()")
-        assertTrue("标题行是纵向两行", "orientation = VERTICAL" in titleRow)
-        assertTrue("按钮另起一行", "val actions = LinearLayout(context)" in titleRow)
+        assertTrue("标题行是横向单行", "orientation = HORIZONTAL" in titleRow)
+        assertFalse("不再有左右翻页按钮", "\"←\"" in panel || "\"→\"" in panel)
+        assertTrue("目录名占剩余宽度", "LayoutParams(0, WRAP, 1f)" in titleRow)
+        assertTrue("同一行里放页码与三个按钮", "addView(pageLabel)" in titleRow && "addView(smallButton(" in titleRow)
         assertTrue("按钮尺寸收紧一档", "textSize = 11f" in panel)
         assertFalse("面板里不再有独立的关闭按钮", "listener?.onClose()" in panel)
 
