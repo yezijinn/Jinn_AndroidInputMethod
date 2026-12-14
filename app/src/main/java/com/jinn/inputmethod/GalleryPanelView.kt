@@ -527,44 +527,35 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
         if (skin.isToken) context.getColor(R.color.key_ripple) else KeyboardSkins.rippleOn(base)
 
     /**
-     * 面板顶部两行：第一行目录名，第二行翻页与操作按钮。
+     * 面板顶部一行：目录名 + 页码 + 「布局 / 刷新 / 单选」（2026-12-14 用户指定单行）。
      *
-     * 原先标题和 6 个按钮（5 个翻页 / 操作键 +「自动返回」）挤在同一行：标题是弹性的，
-     * 被压到 0 之后按钮还会溢出屏幕 ——
-     * 系统字体放大到 1.3 倍时按钮合计就吃满面板宽度，末尾的「自返」被推出可视区（L-1028）。
-     * 拆成两行后标题独占一行、按钮按内容宽排，互不挤占。
+     * 翻页不再给左右箭头：网格区左右滑动即可切页（滑动手势见 [scroll] 的 `onInterceptTouchEvent`）。
+     * 目录名占剩余宽度、末尾省略；按钮按内容宽排，从右往左依次是「布局 / 刷新 / 单选」。
+     * 退出口不在这里：键盘上那个「图库」键此刻已变成红色「返回」。
      */
     private fun buildTitleRow(): LinearLayout = LinearLayout(context).apply {
-        orientation = VERTICAL
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         title.apply {
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, 0, dp(6), 0)
         }
-        addView(title, LayoutParams(MATCH, WRAP))
-
-        val actions = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            // 翻页：← 当前页/总数 →
-            addView(smallButton(TEXT_PREV) { stepPage(-1) })
-            pageLabel.apply {
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setPadding(dp(6), 0, dp(6), 0)
-                maxLines = 1
-            }
-            addView(pageLabel)
-            addView(smallButton(TEXT_NEXT) { stepPage(1) })
-            addView(smallButton(TEXT_LAYOUT) { toggleTuneRow() })
-            addView(smallButton(TEXT_REFRESH) { onPanelShown() })
-            addView(smallButton(TEXT_OTHER) { listener?.onSystemPicker() })
-            // 退出口不在这里：键盘上那个「图库」键此刻已变成红色「返回」。
-            // 「自动返回」开关也不在这里 —— 它属于设置而非看图时的即时操作，已挪到设置页的
-            // 「图库快贴功能」子页面（见 GallerySettingsActivity）
+        addView(title, LayoutParams(0, WRAP, 1f))
+        pageLabel.apply {
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+            maxLines = 1
         }
-        addView(actions, LayoutParams(WRAP, WRAP))
+        addView(pageLabel)
+        addView(smallButton(TEXT_LAYOUT) { toggleTuneRow() })
+        addView(smallButton(TEXT_REFRESH) { onPanelShown() })
+        addView(smallButton(TEXT_OTHER) { listener?.onSystemPicker() })
+        // 「自动返回」开关不在这里 —— 它属于设置而非看图时的即时操作，已挪到设置页的
+        // 「图库快贴功能」子页面（见 GallerySettingsActivity）
     }
 
     /**
@@ -577,9 +568,9 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
         TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
-            // 11sp + 8dp 内边距：翻页那 5 个按钮（← / → / 布局 / 刷新 / 单选）要在一行里排下，
-            // 系统字体放大时也要（退出口与「自动返回」都已移出本行，见 [buildTitleRow] 末尾）。
-            // 比剪贴板面板那套紧一档（L-1028）
+            // 11sp + 8dp 内边距：页码与「布局 / 刷新 / 单选」要和目录名挤在同一行，
+            // 系统字体放大时也要排得下（早前 L-1028 是拆两行规避，2026-12-14 起按用户要求收回单行）。
+            // 比剪贴板面板那套紧一档
             textSize = 11f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -904,8 +895,6 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
         const val TEXT_LAYOUT = "布局"
         const val TEXT_REFRESH = "刷新"
         const val TEXT_OTHER = "单选"
-        const val TEXT_PREV = "←"
-        const val TEXT_NEXT = "→"
 
         /** 页码标签：当前页 / 总页数 */
         const val TEXT_PAGE = "%d/%d"
