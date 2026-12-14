@@ -267,7 +267,8 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             } else {
                 val v = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                    // 2026-12-14 用户指定：上下多条之间不留空隙
+                    setPadding(dp(16), 0, dp(16), 0)
                 }
                 val row = LinearLayout(context).apply { orientation = HORIZONTAL }
                 val num = TextView(context).apply {
@@ -285,7 +286,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
                 val meta = TextView(context).apply {
                     textSize = 11f
                     setTextColor(context.getColor(R.color.text_secondary))
-                    setPadding(0, dp(4), 0, 0)
+                    setPadding(0, 0, 0, 0)
                     // 分类字段来自数据库（备份包可写入）：单行 + 省略号，防超长文本拖垮主线程布局
                     setMaxLines(1)
                     setEllipsize(android.text.TextUtils.TruncateAt.END)
@@ -365,7 +366,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     init {
         orientation = VERTICAL
         setBackgroundColor(skinColor(context, skin.plate, R.color.app_bg))
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setPadding(dp(12), 0, dp(12), dp(8))
         buildUi()
     }
 
@@ -390,8 +391,11 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         val cells = listOf(btnCategoryAll, btnCategoryUrl, btnCategoryNumber,
             btnCategoryImage, btnCategoryFavorite, btnSearch, btnLayout, btnClear)
         for (cell in cells) {
-            topRow.addView(cell, LinearLayout.LayoutParams(0, dp(36), 1f))
+            // 2026-12-14 用户指定：按键容器与文字同高，收紧上下空隙
+            topRow.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        // 2026-12-14 用户指定：分类栏字号放大 40%（12sp → 16.8sp）
+        for (cell in cells) cell.textSize = CATEGORY_TAB_TEXT_SP
         applyTabFaces()
         addView(topRow, lp())
 
@@ -1580,6 +1584,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         const val TAG = "ClipboardPanel"
         /** 面板按钮的圆角（与 `key_bg.xml` 的 10dp 对齐，改 XML 时必须同步） */
         const val KEY_FACE_CORNER_DP = 10f
+
+        /** 顶部分类栏按键字号（12sp 放大 40%）；行高随文字高度自适应 */
+        const val CATEGORY_TAB_TEXT_SP = 16.8f
         // 常量统一取自 ClipboardFilter，避免 UI 与数据层各定义一份而漂移
         const val CATEGORY_FAVORITE = ClipboardFilter.PSEUDO_FAVORITE
         const val CATEGORY_IMAGE = ClipboardFilter.PSEUDO_IMAGE
