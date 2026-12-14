@@ -2796,8 +2796,28 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     // ── 硬件键盘接管（JinnIme.onKeyDown 委托；不经过键面手势与触摸反馈） ──
 
-    /** 硬件字母：与点按字母键同一套路由（搜索 / 符号层 / 英文 / 大写 / 拼音串） */
-    internal fun onHardwareLetter(c: Char) = onLetterPressed(c)
+    /**
+     * 硬件字母：与点按字母键同一套路由（搜索 / 符号层 / 英文 / 大写 / 拼音串）。
+     *
+     * [shifted] 只影响英文模式（临时大写）；中文模式必须把小写形态送进拼音串 ——
+     * 大写字母进 [composing] 会让全拼 / 双拼的整串匹配直接失效。
+     */
+    internal fun onHardwareLetter(c: Char, shifted: Boolean = false) {
+        val lower = c.lowercaseChar()
+        if (lower !in 'a'..'z') {
+            onLetterPressed(c)
+            return
+        }
+        // 物理键盘按下字母 = 要打字母：界面停在符号 / 数字层时先回字母层（与点「符号」「数字」退出同口径），
+        // 否则同一个 'a' 会被符号层映射成标点，用户看到的与打出的对不上
+        if (layer != LAYER_LETTER && !passwordPad) {
+            layer = LAYER_LETTER
+            hidePanelForLayerSwitch()
+            refreshKeyLabels()
+            refreshCandidateBar()
+        }
+        onLetterPressed(if (englishMode && shifted) lower.uppercaseChar() else lower)
+    }
 
     /** 硬件退格：与点按退格同一条删除链路（拼音串 → 预测态 → 宿主删除） */
     internal fun onHardwareBackspace() = deleteOne()
@@ -2809,16 +2829,140 @@ class PinyinKeyboardView @JvmOverloads constructor(
     internal fun onHardwareEnter() = listener?.onEnter()
 
     /**
-     * 数字键选「当前可见」候选（1..9）：与渲染同源取 [renderedItems]，保证数字与看到的序号一致。
+     * 数字键选「当前可见」候选：1..9 对应屏上第 1..9 个，0 是第 10 个。
      *
-     * @return 是否消费该键；没有对应候选时返回 false（键交还宿主，不吞数字）
+     * 与渲染同源取 [renderedItems]，起点按 [visibleCandidateStart] 的滚动位算 —— 按过
+     * `-` / `=` 翻过一屏后，1 仍然是新一屏最左边那条，而不是全表的第 1 条。
+     * 只在字母层、有候选的输入态生效：符号层 / 数字层 / 密码条 / 剪贴板搜索面板 /
+     * 无候选（含空输入且无预测）返回 false，让数字按普通字符交还宿主。
+     * 候选不足（例如只有 6 个候选却按 0）算已消费：输入过程中数字是热键，不往正文漏数字。
      */
     internal fun pickVisibleCandidate(n: Int): Boolean {
-        if (n !in 1..9) return false
+        if (n !in 1..10) return false
+        if (passwordPad || isPanelSearch() || layer != LAYER_LETTER) return false
         val inputEmpty = composing.isEmpty()
-        val text = renderedItems(inputEmpty).getOrNull(n - 1) ?: return false
+        val items = renderedItems(inputEmpty)
+        if (items.isEmpty()) return false
+        val text = items.getOrNull(visibleCandidateStart() + n - 1) ?: return true
         if (inputEmpty) onPredictionSelected(text) else onCandidateSelected(text)
         return true
+    }
+
+    /**
+     * 屏幕左缘正在显示的第一条候选（0 基）。
+     *
+     * 收起态 / 展开态同口径：容器每个子项是一列（单行档一列一条、双行档一列两条、展开档
+     * 一列 `rows` 条），数「起点已经滑出左边」的条目数：只被左缘切掉半截的那一列也算滑出，
+     * 屏上编号从第一条完整列开始，与眼睛看到的第一条一致。
+     */
+    private fun visibleCandidateStart(): Int {
+        val scrollX = candidateScroll.scrollX
+        var start = 0
+        for ((column, count) in candidateColumns()) {
+            if (column.left < scrollX) start += count else break
+        }
+        return start
+    }
+
+    /**
+     * 候选容器里的列：单行档是候选本身，双行档是「上排 + 下排」的列容器，
+     * 展开档是 `rows` 条一列。返回 (列视图, 列内候选条数)，跳过 0 宽占位。
+     */
+    private fun candidateColumns(): List<Pair<View, Int>> {
+        val columns = ArrayList<Pair<View, Int>>(viewCandidateList.childCount)
+        for (i in 0 until viewCandidateList.childCount) {
+            val child = viewCandidateList.getChildAt(i)
+            val group = child as? ViewGroup
+            val count = when {
+                child is TextView -> 1
+                group != null -> (0 until group.childCount).count { group.getChildAt(it) is TextView }
+                else -> 0
+            }
+            if (count > 0) columns.add(child to count)
+        }
+        return columns
+    }
+
+    /**
+     * 硬件翻页键（`-` 左 / `=` 右，PageUp / PageDown 同义）：候选栏整屏翻一页。
+     *
+     * 未展开时横向翻一屏；展开态（3/4 排）纵向翻一屏。翻到末尾时先把下一批候选
+     * 渲染出来（分页渲染首屏只铺 [INITIAL_RENDERED_CANDIDATES] 条）再滚过去，
+     * 保证「按一次就换一屏」，而不是先空按一次触发追加。
+     *
+     * @return false = 当前没有候选可翻 / 视图尚未测量，键交还宿主
+     */
+    internal fun pageVisibleCandidates(direction: Int): Boolean {
+        if (direction == 0) return false
+        if (passwordPad || isPanelSearch() || layer != LAYER_LETTER) return false
+        val inputEmpty = composing.isEmpty()
+        if (renderedItems(inputEmpty).isEmpty()) return false
+        return if (candidatesExpanded) pageExpandedCandidates(direction) else pageHorizontalCandidates(direction)
+    }
+
+    private fun pageHorizontalCandidates(direction: Int): Boolean {
+        val scroll = candidateScroll
+        val page = scroll.width
+        if (page <= 0) return false
+        val from = scroll.scrollX
+        if (direction > 0 && from + page > maxCandidateScrollX()) {
+            // 当前屏已经是最后一批：先把下一批候选渲染出来，布局完再翻
+            val before = viewCandidateList.childCount
+            renderNextCandidateBatch()
+            if (viewCandidateList.childCount == before) return true
+            scroll.post { pageHorizontalCandidates(1) }
+            return true
+        }
+        val target = (from + direction * page).coerceIn(0, maxCandidateScrollX())
+        if (target == from) return true
+        scroll.scrollTo(target, 0)
+        // scrollTo 只改位置，内层 OverScroller 的残余惯性下一帧会把位置再拉走（同 resetScrollX 的口径）
+        scroll.fling(0)
+        return true
+    }
+
+
+    private fun pageExpandedCandidates(direction: Int): Boolean {
+        val rows = candidateRowsScroll
+        val viewport = rows.height
+        if (viewport <= 0) return false
+        val maxBefore = maxCandidateScrollY()
+        val next = rows.scrollY + direction * viewport
+        if (direction > 0 && next > maxBefore) {
+            renderNextCandidateBatch()
+            rows.post {
+                rows.scrollTo(0, (rows.scrollY + viewport).coerceAtMost(maxCandidateScrollY()))
+                rows.fling(0)
+            }
+            return true
+        }
+        rows.scrollTo(0, next.coerceIn(0, maxBefore))
+        rows.fling(0)
+        return true
+    }
+
+    /** 未展开态横向可滚动上限（与 [maybeAppendMoreCandidates] 的触底判据同式） */
+    private fun maxCandidateScrollX(): Int = maxOf(
+        0,
+        viewCandidateList.width - candidateScroll.width +
+            candidateScroll.paddingLeft + candidateScroll.paddingRight,
+    )
+
+    /** 展开态纵向可滚动上限（内层按内容撑高，外层才是视口） */
+    private fun maxCandidateScrollY(): Int = maxOf(0, candidateScroll.height - candidateRowsScroll.height)
+
+    /**
+     * 翻页专用：把候选渲染条数再加一批（不动 scrollX / scrollY）。
+     *
+     * 与 [maybeAppendMoreCandidates] 的增量追加不同，这里走整栏重建：翻页键是低频显式动作，
+     * 重建代价可忽略，而两条路径共用同一条「不换候选源就不复位滚动位」的渲染规则。
+     */
+    private fun renderNextCandidateBatch() {
+        val args = candidateRenderArgs ?: return
+        if (candidateRenderLimit >= args.items.size) return
+        candidateRenderLimit = minOf(args.items.size, candidateRenderLimit + RENDERED_CANDIDATES_STEP)
+        candidateRenderKey = null
+        refreshCandidateBar()
     }
 
     /** 剪贴板全文覆盖层是否打开（IME 返回键第一判） */

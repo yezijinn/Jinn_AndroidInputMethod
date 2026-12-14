@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
@@ -401,6 +402,9 @@ class JinnIme : InputMethodService() {
 
     /** 硬件键盘接管：首次真正生效时的提示（进程内只弹一次） */
     private var hardwareKeyboardHintShown = false
+
+    /** 硬件键盘接管：上一次主动要求显示键盘的时间（连打时避免逐键打请求） */
+    private var lastHardwareRevealAt = 0L
 
     // ── 在线翻译（BYOK，2026-09-30 起） ──
 
@@ -3666,7 +3670,23 @@ class JinnIme : InputMethodService() {
             Diagnostics.i(TAG, "自动唤起键盘：关闭，禁止主动显示 IME")
             return false
         }
+        if (prefs.hardwareKeyboardEnabled) {
+            // AOSP 默认在硬件键盘接入（config.keyboard != NOKEYS）时拒绝弹软键盘（父类闸门）。
+            // 投屏 / 扩展坞 / 蓝牙键盘用户因此连候选栏都看不到，拼音链路等于不存在：
+            // 接管开启时由本输入法自己决定显示，不再让系统替用户「省」掉键盘。
+            return true
+        }
         return super.onShowInputRequested(flags, configChange)
+    }
+
+    /**
+     * 与 [onShowInputRequested] 配对：系统在配置变化（键盘接入 / 拔掉、旋转）后重新评估
+     * 视图该不该显示时走这里。接管开启时始终要求显示 —— 否则插入蓝牙键盘那一刻
+     * 已显示的键盘会被系统按「硬键盘」规则收走，正在输入的拼音串失去落点。
+     */
+    override fun onEvaluateInputViewShown(): Boolean {
+        if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard) return true
+        return super.onEvaluateInputViewShown()
     }
 
     /**
@@ -3840,6 +3860,13 @@ class JinnIme : InputMethodService() {
         // 或切到声明框时入口该出现却不出现（L-998 同型）。
         // 只算能力、不碰视图（flushPendingGalleryImage 仍留在 onStartInputView）。
         applyHostImageCapability(info)
+        // 外接键盘（投屏 / 扩展坞 / 蓝牙）时系统默认不弹软键盘，用户点进输入框只看到光标：
+        // 接管开启就主动要求显示一次（闸门在系统侧，见 [revealForHardwareKeyboard]）。
+        if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard &&
+            resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
+        ) {
+            revealForHardwareKeyboard()
+        }
         // 悬浮键盘：形态判定放在这个**更早**的回调里。框架在「同会话内换框 / restartInput()」时
         // 可能不重发 onStartInputView（上面 onStartInput 开头那条注释里的密码框切换即实例）；
         // 只判一次的话，分屏 / 连续换框期间形态会停在上一个输入框的答案上。
@@ -4147,30 +4174,51 @@ class JinnIme : InputMethodService() {
     }
 
     /**
-     * 硬件键盘接管（外接 / 蓝牙 / 平板磁吸键盘）。
+     * 硬件键盘接管（投屏 / 扩展坞直连 / 蓝牙键盘 / 平板磁吸键盘）。
      *
-     * 本输入法原先把实体键盘的字母全部让给宿主，中文用户只能靠软键盘。开关打开后：
-     *  - 字母 → [PinyinKeyboardView.onHardwareLetter]（与点按字母同一套拼音 / 英文 / 搜索路由）
-     *  - 数字 1..9 → 选「当前可见」候选（无候选时交还宿主）
+     * 本输入法原先把实体键盘的字母全部让给宿主，中文用户只能靠软键盘；而硬件键盘接入时
+     * 系统默认连软键盘都不弹（闸门在 [onShowInputRequested]），于是表现为「打不了字」。
+     * 开关打开后（默认开）：
+     *  - 字母 → [PinyinKeyboardView.onHardwareLetter]（与点按字母同一套拼音 / 英文 / 搜索路由；
+     *    中文模式只收小写，Shift 不污染拼音串）
+     *  - 数字 1..9 → 当前屏第 1..9 个候选，0 → 第 10 个（翻页后从新一屏开头数）；没有候选 / 不在字母层时交还宿主
+     *  - `-` / `=`（以及 PageUp / PageDown）→ 候选栏整屏翻页，末尾继续渲染下一批
      *  - 空格 / 回车 / 退格 → 与软键盘同语义
      *  - 全文覆盖层打开时 BACK 只关覆盖层（第一判，先于开关与其它一切）
      *
-     * 始终直通（返回 false）的情形：开关关闭、视图未显示、无输入连接、密码框
-     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。
-     * 其余键（标点 / 系统键）先提交未上屏拼音串，再把按键交还宿主。
+     * 始终直通（返回 false）的情形：开关关闭、无输入连接、密码框
+     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开、
+     * 按住 Shift 的数字（那是 `!@#$` 一类符号）。其余键（标点 / 系统键）先提交未上屏
+     * 拼音串，再把按键交还宿主。
      *
-     * ⚠ 视图未显示时不接管：Android 在硬件键盘连接时默认不弹软键盘，
-     * 此时候选栏不可见，强行接管等于让用户「盲打拼音」，所以按显示状态闸门。
+     * ⚠ 视图没显示时不是「不接管」：系统在硬键盘接入时常常不弹键盘（连候选栏都没有，
+     * 用户只能盲打）。接管开启时由 [revealForHardwareKeyboard] 主动要求显示，
+     * 视图建好后照常走拼音链路；视图尚未创建的第一键交还宿主。
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        // ① 全文覆盖层：只关覆盖层，不再往下走（即使接管开关关闭，覆盖层也要能用返回键关）
-        if (keyCode == KeyEvent.KEYCODE_BACK && pinyinKeyboard?.closeClipboardFullText() == true) {
-            return true
+        // ① 返回键：全文覆盖层 / 剪贴板面板先关掉，不落到宿主（否则按键一次就退回桌面）
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (pinyinKeyboard?.closeClipboardFullText() == true) return true
+            if (clipboardPanelOpen) {
+                pinyinKeyboard?.hideClipboardPanel()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
-        // ② 接管开关 / 视图可见性 / 输入连接
+        // ② 接管开关 / 输入连接
         if (!prefs.hardwareKeyboardEnabled) return super.onKeyDown(keyCode, event)
-        if (!isInputViewShown) return super.onKeyDown(keyCode, event)
         if (currentInputConnection == null) return super.onKeyDown(keyCode, event)
+        // 视图没显示：系统在硬键盘接入时常常压根不弹键盘（连候选栏都没有）。
+        // 接管开启就主动要求显示一次 —— 投屏 / 扩展坞 / 蓝牙键盘用户按下第一个键，
+        // 键盘与候选栏必须出现，否则只能盲打。视图尚未创建时本键先交还宿主。
+        if (!isInputViewShown) {
+            if (!prefs.autoShowKeyboard) return super.onKeyDown(keyCode, event)
+            if (pinyinKeyboard == null) {
+                revealForHardwareKeyboard()
+                return super.onKeyDown(keyCode, event)
+            }
+            revealForHardwareKeyboard()
+        }
         // ③ 密码框：本会话抑制学习，同时也不接管（避免拼音串进密码输入框）
         if (suppressLearningForSession) return super.onKeyDown(keyCode, event)
         // ④ 组合键直通（Ctrl+C / Alt+Tab 一类不能被输入法吞掉）
@@ -4181,32 +4229,7 @@ class JinnIme : InputMethodService() {
         if (clipboardPanelOpen) return super.onKeyDown(keyCode, event)
 
         val keyboard = pinyinKeyboard ?: return super.onKeyDown(keyCode, event)
-        val handled = when (keyCode) {
-            KeyEvent.KEYCODE_DEL -> {
-                keyboard.onHardwareBackspace()
-                true
-            }
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                keyboard.onHardwareEnter()
-                true
-            }
-            KeyEvent.KEYCODE_SPACE -> {
-                keyboard.onHardwareSpace()
-                true
-            }
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
-                keyboard.pickVisibleCandidate(keyCode - KeyEvent.KEYCODE_0)
-            else -> {
-                val c = event.unicodeChar.toChar()
-                if (c in 'a'..'z' || c in 'A'..'Z') {
-                    keyboard.onHardwareLetter(c)
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-        if (handled) {
+        if (handleHardwareKey(keyboard, keyCode, event)) {
             lastConsumedKeyDown = keyCode
             if (!hardwareKeyboardHintShown) {
                 hardwareKeyboardHintShown = true
@@ -4217,6 +4240,54 @@ class JinnIme : InputMethodService() {
         // 未接管的键：先把未上屏的拼音串落字，再交还宿主（否则输入框切走 / 宿主处理按键时拼音串静默丢失）
         if (keyboard.hasComposing()) keyboard.commitComposing()
         return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 硬件键分发：返回 true 表示本输入法已消费该键。
+     *
+     * 数字 / 翻页只在字母层且有候选时算热键（[PinyinKeyboardView.pickVisibleCandidate] /
+     * [PinyinKeyboardView.pageVisibleCandidates] 自己判层与候选，取不到就返回 false）；
+     * 两处都返回 false 时数字 / `-` `=` 按普通字符交还宿主，不吞键。
+     */
+    private fun handleHardwareKey(keyboard: PinyinKeyboardView, keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> {
+                keyboard.onHardwareBackspace()
+                return true
+            }
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                keyboard.onHardwareEnter()
+                return true
+            }
+            KeyEvent.KEYCODE_SPACE -> {
+                keyboard.onHardwareSpace()
+                return true
+            }
+        }
+        // Shift + 数字 / 减号是 `!@#` `_` 一类符号，不是热键
+        if (!event.isShiftPressed) {
+            PhysicalKeyMap.candidateIndex(keyCode)?.let { return keyboard.pickVisibleCandidate(it) }
+            PhysicalKeyMap.pageDirection(keyCode)?.let { return keyboard.pageVisibleCandidates(it) }
+        }
+        // Shift / CapsLock 在英文模式下出大写；拼音串本身只收小写
+        val upperCase = event.isShiftPressed || (event.metaState and KeyEvent.META_CAPS_LOCK_ON) != 0
+        val letter = PhysicalKeyMap.letterOf(keyCode, event.unicodeChar) ?: return false
+        keyboard.onHardwareLetter(letter, upperCase)
+        return true
+    }
+
+    /**
+     * 硬键盘接入但系统没弹键盘时，主动要求显示（每 500ms 至多一次）。
+     *
+     * 系统「有硬键盘就不弹软键盘」的闸门不在本服务里（[onShowInputRequested] 也可能压根没被调用），
+     * 所以输入法只能自己发起 [requestShowSelf]。连打时逐键请求会让窗口反复抖动，做一次节流。
+     */
+    private fun revealForHardwareKeyboard() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastHardwareRevealAt < 500L) return
+        lastHardwareRevealAt = now
+        runCatching { requestShowSelf(InputMethodManager.SHOW_IMPLICIT) }
+            .onFailure { Diagnostics.w(TAG, "硬件键盘唤起软键盘失败：${it.message}") }
     }
 
     /**
