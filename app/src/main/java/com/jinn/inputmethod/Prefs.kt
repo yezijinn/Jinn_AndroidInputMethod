@@ -221,6 +221,14 @@ class Prefs(private val appContext: Context) {
         set(value) = sp.edit { putBoolean(KEY_AUTO_SHOW_KB, value) }
 
     /**
+     * 硬件键盘接管：外接键盘的字母 / 数字 / 空格 / 回车 / 退格直接走本输入法的
+     * 拼音与候选链路（[JinnIme.onKeyDown]）。默认关闭，密码框与组合键始终直通。
+     */
+    var hardwareKeyboardEnabled: Boolean
+        get() = boolOr(KEY_HARDWARE_KB, false)
+        set(value) = sp.edit { putBoolean(KEY_HARDWARE_KB, value) }
+
+    /**
      * 输入法启动时的默认键盘模式：
      *  - [DefaultKeyboardMode.VOICE] 语音键盘
      *  - [DefaultKeyboardMode.PINYIN_CN] 26 键全拼中文
@@ -2035,6 +2043,7 @@ class Prefs(private val appContext: Context) {
         put(KEY_SHUANGPIN_SCHEME, shuangpinScheme)
         put(KEY_KB_ENGLISH, keyboardEnglish)
         put(KEY_AUTO_SHOW_KB, autoShowKeyboard)
+        put(KEY_HARDWARE_KB, hardwareKeyboardEnabled)
         put(KEY_DEFAULT_MODE, defaultKeyboardMode)
         put(KEY_PREDICT_ENABLED, predictEnabled)
         put(KEY_CANDIDATE_ROWS, candidateRows)
@@ -2317,6 +2326,7 @@ class Prefs(private val appContext: Context) {
                 KEY_SHUANGPIN_SCHEME -> asInt(v)?.let { shuangpinScheme = it; ok() } ?: bad(key)
                 KEY_KB_ENGLISH -> asBool(v)?.let { keyboardEnglish = it; ok() } ?: bad(key)
                 KEY_AUTO_SHOW_KB -> asBool(v)?.let { autoShowKeyboard = it; ok() } ?: bad(key)
+                KEY_HARDWARE_KB -> asBool(v)?.let { hardwareKeyboardEnabled = it; ok() } ?: bad(key)
                 KEY_DEFAULT_MODE -> asInt(v)?.let { defaultKeyboardMode = it; ok() } ?: bad(key)
                 KEY_PREDICT_ENABLED -> asBool(v)?.let { predictEnabled = it; ok() } ?: bad(key)
                 KEY_CANDIDATE_ROWS -> asInt(v)?.let { candidateRows = it; ok() } ?: bad(key)
@@ -2788,6 +2798,8 @@ class Prefs(private val appContext: Context) {
         private const val KEY_SHUANGPIN_SCHEME = "shuangpin_scheme"
         private const val KEY_KB_ENGLISH = "kb_english"
         private const val KEY_AUTO_SHOW_KB = "auto_show_keyboard"
+        /** 硬件键盘接管开关（见 [Prefs.hardwareKeyboardEnabled]） */
+        private const val KEY_HARDWARE_KB = "hardware_keyboard"
         private const val KEY_DEFAULT_MODE = "default_mode"
         private const val KEY_PREDICT_ENABLED = "predict_enabled"
         /** 候选词行数（1 单行 / 2 双行，见 [Prefs.candidateRows] 与 [CandidateRows]） */

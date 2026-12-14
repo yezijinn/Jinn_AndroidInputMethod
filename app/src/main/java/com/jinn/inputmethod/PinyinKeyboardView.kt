@@ -2795,6 +2795,41 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 中文输入时是否还有未上屏内容 */
     fun hasComposing(): Boolean = composing.isNotEmpty()
 
+    // ── 硬件键盘接管（JinnIme.onKeyDown 委托；不经过键面手势与触摸反馈） ──
+
+    /** 硬件字母：与点按字母键同一套路由（搜索 / 符号层 / 英文 / 大写 / 拼音串） */
+    internal fun onHardwareLetter(c: Char) = onLetterPressed(c)
+
+    /** 硬件退格：与点按退格同一条删除链路（拼音串 → 预测态 → 宿主删除） */
+    internal fun onHardwareBackspace() = deleteOne()
+
+    /** 硬件空格：与点按空格同一套首候选 / 空格语义 */
+    internal fun onHardwareSpace() = onSpacePressed()
+
+    /** 硬件回车：交给 IME 的 performEnter（拼音串按原始按键上屏） */
+    internal fun onHardwareEnter() = listener?.onEnter()
+
+    /**
+     * 数字键选「当前可见」候选（1..9）：与渲染同源取 [renderedItems]，保证数字与看到的序号一致。
+     *
+     * @return 是否消费该键；没有对应候选时返回 false（键交还宿主，不吞数字）
+     */
+    internal fun pickVisibleCandidate(n: Int): Boolean {
+        if (n !in 1..9) return false
+        val inputEmpty = composing.isEmpty()
+        val text = renderedItems(inputEmpty).getOrNull(n - 1) ?: return false
+        if (inputEmpty) onPredictionSelected(text) else onCandidateSelected(text)
+        return true
+    }
+
+    /** 剪贴板全文覆盖层是否打开（IME 返回键第一判） */
+    fun closeClipboardFullText(): Boolean {
+        val panel = clipboardPanel ?: return false
+        if (!panel.isFullTextOpen()) return false
+        panel.hideFullText()
+        return true
+    }
+
     /** 供 IME 调试/测试：获取某字母键的视图 */
     fun keyView(c: Char): PinyinKey? = keyViews[c]
 
@@ -6413,6 +6448,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /** 关闭剪贴板面板，恢复 26 键字母布局（contentArea 恢复字母区高度） */
     fun hideClipboardPanel() {
+        // 全文覆盖层挂在面板的父容器上，先摘掉（否则恢复字母布局后它会留在键盘上）
+        clipboardPanel?.hideFullText()
         // 还没揭示的打开请求一并作废（面板都没亮出来，没有「恢复字母布局」这回事）
         cancelPendingPanelReveal()
         if (!clipboardActive) return

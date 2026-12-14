@@ -156,7 +156,15 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
 
     /** 图片条目专属动作：转图库（文本条目时隐藏；复制 / 保存只在历史页提供） */
     private lateinit var actionMove: TextView
+
+    /** 文本条目专属动作：全文（覆盖层，见 [showFullText]；图片条目时隐藏） */
+    private lateinit var actionFullText: TextView
     private var longPressItem: ClipboardDb.Item? = null
+
+    /** 全文覆盖层（文本条目长按 →「全文」）：整块盖住面板，见 [showFullText] */
+    private var fullTextOverlay: View? = null
+    private var fullTextItem: ClipboardDb.Item? = null
+    private var fullTextCategory: String? = null
 
     /** 清空二次确认条（IME 内无窗口 token，用内联确认替代 AlertDialog） */
     private lateinit var confirmBar: LinearLayout
@@ -543,15 +551,19 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             visibility = GONE
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
-        // 菜单最多三个键（转图库 / 收藏 / 删除）：图片条目全出，文本条目隐藏「转图库」。
-        // 复制与保存不在面板里（点击条目本身就是上屏，转移已覆盖「存到相册」）。
-        // 同一排按钮等宽：图片三项各占 1/3，文本两项各占 1/2，比原先挤五个好按
+        // 菜单最多四个键（转图库 / 收藏 / 全文 / 删除）：图片条目隐藏「全文」，文本条目隐藏「转图库」。
+        // 复制与保存不在面板里（点击条目本身就是上屏，转移已覆盖「存到相册」；长文本走「全文」覆盖层）。
+        // 同一排按钮等宽平分
         actionMove = tabButton("转图库") { imageAction(ClipboardImageAction.MoveToGallery) }
         actionFavorite = tabButton("收藏") { toggleFavorite() }
         actionDelete = tabButton("删除", TapSound.G_ERASE) { deleteItem() }
         actionDelete.setTextColor(context.getColor(R.color.danger))
         dangerButtons += actionDelete
-        val actions = listOf(actionMove, actionFavorite, actionDelete)
+        // 文本条目多一个「全文」：单行预览放不下的长文本（含单行巨串）整段可读、可复制、可粘贴
+        actionFullText = tabButton(TEXT_FULL_TEXT) {
+            longPressItem?.let { showFullText(it, currentCategory) }
+        }
+        val actions = listOf(actionMove, actionFavorite, actionFullText, actionDelete)
         for (a in actions) actionBar.addView(a, LinearLayout.LayoutParams(0, dp(36), 1f))
         addView(actionBar, lp())
 
@@ -607,6 +619,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     /** 面板显示时刷新（每次打开立即读取 DB 生成快照，不做去重维护）。 */
     fun onPanelShown() {
         isPasting = false
+        hideFullText()
         hideActionBar()
         hideConfirmBar()
         // 每次重新打开都收起长按操作条与确认条，避免上次的状态跨会话残留
@@ -622,8 +635,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     // ── 分类 ──
 
     private fun selectCategory(category: String?) {
-        // 切分类必须收起操作条：longPressItem 指向的条目可能不在新分类里（列表里再也看不到它），
+        // 切分类必须收起全文覆盖层与操作条：longPressItem 指向的条目可能不在新分类里（列表里再也看不到它），
         // 此时点「删除 / 收藏」作用的是看不见的条目，删除后用户不知道丢的是哪一条。
+        hideFullText()
         hideActionBar()
         // 确认条同理，而且更狠（BUG.md L-1418）：它那个「确定」删的是**全库**普通记录
         // （`db.deleteAll`，与当前分类无关），留着它等于把「删全库」的键装在新分类下面 ——
@@ -1087,9 +1101,10 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         // 那正是 L-127 的原症状（长按后什么都看不到）。复位点就是「保证判据不靠上一版手势的残余」。
         listScrolling = false
         actionFavorite.text = if (item.isFavorite) "取消收藏" else "收藏"
-        // 图片条目才多出「转图库」；收藏与删除两类共用（同一排按钮等宽平分）
+        // 图片条目才多出「转图库」；文本条目才多出「全文」；收藏与删除两类共用
         val isImage = item.image != null
         actionMove.visibility = if (isImage) View.VISIBLE else View.GONE
+        actionFullText.visibility = if (isImage) View.GONE else View.VISIBLE
 
         actionBar.visibility = View.VISIBLE
         Diagnostics.i(TAG, "[$currentTraceId] 长按菜单: 显示操作条 id=${item.id}")
@@ -1151,6 +1166,136 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         actionToken++
         // 条都不在了，就没有「别被布局回调收掉」要保护；顺带把粘性标志复位（BUG.md L-132）
         listScrolling = false
+    }
+
+    // ── 全文覆盖层（文本条目长按 →「全文」） ──
+
+    /**
+     * 打开全文覆盖层：盖住整块面板（父容器是 [FrameLayout]，MATCH_PARENT 即整块），
+     * 正文按 [ClipboardClassifier.segmentsOf] 分段渲染，避免单行巨串一次布局撑爆内存。
+     */
+    private fun showFullText(item: ClipboardDb.Item, category: String?) {
+        val content = item.content
+        if (content.isBlank()) {
+            hint(TEXT_FULL_EMPTY)
+            return
+        }
+        hideActionBar()
+        hideConfirmBar()
+        hideFullText()
+        fullTextItem = item
+        fullTextCategory = category
+
+        val plate = skinColor(context, skin.plate, R.color.app_bg)
+        val overlay = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setBackgroundColor(plate)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            isClickable = true
+        }
+
+        // 标题行：左侧「全文」，右侧「关闭」（与面板其它键同一套面色）
+        val header = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val title = TextView(context).apply {
+            text = TEXT_FULL_TEXT
+            textSize = 15f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(skinColor(context, skin.functionGlyph, R.color.text_primary))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, 0, 0)
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(36), 1f))
+        header.addView(
+            tabButton(TEXT_FULL_CLOSE) { hideFullText() },
+            LinearLayout.LayoutParams(dp(96), dp(36)),
+        )
+        overlay.addView(header, lp())
+
+        // 正文：一段一个 TextView（分段规则见 ClipboardClassifier.SEGMENT_MAX_CHARS）
+        val scroll = android.widget.ScrollView(context).apply {
+            isFillViewport = true
+        }
+        val column = LinearLayout(context).apply { orientation = VERTICAL }
+        val segments = ClipboardClassifier.segmentsOf(content)
+        val bodyColor = skinColor(context, skin.functionGlyph, R.color.text_primary)
+        for ((index, segment) in segments.withIndex()) {
+            val text = ClipboardClassifier.segmentText(segment, index == segments.lastIndex)
+            val tv = TextView(context).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(bodyColor)
+                setTextIsSelectable(true)
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            column.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        scroll.addView(column, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        overlay.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 动作行：复制全文 / 粘贴到输入框（与条目点击同一份片段语义）
+        val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
+        actions.addView(
+            tabButton(TEXT_FULL_COPY) { copyFullText() },
+            LinearLayout.LayoutParams(0, dp(36), 1f),
+        )
+        actions.addView(
+            tabButton(TEXT_FULL_PASTE) { pasteFullText() },
+            LinearLayout.LayoutParams(0, dp(36), 1f),
+        )
+        overlay.addView(actions, lp())
+
+        val host = parent as? ViewGroup ?: this
+        host.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        overlay.bringToFront()
+        fullTextOverlay = overlay
+        Diagnostics.i(TAG, "[$currentTraceId] 全文: 打开 id=${item.id} 段数=${segments.size}")
+    }
+
+    /** 收起全文覆盖层（幂等；面板关闭 / 切分类 / 返回键都走这里） */
+    fun hideFullText() {
+        val overlay = fullTextOverlay ?: return
+        (overlay.parent as? ViewGroup)?.removeView(overlay)
+        fullTextOverlay = null
+        fullTextItem = null
+        fullTextCategory = null
+    }
+
+    /** 全文覆盖层是否打开（IME 的返回键先问这里） */
+    fun isFullTextOpen(): Boolean = fullTextOverlay != null
+
+    /** 复制全文：与历史页同一道单条上限，超限不复制（系统剪贴板不承载超限文本） */
+    private fun copyFullText() {
+        val item = fullTextItem ?: return
+        val content = item.content
+        val limit = ClipboardPrefs.of(context).effectiveMaxItemBytes().toInt()
+        if (ClipboardStore.exceedsItemLimit(content, limit)) {
+            hint(TEXT_FULL_COPY_TOO_LONG)
+            return
+        }
+        val ok = runCatching {
+            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("jinn", content))
+        }.isSuccess
+        hint(if (ok) TEXT_FULL_COPIED else TEXT_FULL_COPY_FAILED)
+        Diagnostics.i(TAG, "[$currentTraceId] 全文: 复制 id=${item.id} ok=$ok len=${content.length}")
+    }
+
+    /** 粘贴到输入框：与点击条目同一份片段语义（网址 / 数字组取干净片段） */
+    private fun pasteFullText() {
+        val item = fullTextItem ?: return
+        if (isPasting) return
+        isPasting = true
+        val ok = try {
+            listener?.onPaste(ClipboardClassifier.pieceFor(fullTextCategory, item.content)) ?: false
+        } finally {
+            isPasting = false
+        }
+        if (ok) {
+            hideFullText()
+            listener?.onClose()
+        } else {
+            Diagnostics.w(TAG, "全文粘贴: id=${item.id} 未提交成功，保持覆盖层")
+        }
     }
 
     /**
@@ -1513,5 +1658,15 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
          * 能解密的历史要靠这一步才能翻到 —— 不给出入口就是死路。
          */
         const val TEXT_EMPTY_UNREADABLE_MORE = "历史内容无法读取\n（点这里继续查找更早的记录）"
+
+        /** 全文覆盖层：标题 / 关闭 / 复制 / 粘贴（与条目点击同一份片段语义） */
+        const val TEXT_FULL_TEXT = "全文"
+        const val TEXT_FULL_CLOSE = "关闭"
+        const val TEXT_FULL_COPY = "复制全文"
+        const val TEXT_FULL_PASTE = "粘贴到输入框"
+        const val TEXT_FULL_EMPTY = "这条内容为空，没有可显示的全文"
+        const val TEXT_FULL_COPIED = "已复制全文"
+        const val TEXT_FULL_COPY_TOO_LONG = "内容过大，无法复制"
+        const val TEXT_FULL_COPY_FAILED = "复制失败"
     }
 }
