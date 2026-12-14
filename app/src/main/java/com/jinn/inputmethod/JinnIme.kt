@@ -396,6 +396,12 @@ class JinnIme : InputMethodService() {
     /** 剪贴板面板打开标记：仅供诊断日志（视图侧的真实状态在 PinyinKeyboardView 内，重建后不恢复） */
     private var clipboardPanelOpen = false
 
+    /** 硬件键盘接管：上一次在 [onKeyDown] 消费的键码（对应的 KEY_UP 一并吞掉，不留给宿主） */
+    private var lastConsumedKeyDown = -1
+
+    /** 硬件键盘接管：首次真正生效时的提示（进程内只弹一次） */
+    private var hardwareKeyboardHintShown = false
+
     // ── 在线翻译（BYOK，2026-09-30 起） ──
 
     /** 翻译请求代际：新会话 / 新请求都递增，回调只认最新一代（旧结果直接丢弃） */
@@ -4140,6 +4146,92 @@ class JinnIme : InputMethodService() {
         applyFloatingWindow()
     }
 
+    /**
+     * 硬件键盘接管（外接 / 蓝牙 / 平板磁吸键盘）。
+     *
+     * 本输入法原先把实体键盘的字母全部让给宿主，中文用户只能靠软键盘。开关打开后：
+     *  - 字母 → [PinyinKeyboardView.onHardwareLetter]（与点按字母同一套拼音 / 英文 / 搜索路由）
+     *  - 数字 1..9 → 选「当前可见」候选（无候选时交还宿主）
+     *  - 空格 / 回车 / 退格 → 与软键盘同语义
+     *  - 全文覆盖层打开时 BACK 只关覆盖层（第一判，先于开关与其它一切）
+     *
+     * 始终直通（返回 false）的情形：开关关闭、视图未显示、无输入连接、密码框
+     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。
+     * 其余键（标点 / 系统键）先提交未上屏拼音串，再把按键交还宿主。
+     *
+     * ⚠ 视图未显示时不接管：Android 在硬件键盘连接时默认不弹软键盘，
+     * 此时候选栏不可见，强行接管等于让用户「盲打拼音」，所以按显示状态闸门。
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // ① 全文覆盖层：只关覆盖层，不再往下走（即使接管开关关闭，覆盖层也要能用返回键关）
+        if (keyCode == KeyEvent.KEYCODE_BACK && pinyinKeyboard?.closeClipboardFullText() == true) {
+            return true
+        }
+        // ② 接管开关 / 视图可见性 / 输入连接
+        if (!prefs.hardwareKeyboardEnabled) return super.onKeyDown(keyCode, event)
+        if (!isInputViewShown) return super.onKeyDown(keyCode, event)
+        if (currentInputConnection == null) return super.onKeyDown(keyCode, event)
+        // ③ 密码框：本会话抑制学习，同时也不接管（避免拼音串进密码输入框）
+        if (suppressLearningForSession) return super.onKeyDown(keyCode, event)
+        // ④ 组合键直通（Ctrl+C / Alt+Tab 一类不能被输入法吞掉）
+        if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {
+            return super.onKeyDown(keyCode, event)
+        }
+        // ⑤ 剪贴板面板开着：面板里没有文字输入目标，按键交还宿主
+        if (clipboardPanelOpen) return super.onKeyDown(keyCode, event)
+
+        val keyboard = pinyinKeyboard ?: return super.onKeyDown(keyCode, event)
+        val handled = when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> {
+                keyboard.onHardwareBackspace()
+                true
+            }
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                keyboard.onHardwareEnter()
+                true
+            }
+            KeyEvent.KEYCODE_SPACE -> {
+                keyboard.onHardwareSpace()
+                true
+            }
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+                keyboard.pickVisibleCandidate(keyCode - KeyEvent.KEYCODE_0)
+            else -> {
+                val c = event.unicodeChar.toChar()
+                if (c in 'a'..'z' || c in 'A'..'Z') {
+                    keyboard.onHardwareLetter(c)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        if (handled) {
+            lastConsumedKeyDown = keyCode
+            if (!hardwareKeyboardHintShown) {
+                hardwareKeyboardHintShown = true
+                toast(TEXT_HARDWARE_KB_HINT)
+            }
+            return true
+        }
+        // 未接管的键：先把未上屏的拼音串落字，再交还宿主（否则输入框切走 / 宿主处理按键时拼音串静默丢失）
+        if (keyboard.hasComposing()) keyboard.commitComposing()
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 硬件键盘：只吞掉「已在 [onKeyDown] 消费」那个键的 KEY_UP。
+     *
+     * 不吞的话宿主会收到一个孤立的 KEY_UP（部分应用把它当成一次完整按键，出现重复动作）。
+     */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == lastConsumedKeyDown) {
+            lastConsumedKeyDown = -1
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         Diagnostics.i(TAG, "onFinishInputView: finishingInput=$finishingInput mode=$mode clipboardPanelOpen=$clipboardPanelOpen")
         Diagnostics.event("IME", "FinishInputView", "finish=$finishingInput clipboard=$clipboardPanelOpen")
@@ -6220,6 +6312,9 @@ class JinnIme : InputMethodService() {
 
         /** 选区超单条上限时的复制提示（2026-10-02，L-406，与粘贴链路同一道闸） */
         const val TEXT_COPY_TOO_LONG = "内容过大，未复制"
+
+        /** 硬件键盘接管首次生效提示（设置页开关见「自动唤起键盘」同排） */
+        const val TEXT_HARDWARE_KB_HINT = "硬件键盘接管已生效：数字键选候选，字母走拼音"
 
         /** 写系统剪贴板失败（2026-10-02，L-439，此前只记日志，用户按了没反应） */
         const val TEXT_COPY_FAILED = "复制失败，请重试"

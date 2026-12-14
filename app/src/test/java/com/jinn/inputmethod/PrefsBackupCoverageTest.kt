@@ -125,7 +125,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-07 起 138 → 140：新增面板下沉置底（ignore_system_insets）、符号面板均分（symbol_grid_even）
         // 2026-12-07 起 140 → 141：新增增高鞋垫 1 键（bottom_inset_dp）
         // 2026-12-09 起 141 → 145：新增工具栏 4 个显隐开关（方向 / 全选 / 收起 / 说话）
-        assertEquals("提取到的键常量应是 145 个（改键数请同步本断言）", 145, keyConstants.size)
+        // 2026-12-14 起 145 → 146：新增硬件键盘接管 1 键（hardware_keyboard，换机保留）
+        assertEquals("提取到的键常量应是 146 个（改键数请同步本断言）", 146, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -165,6 +166,7 @@ class PrefsBackupCoverageTest {
             "KEY_SHUANGPIN_SCHEME" to "asInt(v)",
             "KEY_KB_ENGLISH" to "asBool(v)",
             "KEY_AUTO_SHOW_KB" to "asBool(v)",
+            "KEY_HARDWARE_KB" to "asBool(v)",
             "KEY_DEFAULT_MODE" to "asInt(v)",
             "KEY_PREDICT_ENABLED" to "asBool(v)",
             "KEY_CANDIDATE_ROWS" to "asInt(v)",

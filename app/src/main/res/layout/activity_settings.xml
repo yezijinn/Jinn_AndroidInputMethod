@@ -448,6 +448,38 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 硬件键盘接管：外接键盘直接输入中文（字母走拼音、数字选候选）。
+             文案在代码里下发（strings.xml 默认不改动），布局里不写 android:text -->
+        <LinearLayout
+            style="@style/SettingsCardRow"
+            android:baselineAligned="false">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <Switch
+                    android:id="@+id/switch_hardware_keyboard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="40dp"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    style="@style/CardHint"
+                    android:id="@+id/text_hardware_keyboard_desc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"/>
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- 语音入口已与「绑定悬浮键盘」合并到同一行的卡片里（见上方）。
              四块语音配置（总开关 / 授权麦克风 / NAS 地址与识别选项）已于 2026-11-01 整体迁入
              VoiceSettingsActivity（布局 activity_voice_settings.xml），本页不再保留任何语音控件 ——

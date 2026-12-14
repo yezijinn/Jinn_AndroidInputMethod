@@ -9788,4 +9788,52 @@ class RecentFixesRegressionTest {
         }
     }
 
+    @Test
+    fun `硬件键盘接管_返回键先关全文覆盖层_密码框与组合键直通`() {
+        fun src(rel: String): String {
+            val f = listOf(File(rel), File("app/$rel")).firstOrNull { it.isFile }
+                ?: error("找不到 $rel")
+            return TestSources.codeOf(f.readText())
+        }
+
+        val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
+        // ① 返回键第一判：全文覆盖层打开时只关覆盖层，且先于接管开关
+        val backIdx = ime.indexOf("KEYCODE_BACK && pinyinKeyboard?.closeClipboardFullText() == true")
+        val switchIdx = ime.indexOf("if (!prefs.hardwareKeyboardEnabled)")
+        assertTrue("onKeyDown 必须先判全文覆盖层的返回键", backIdx >= 0 && backIdx < switchIdx)
+        assertTrue("密码框必须直通", ime.contains("if (suppressLearningForSession) return super.onKeyDown"))
+        assertTrue(
+            "组合键必须直通",
+            ime.contains("event.isCtrlPressed || event.isMetaPressed || event.isAltPressed"),
+        )
+        assertTrue("数字键必须走可见候选", ime.contains("pickVisibleCandidate(keyCode - KeyEvent.KEYCODE_0)"))
+        assertTrue("未接管的键要先提交拼音串", ime.contains("if (keyboard.hasComposing()) keyboard.commitComposing()"))
+
+        val kb = src("src/main/java/com/jinn/inputmethod/PinyinKeyboardView.kt")
+        assertTrue(
+            "数字选候选必须与渲染同源",
+            kb.contains("val text = renderedItems(inputEmpty).getOrNull(n - 1)"),
+        )
+        assertTrue("关闭剪贴板面板必须摘掉全文覆盖层", kb.contains("clipboardPanel?.hideFullText()"))
+
+        val panel = src("src/main/java/com/jinn/inputmethod/ClipboardPanelView.kt")
+        assertTrue("文本条目必须有「全文」入口", panel.contains("actionFullText = tabButton(TEXT_FULL_TEXT)"))
+        assertTrue("全文必须分段渲染", panel.contains("ClipboardClassifier.segmentsOf(content)"))
+        assertTrue("复制全文必须走单条上限", panel.contains("ClipboardStore.exceedsItemLimit(content, limit)"))
+
+        val prefs = src("src/main/java/com/jinn/inputmethod/Prefs.kt")
+        assertTrue("硬件键盘开关必须进备份导出", prefs.contains("put(KEY_HARDWARE_KB, hardwareKeyboardEnabled)"))
+        assertTrue("硬件键盘开关必须进备份导入", prefs.contains("KEY_HARDWARE_KB -> asBool(v)"))
+
+        val layout = File(
+            listOf(
+                File("src/main/res/layout/activity_settings.xml"),
+                File("app/src/main/res/layout/activity_settings.xml"),
+            ).first { it.isFile }.path,
+        ).readText()
+        assertTrue("设置页必须有硬件键盘开关", layout.contains("android:id=\"@+id/switch_hardware_keyboard\""))
+        val settings = src("src/main/java/com/jinn/inputmethod/SettingsActivity.kt")
+        assertTrue("开关文案必须代码下发", settings.contains("switchHardwareKeyboard.text = TEXT_HARDWARE_KEYBOARD"))
+    }
+
 }

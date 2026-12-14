@@ -63,6 +63,7 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var switchAutoShowKeyboard: Switch
     private lateinit var switchUserLearning: Switch
     private lateinit var switchPredict: Switch
+    private lateinit var switchHardwareKeyboard: Switch
 
     /** 在线翻译（BYOK）：总开关 + 入口按钮 + 状态摘要（文案全部代码下发） */
     private lateinit var switchTranslate: Switch
@@ -232,6 +233,10 @@ class SettingsActivity : ComponentActivity() {
         switchAutoShowKeyboard = findViewById(R.id.switch_auto_show_keyboard)
         switchUserLearning = findViewById(R.id.switch_user_learning)
         switchPredict = findViewById(R.id.switch_predict)
+        // 硬件键盘接管：文案代码下发（strings.xml 默认不改动），与「自动唤起键盘」同一张卡风格
+        switchHardwareKeyboard = findViewById(R.id.switch_hardware_keyboard)
+        switchHardwareKeyboard.text = TEXT_HARDWARE_KEYBOARD
+        findViewById<TextView>(R.id.text_hardware_keyboard_desc).text = TEXT_HARDWARE_KEYBOARD_DESC
         // 在线翻译（BYOK）：开关 + 入口 + 状态摘要，文案全部代码下发（strings.xml 默认不改动）
         switchTranslate = findViewById(R.id.switch_translate)
         switchTranslate.text = TEXT_TRANSLATE_SWITCH
@@ -402,6 +407,11 @@ class SettingsActivity : ComponentActivity() {
         switchPredict.setOnCheckedChangeListener { _, checked ->
             prefs.predictEnabled = checked
             Diagnostics.i(TAG, "候选预测词: ${if (checked) "开启" else "关闭"}（立即生效）")
+        }
+        // 硬件键盘接管：勾选即写入；JinnIme.onKeyDown 每次实时读取，无需重启
+        switchHardwareKeyboard.setOnCheckedChangeListener { _, checked ->
+            prefs.hardwareKeyboardEnabled = checked
+            Diagnostics.i(TAG, "硬件键盘接管: ${if (checked) "开启" else "关闭"}（立即生效）")
         }
 
         // 保活相关（前台服务 / 无障碍互保 / ROOT 白名单 / 电池白名单）已全部移除：
@@ -594,6 +604,7 @@ class SettingsActivity : ComponentActivity() {
 
     private fun loadPrefs() {
         switchAutoShowKeyboard.isChecked = prefs.autoShowKeyboard
+        switchHardwareKeyboard.isChecked = prefs.hardwareKeyboardEnabled
         bindTranslateCard()
 
         switchUseTraditional.isChecked = prefs.useTraditional
@@ -1756,6 +1767,10 @@ class SettingsActivity : ComponentActivity() {
          * 本页只留这一个入口，与「绑定悬浮键盘」同排；状态小字已删）。
          */
         const val TEXT_VOICE_ENTRY = "语音转为文字"
+
+        /** 硬件键盘接管（开关标题 + 说明小字；布局不写 android:text） */
+        const val TEXT_HARDWARE_KEYBOARD = "硬件键盘接管"
+        const val TEXT_HARDWARE_KEYBOARD_DESC = "外接键盘直接输入中文：字母走拼音、数字选候选；密码框与组合键直通"
 
     /** 反馈入口按钮：全宽一行，点开系统浏览器直达问卷（作者域文案，逐字固定） */
     const val TEXT_FEEDBACK = "填写反馈意见 可直发给作者"
