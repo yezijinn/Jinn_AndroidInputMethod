@@ -2234,9 +2234,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 两个必须守住的点：
      *  - **跳过方向面板**：它是运行时 `addView` 进字母区的（带 [DIRECTION_PANEL_TAG]），出现时各字母行已经 GONE；
      *    把它当字母行改高度，九宫格与字母区就会各占一个高度。
-     *  - 面板高度不跟着变：剪贴板 / 图库面板固定 162dp×2（实测验证过的方案）；
-     *    若跟随键高，最大档（[KeyAppearance.MAX_KEY_HEIGHT_DP]，数字从常量读、不写死 ——
-     *    BUG.md L-1291）下三行会把小屏手机的键盘顶出可视区。
+     *  - 面板高度跟着字母区走：剪贴板 / 图库面板取字母区实高 + 底排实高，打开时连底排一起收起，
+     *    键盘总高不变；面板高度另有可用高夹取（[panelHeightPx]），键高拉满也不会把面板顶出可视区。
      */
     private fun applyLetterRowHeight(keyHeightDp: Float, density: Float) {
         val px = letterRowHeightOverridePx ?: (keyHeightDp * density).roundToInt()
@@ -5893,7 +5892,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 是否有面板正占着字母区（剪贴板 / 图库任一） */
     fun isPanelActive(): Boolean = clipboardActive || galleryActive
 
-    /** 面板首选高度（px）= 162dp × 2 × density。底排全宽态的历史值，别改（改了底部键盘整排跟着变高） */
+    /** 底排全宽态的历史首选高度（px）：只在量不到字母区实高时兜底，正常路径见 [panelHeightPx] */
     private fun panelPreferredHeightPx(): Int =
         (PANEL_PREFERRED_HEIGHT_DP * 2 * resources.displayMetrics.density).toInt()
 
@@ -5919,9 +5918,42 @@ class PinyinKeyboardView @JvmOverloads constructor(
         return parentH - bodyTop - bottomH
     }
 
-    /** 面板高度：窗口给得出多少就用多少，给不出更多就按首选值（绝不反过来把窗口撑高） */
-    private fun panelHeightPx(): Int =
-        FloatingKeyboard.panelHeightPx(panelPreferredHeightPx(), panelAvailableHeightPx())
+    /**
+     * 面板高度 = 字母区实高 + 底排高：面板打开时连底排（符号/空格/回车）一起盖住，
+     * 键盘总高仍与平时一致（底排 GONE 后由面板补上同样高度，不撑高）。
+     *
+     * 字母区实高在面板未激活时量；面板激活期间用打开时记下的值（此时 contentArea
+     * 已是面板高，再量会把底排高度算两遍）。冷启动第一帧还没量到时退回
+     * [FloatingKeyboard.panelHeightPx] 夹取的值。
+     */
+    private fun panelHeightPx(): Int {
+        val bottom = bottomRowMeasuredHeightPx()
+        if (!isPanelActive()) {
+            val letters = naturalLettersHeightPx()
+            if (letters > 0) panelLettersHeightPx = letters
+        }
+        if (panelLettersHeightPx > 0) {
+            val target = panelLettersHeightPx + bottom
+            val avail = panelAvailableHeightPx()
+            return if (avail > 0) target.coerceAtMost(avail + bottom) else target
+        }
+        return FloatingKeyboard.panelHeightPx(panelPreferredHeightPx(), panelAvailableHeightPx())
+    }
+
+    /** 字母区自然高（量不到返回 0） */
+    private fun naturalLettersHeightPx(): Int =
+        viewLetters.height.takeIf { it > 0 }
+            ?: contentArea.height.takeIf { it > 0 }
+            ?: 0
+
+    /** 底排（符号/空格/回车）实高（量不到返回 0） */
+    private fun bottomRowMeasuredHeightPx(): Int {
+        val row = bottomRowView() ?: return 0
+        return row.layoutParams?.height?.takeIf { it > 0 } ?: row.height.takeIf { it > 0 } ?: 0
+    }
+
+    /** 打开时记下的字母区实高（面板激活期间据此算面板高，避免把底排算两遍） */
+    private var panelLettersHeightPx = 0
 
     /**
      * 容器窗口高变过之后按新的可用高重设面板高度（幂等）。
@@ -5982,7 +6014,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 显示剪贴板面板：候选栏与底部功能行固定不动，面板占用二者之间全部空间。
      *
      * 布局机制（真机验证结论）：
-     * - 会修改 layoutParams：contentArea 被改成固定高度 162dp×2（按 density 换算成 px），
+     * - 会修改 layoutParams：contentArea 被改成「字母区 + 底排」实高（底排同时收起，键盘总高不变）
      *   面板 MATCH_PARENT 填满它。固定高度让面板不受 IME 窗口初始测量影响（冷启动稳定）。
      * - viewLetters 实际用 GONE 而非 INVISIBLE：contentArea 已是固定高度，
      *   GONE 不会导致塌缩。
@@ -6010,14 +6042,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
             // 不收就是「点了历史没反应」；键盘上「图库」键也会卡在红色「返回」态（L-1024）
             hideGalleryPanel()
 
-            // contentArea 高度 = 字母区 2 倍（实测验证过的方案）。
+            // contentArea 高度 = 字母区 + 底排实高（底排同时收起，键盘总高不变）。
             // 关键：contentArea 的父是 LinearLayout（PinyinKeyboardView 根），
             // 必须用 LinearLayout.LayoutParams；用 FrameLayout.LayoutParams
             // 会 ClassCastException（键盘收起循环）。
             // 固定确定高度：面板不受 IME 窗口初始测量影响（冷启动稳定）。
-            // 悬浮态窗口只有 922px（键盘 830）：写死 1134 会被窗口裁掉 506px（实测可视只剩
-            // 628）、底排整排移出窗外 ⇒ 高度按窗口实际可用高收（[panelHeightPx]）。
-            // 底部全宽态容器是 wrap_content ⇒ 可用高为 0 ⇒ 仍取首选值，与历史逐像素一致。
+            // 悬浮态 / 底部全宽态同一口径：都取字母区实高（[panelHeightPx]）。
             // ⚠ 高度到**揭示那一刻**才算（见 reveal 内）：取数可能等上 PANEL_REVEAL_TIMEOUT_MS，
             //   其间换档 / 拖动 / 旋转改了窗口高，先算的高度就成了旧值（面板要么被裁一截，
             //   要么在底下留一条空白带），且下一次几何变化之前不会自愈。
@@ -6032,14 +6062,15 @@ class PinyinKeyboardView @JvmOverloads constructor(
             panel.onPanelShown()
             val reveal = {
                 val panelH = panelHeightPx()
-                // 高度与可见性必须**同一帧**改（BUG.md L-1320）：先改高度会让键盘先长高
-                // 432px 而面板还是空的，那一瞬就是用户看到的「面板全屏化」
+                // 高度与可见性必须**同一帧**改（BUG.md L-1320）：只改高度会先露出空面板一瞬
                 contentArea.layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     panelH,
                 )
                 // viewLetters GONE（contentArea 已是固定高度，不塌缩）
                 viewLetters.visibility = View.GONE
+                // 底排也收起来：面板要把「符号 / 空格 / 回车」那一行一起盖住（面板高度已含它）
+                bottomRowView()?.visibility = View.GONE
                 panel.visibility = View.VISIBLE
                 clipboardActive = true
                 syncKeyboardContentMode()
@@ -6194,6 +6225,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private fun restoreLettersLayout() {
         viewLetters.visibility = View.VISIBLE
         restoreLetterRows()
+        // 面板打开时收起来的底排（符号/空格/回车）在这里还原
+        bottomRowView()?.visibility = View.VISIBLE
         clipboardPanel?.visibility = View.GONE
         galleryPanel?.visibility = View.GONE
         digitNumpad?.visibility = View.GONE
@@ -6546,6 +6579,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     panelH,
                 )
                 viewLetters.visibility = View.GONE
+                // 底排也收起来：面板要把「符号 / 空格 / 回车」那一行一起盖住（面板高度已含它）
+                bottomRowView()?.visibility = View.GONE
                 panel.visibility = View.VISIBLE
                 galleryActive = true
                 syncKeyboardContentMode()
@@ -6851,9 +6886,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         const val PANEL_COMPACT_SLOTS = 8
 
         /**
-         * 面板首选高度（dp，两倍系数用在调用点）：剪贴板 / 图库面板在**底部全宽态**的固定高。
+         * 面板兜底高度（dp，两倍系数用在调用点）：量不到字母区实高时才用。
          *
-         * 实测验证过的方案（162dp×2，density 3.5 下 1134px）；悬浮态窗口比它矮，实际落地高度由
+         * 正常路径是「字母区实高 + 底排实高」，见 [panelHeightPx]；悬浮态窗口比它矮时再由
          * [FloatingKeyboard.panelHeightPx] 按窗口可用高收窄。
          */
         const val PANEL_PREFERRED_HEIGHT_DP = 162f
