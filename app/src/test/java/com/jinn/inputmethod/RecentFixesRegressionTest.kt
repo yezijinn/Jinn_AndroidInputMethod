@@ -9798,10 +9798,22 @@ class RecentFixesRegressionTest {
 
         val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
         // ① 返回键第一判：全文覆盖层 / 剪贴板面板先关掉，且先于接管开关
-        val backIdx = ime.indexOf("if (pinyinKeyboard?.closeClipboardFullText() == true) return true")
+        val backIdx = ime.indexOf("if (pinyinKeyboard?.closeClipboardFullText() == true)")
         val switchIdx = ime.indexOf("if (!prefs.hardwareKeyboardEnabled)")
         assertTrue("onKeyDown 必须先判返回键", backIdx >= 0 && backIdx < switchIdx)
         assertTrue("返回键必须先关剪贴板面板", ime.contains("pinyinKeyboard?.hideClipboardPanel()"))
+        // 两条 BACK 消费分支都要与 onKeyUp 配对，否则 UP 会作为孤立抬起落到宿主
+        val backBlock = TestSources.blockAfter(ime, "if (keyCode == KeyEvent.KEYCODE_BACK) {")
+        assertEquals(
+            "BACK 两条消费分支都必须登记 lastConsumedKeyDown",
+            2,
+            Regex("lastConsumedKeyDown = keyCode").findAll(backBlock).count(),
+        )
+        assertEquals(
+            "BACK 消费后必须 startTracking 以便配对抬起",
+            2,
+            Regex("event\\.startTracking\\(\\)").findAll(backBlock).count(),
+        )
         assertTrue("密码框必须直通", ime.contains("if (suppressLearningForSession) return super.onKeyDown"))
         assertTrue(
             "组合键必须直通",
@@ -9812,6 +9824,22 @@ class RecentFixesRegressionTest {
         assertTrue(
             "Shift + 数字 / 减号是符号，不能当热键",
             ime.contains("if (!event.isShiftPressed) {"),
+        )
+        assertTrue(
+            "小键盘必须按 NumLock 走标准数字 / 符号",
+            ime.contains("PhysicalKeyMap.numpadText(keyCode, numLockOn)"),
+        )
+        assertTrue(
+            "小键盘关 NumLock 必须走导航键",
+            ime.contains("PhysicalKeyMap.numpadNavKey(keyCode)"),
+        )
+        assertTrue(
+            "Shift 主数字与减等号必须出标准符号",
+            ime.contains("PhysicalKeyMap.shiftedSymbol(keyCode)"),
+        )
+        assertTrue(
+            "标准 108 标点必须接硬件路由",
+            ime.contains("keyboard.onHardwarePunctuation(keyCode, event.isShiftPressed)"),
         )
         assertTrue("未接管的键要先提交拼音串", ime.contains("if (keyboard.hasComposing()) keyboard.commitComposing()"))
         // 大写：Shift 与 CapsLock 同义（英文模式出大写，拼音串只收小写）

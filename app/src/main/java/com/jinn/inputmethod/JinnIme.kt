@@ -4181,14 +4181,16 @@ class JinnIme : InputMethodService() {
      * 开关打开后（默认开）：
      *  - 字母 → [PinyinKeyboardView.onHardwareLetter]（与点按字母同一套拼音 / 英文 / 搜索路由；
      *    中文模式只收小写，Shift 不污染拼音串）
-     *  - 数字 1..9 → 当前屏第 1..9 个候选，0 → 第 10 个（翻页后从新一屏开头数）；没有候选 / 不在字母层时交还宿主
-     *  - `-` / `=`（以及 PageUp / PageDown）→ 候选栏整屏翻页，末尾继续渲染下一批
+     *  - 主数字 1..9 → 当前屏第 1..9 个候选，0 → 第 10 个（翻页后从新一屏开头数）；没有候选 / 不在字母层时交还宿主
+     *  - `-` / `=`（以及 PageUp / PageDown）→ 候选栏整屏翻页，末尾继续渲染下一批；Shift 时改出 `_` / `+`
+     *  - 标点 `[ ] \ ; ' , . /` → 中文模式出中文标点（引号左右交替，Shift 出 `{ } | ： “/” 《 》 ？`），
+     *    英文模式出 ASCII；中文有拼音串时先上屏首候选再出标点
+     *  - 小键盘（numpad）：NumLock 开按标准数字 / 运算符半角输出；关时方向 / Home / End / PgUp / PgDn / Ins / Del 导航
      *  - 空格 / 回车 / 退格 → 与软键盘同语义
      *  - 全文覆盖层打开时 BACK 只关覆盖层（第一判，先于开关与其它一切）
      *
      * 始终直通（返回 false）的情形：开关关闭、无输入连接、密码框
-     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开、
-     * 按住 Shift 的数字（那是 `!@#$` 一类符号）。其余键（标点 / 系统键）先提交未上屏
+     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。其余键（未映射的系统键）先提交未上屏
      * 拼音串，再把按键交还宿主。
      *
      * ⚠ 视图没显示时不是「不接管」：系统在硬键盘接入时常常不弹键盘（连候选栏都没有，
@@ -4198,9 +4200,15 @@ class JinnIme : InputMethodService() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // ① 返回键：全文覆盖层 / 剪贴板面板先关掉，不落到宿主（否则按键一次就退回桌面）
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (pinyinKeyboard?.closeClipboardFullText() == true) return true
+            if (pinyinKeyboard?.closeClipboardFullText() == true) {
+                lastConsumedKeyDown = keyCode
+                event.startTracking()
+                return true
+            }
             if (clipboardPanelOpen) {
                 pinyinKeyboard?.hideClipboardPanel()
+                lastConsumedKeyDown = keyCode
+                event.startTracking()
                 return true
             }
             return super.onKeyDown(keyCode, event)
@@ -4245,9 +4253,10 @@ class JinnIme : InputMethodService() {
     /**
      * 硬件键分发：返回 true 表示本输入法已消费该键。
      *
-     * 数字 / 翻页只在字母层且有候选时算热键（[PinyinKeyboardView.pickVisibleCandidate] /
+     * 小键盘独立走标准数字 / 导航语义，不参与候选热键；主数字 1..0 与 `-` / `=`
+     * 仍按候选 / 翻页热键处理（[PinyinKeyboardView.pickVisibleCandidate] /
      * [PinyinKeyboardView.pageVisibleCandidates] 自己判层与候选，取不到就返回 false）；
-     * 两处都返回 false 时数字 / `-` `=` 按普通字符交还宿主，不吞键。
+     * 标点与 Shift 符号走 [PinyinKeyboardView.onHardwarePunctuation] / [onHardwareText]。
      */
     private fun handleHardwareKey(keyboard: PinyinKeyboardView, keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
@@ -4264,7 +4273,29 @@ class JinnIme : InputMethodService() {
                 return true
             }
         }
-        // Shift + 数字 / 减号是 `!@#` `_` 一类符号，不是热键
+        // 最右侧小键盘：标准数字键区（NumLock 开数字/符号，关导航；运算符不随 NumLock 变）
+        val numLockOn = (event.metaState and KeyEvent.META_NUM_LOCK_ON) != 0
+        PhysicalKeyMap.numpadText(keyCode, numLockOn)?.let {
+            keyboard.onHardwareText(it)
+            return true
+        }
+        if (!numLockOn) {
+            PhysicalKeyMap.numpadNavKey(keyCode)?.let { navKey ->
+                if (keyboard.hasComposing()) keyboard.commitComposing()
+                guardHostCall("硬件小键盘导航") { sendDownUpKeyEvents(navKey) }
+                return true
+            }
+        }
+        // Shift + 主数字 / 减号 / 等号：!@#$%^&*() _ +
+        if (event.isShiftPressed) {
+            PhysicalKeyMap.shiftedSymbol(keyCode)?.let {
+                keyboard.onHardwareText(it.toString())
+                return true
+            }
+        }
+        // 标准 108 键位标点（中文 / 英文 + 引号交替；有拼音串先上屏首候选）
+        if (keyboard.onHardwarePunctuation(keyCode, event.isShiftPressed)) return true
+        // 主数字 1..0 选候选 / `-` `=` 翻页都只在未按 Shift 时成立
         if (!event.isShiftPressed) {
             PhysicalKeyMap.candidateIndex(keyCode)?.let { return keyboard.pickVisibleCandidate(it) }
             PhysicalKeyMap.pageDirection(keyCode)?.let { return keyboard.pageVisibleCandidates(it) }

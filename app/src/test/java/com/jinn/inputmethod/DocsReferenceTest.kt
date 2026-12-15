@@ -770,6 +770,25 @@ class DocsReferenceTest {
             assertEquals("$key 必须默认开（四项交互开关出厂即开）", "true", dv)
         }
 
+        // ①″ 硬件键盘接管默认值：功能总览与 AGENTS 现状行必须跟 Prefs 真值一致
+        // （2026-12-15 曾代码默认改 true、两处现状文档仍写「默认关闭」）
+        val hwDefault = Regex("""boolOr\(KEY_HARDWARE_KB,\s*(true|false)\)""").find(prefs)?.groupValues?.get(1)
+            ?: error("Prefs.kt 里找不到 KEY_HARDWARE_KB 的默认值")
+        val hwLabel = if (hwDefault == "true") "默认开启" else "默认关闭"
+        val hwLine = doc.lineSequence().firstOrNull { "硬件键盘接管" in it }
+            ?: error("功能总览里找不到「硬件键盘接管」那一行")
+        assertTrue(
+            "功能总览里「硬件键盘接管」的默认值与 Prefs.KEY_HARDWARE_KB 不符（实际应为$hwLabel）：$hwLine",
+            hwLabel in hwLine,
+        )
+        val agentsDoc = readDoc("AGENTS.md") ?: error("找不到 AGENTS.md")
+        val agentsHwLine = agentsDoc.lineSequence().firstOrNull { "硬件键盘接管" in it }
+            ?: error("AGENTS.md 里找不到「硬件键盘接管」那一行")
+        assertTrue(
+            "AGENTS.md 里「硬件键盘接管」的默认值与 Prefs.KEY_HARDWARE_KB 不符（实际应为$hwLabel）：$agentsHwLine",
+            hwLabel in agentsHwLine,
+        )
+
         // ①′ 三个外观默认值：读源码常量，要求文档写当前值（归①默认值类，不新增类别）
         val heightSrc = TestSources.codeSource("KeyAppearance.kt")
         val fontSrc = TestSources.codeSource("CandidateText.kt")

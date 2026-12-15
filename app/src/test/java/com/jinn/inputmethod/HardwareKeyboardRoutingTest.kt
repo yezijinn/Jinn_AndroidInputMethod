@@ -7,7 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 物理键盘按键映射（投屏 / 扩展坞 / 蓝牙键盘）：数字 1..0 选候选、`-` `=` 翻页、字母归一。
+ * 物理键盘按键映射（投屏 / 扩展坞 / 蓝牙键盘）：数字 1..0 选候选、`-` `=` 翻页、字母归一、
+ * 标准 108 键位标点（中文 / 英文）与小键盘数字 / 导航。
  *
  * [PhysicalKeyMap] 是纯函数，这里逐键钉住真值表；[JinnIme.onKeyDown] 的分发顺序由
  * `RecentFixesRegressionTest` 的源码守卫钉住。
@@ -15,12 +16,12 @@ import org.junit.Test
 class HardwareKeyboardRoutingTest {
 
     @Test
-    fun `数字行映射到候选序号_0 是第十个_小键盘同口径`() {
+    fun `主数字行映射到候选序号_0 是第十个_小键盘不参与`() {
         assertEquals(1, PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_1))
         assertEquals(9, PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_9))
         assertEquals(10, PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_0))
-        assertEquals(5, PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_NUMPAD_5))
-        assertEquals(10, PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_NUMPAD_0))
+        assertNull(PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_NUMPAD_5))
+        assertNull(PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_NUMPAD_0))
         assertNull(PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_A))
         assertNull(PhysicalKeyMap.candidateIndex(KeyEvent.KEYCODE_MINUS))
     }
@@ -33,6 +34,99 @@ class HardwareKeyboardRoutingTest {
         assertEquals(1, PhysicalKeyMap.pageDirection(KeyEvent.KEYCODE_PAGE_DOWN))
         assertNull(PhysicalKeyMap.pageDirection(KeyEvent.KEYCODE_SPACE))
         assertNull(PhysicalKeyMap.pageDirection(KeyEvent.KEYCODE_1))
+    }
+
+    @Test
+    fun `Shift 主数字与减等号输出标准符号`() {
+        assertEquals('!', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_1))
+        assertEquals('@', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_2))
+        assertEquals('#', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_3))
+        assertEquals('$', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_4))
+        assertEquals('%', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_5))
+        assertEquals('^', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_6))
+        assertEquals('&', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_7))
+        assertEquals('*', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_8))
+        assertEquals('(', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_9))
+        assertEquals(')', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_0))
+        assertEquals('_', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_MINUS))
+        assertEquals('+', PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_EQUALS))
+        assertNull(PhysicalKeyMap.shiftedSymbol(KeyEvent.KEYCODE_A))
+    }
+
+    @Test
+    fun `108 键位标点_中文模式未 Shift 与 Shift 真值表`() {
+        fun cn(code: Int, shifted: Boolean, left: Boolean = true) =
+            PhysicalKeyMap.punctuationOf(code, shifted, english = false, singleQuoteLeft = left, doubleQuoteLeft = left)
+
+        assertEquals('【', cn(KeyEvent.KEYCODE_LEFT_BRACKET, false))
+        assertEquals('】', cn(KeyEvent.KEYCODE_RIGHT_BRACKET, false))
+        assertEquals('、', cn(KeyEvent.KEYCODE_BACKSLASH, false))
+        assertEquals('；', cn(KeyEvent.KEYCODE_SEMICOLON, false))
+        assertEquals('‘', cn(KeyEvent.KEYCODE_APOSTROPHE, false, left = true))
+        assertEquals('’', cn(KeyEvent.KEYCODE_APOSTROPHE, false, left = false))
+        assertEquals('，', cn(KeyEvent.KEYCODE_COMMA, false))
+        assertEquals('。', cn(KeyEvent.KEYCODE_PERIOD, false))
+        assertEquals('、', cn(KeyEvent.KEYCODE_SLASH, false))
+        assertEquals('{', cn(KeyEvent.KEYCODE_LEFT_BRACKET, true))
+        assertEquals('}', cn(KeyEvent.KEYCODE_RIGHT_BRACKET, true))
+        assertEquals('|', cn(KeyEvent.KEYCODE_BACKSLASH, true))
+        assertEquals('：', cn(KeyEvent.KEYCODE_SEMICOLON, true))
+        assertEquals('“', cn(KeyEvent.KEYCODE_APOSTROPHE, true, left = true))
+        assertEquals('”', cn(KeyEvent.KEYCODE_APOSTROPHE, true, left = false))
+        assertEquals('《', cn(KeyEvent.KEYCODE_COMMA, true))
+        assertEquals('》', cn(KeyEvent.KEYCODE_PERIOD, true))
+        assertEquals('？', cn(KeyEvent.KEYCODE_SLASH, true))
+        assertNull(cn(KeyEvent.KEYCODE_A, false))
+    }
+
+    @Test
+    fun `108 键位标点_英文模式未 Shift 与 Shift 真值表`() {
+        fun en(code: Int, shifted: Boolean) =
+            PhysicalKeyMap.punctuationOf(code, shifted, english = true)
+
+        assertEquals('[', en(KeyEvent.KEYCODE_LEFT_BRACKET, false))
+        assertEquals(']', en(KeyEvent.KEYCODE_RIGHT_BRACKET, false))
+        assertEquals('\\', en(KeyEvent.KEYCODE_BACKSLASH, false))
+        assertEquals(';', en(KeyEvent.KEYCODE_SEMICOLON, false))
+        assertEquals('\'', en(KeyEvent.KEYCODE_APOSTROPHE, false))
+        assertEquals(',', en(KeyEvent.KEYCODE_COMMA, false))
+        assertEquals('.', en(KeyEvent.KEYCODE_PERIOD, false))
+        assertEquals('/', en(KeyEvent.KEYCODE_SLASH, false))
+        assertEquals('{', en(KeyEvent.KEYCODE_LEFT_BRACKET, true))
+        assertEquals('}', en(KeyEvent.KEYCODE_RIGHT_BRACKET, true))
+        assertEquals('|', en(KeyEvent.KEYCODE_BACKSLASH, true))
+        assertEquals(':', en(KeyEvent.KEYCODE_SEMICOLON, true))
+        assertEquals('"', en(KeyEvent.KEYCODE_APOSTROPHE, true))
+        assertEquals('<', en(KeyEvent.KEYCODE_COMMA, true))
+        assertEquals('>', en(KeyEvent.KEYCODE_PERIOD, true))
+        assertEquals('?', en(KeyEvent.KEYCODE_SLASH, true))
+        assertNull(en(KeyEvent.KEYCODE_A, false))
+    }
+
+    @Test
+    fun `小键盘标准数字与符号_NumLock 关闭走导航`() {
+        assertEquals("0", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_0, numLockOn = true))
+        assertEquals("5", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_5, numLockOn = true))
+        assertEquals("9", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_9, numLockOn = true))
+        assertEquals(".", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_DOT, numLockOn = true))
+        assertEquals("+", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_ADD, numLockOn = true))
+        assertEquals("-", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_SUBTRACT, numLockOn = true))
+        assertEquals("*", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_MULTIPLY, numLockOn = true))
+        assertEquals("/", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_DIVIDE, numLockOn = true))
+        assertNull(PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_5, numLockOn = false))
+        assertNull(PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_DOT, numLockOn = false))
+        assertEquals("+", PhysicalKeyMap.numpadText(KeyEvent.KEYCODE_NUMPAD_ADD, numLockOn = false))
+        assertNull(PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_5))
+        assertEquals(KeyEvent.KEYCODE_INSERT, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_0))
+        assertEquals(KeyEvent.KEYCODE_MOVE_END, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_1))
+        assertEquals(KeyEvent.KEYCODE_DPAD_DOWN, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_2))
+        assertEquals(KeyEvent.KEYCODE_PAGE_DOWN, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_3))
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_4))
+        assertEquals(KeyEvent.KEYCODE_DPAD_RIGHT, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_6))
+        assertEquals(KeyEvent.KEYCODE_MOVE_HOME, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_7))
+        assertEquals(KeyEvent.KEYCODE_DPAD_UP, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_8))
+        assertEquals(KeyEvent.KEYCODE_PAGE_UP, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_9))
+        assertEquals(KeyEvent.KEYCODE_FORWARD_DEL, PhysicalKeyMap.numpadNavKey(KeyEvent.KEYCODE_NUMPAD_DOT))
     }
 
     @Test

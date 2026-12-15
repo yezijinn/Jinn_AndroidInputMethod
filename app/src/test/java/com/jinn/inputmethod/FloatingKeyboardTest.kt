@@ -859,6 +859,10 @@ class FloatingKeyboardTest {
         assertTrue("只动布局，不动面板状态", "clipboardActive =" !in suspend && "galleryActive =" !in suspend)
         val resume = TestSources.blockAfter(view, "fun resumePanelAfterMeasure(")
         assertTrue("摆回去要按新的可用高", "panelHeightPx()" in resume)
+        assertTrue(
+            "摆回面板时底排必须继续收起（restoreLettersLayout 会把底排设回可见，漏收则面板下多出一行按键）",
+            "bottomRowView()?.visibility = View.GONE" in resume,
+        )
     }
 
     /** 窗口高被改过之后（换档 / 四角拖动 / 回到底部）面板高度必须重算 */
