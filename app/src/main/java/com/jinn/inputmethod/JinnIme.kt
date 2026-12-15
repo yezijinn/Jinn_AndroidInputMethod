@@ -23,6 +23,7 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -427,6 +428,22 @@ class JinnIme : InputMethodService() {
      * 初值 false；onStartInput 首次同步真值。
      */
     private var hwModeActiveCached = false
+
+    /**
+     * 投屏注入键虚拟硬件会话：scrcpy SDK 注入模式没有物理键盘
+     * （`configuration.keyboard == KEYBOARD_NOKEYS`），但字母键仍走 [HardwareInputCore]，
+     * 候选条经独立 candidates 通道显示，不弹完整软面板。
+     *
+     * 仅在注入活动期间为 true；物理模式（[hwModeActive]）不置此标志。
+     * 生命周期边界、空闲恢复软键盘、开关关闭与超时时复位。
+     */
+    private var injectedHwActive = false
+
+    /** 最近一次注入键动作时间（uptime，用于判断软键盘显示请求是否还在输入节律内） */
+    private var injectedLastActionAt = 0L
+
+    /** 注入会话空闲超时：提交残留原文、作废会话并收起候选窗 */
+    private val injectedHwIdleTimeout = Runnable { onInjectedHwIdleTimeout() }
 
     // ── 在线翻译（BYOK，2026-09-30 起） ──
 
@@ -3732,6 +3749,7 @@ class JinnIme : InputMethodService() {
         // `wasInFlight` 快照仍保证整条链路上最多弹一次。
         cancelTranslate(notify = true)
         // 硬件候选条：会话边界清内核状态并收起候选条（避免拼音串跨输入框残留）
+        if (injectedHwActive) resetInjectedHardwareMode("onFinishInput")
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
@@ -3749,6 +3767,74 @@ class JinnIme : InputMethodService() {
             resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
 
     /**
+     * 硬件输入接管总闸：物理硬件模式，或投屏注入键激活的虚拟硬件会话。
+     * 软键盘路径（两者皆否）必须零回归。
+     */
+    private fun hardwareKeyInputActive(): Boolean =
+        hwModeActive() || (injectedHwActive && prefs.hardwareKeyboardEnabled)
+
+    /**
+     * 是否满足「投屏 SDK 注入键」启动条件：开关开启、事件来自键盘源、
+     * 且是可进入拼音 / 英文内核的字母键。方向键 / 音量键 / 数字等不激活虚拟会话。
+     */
+    private fun canStartInjectedHardwareMode(event: KeyEvent): Boolean =
+        prefs.hardwareKeyboardEnabled &&
+            event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            PhysicalKeyMap.letterOf(event.keyCode, event.unicodeChar) != null
+
+    /**
+     * 激活虚拟硬件会话：先提交软键盘可能残留的组合态，再清内核并刷新窗口显示态。
+     * 完整软面板若此前已显示，[updateInputViewShown] 会按 [onEvaluateInputViewShown] 收起它。
+     */
+    private fun activateInjectedHardwareMode() {
+        if (!injectedHwActive) {
+            injectedHwActive = true
+            Diagnostics.i(TAG, "投屏注入键接管：激活虚拟硬件会话")
+        }
+        pinyinKeyboard?.commitComposing()
+        hwCore.clear()
+        updateInputViewShown()
+        touchInjectedHwTimeout()
+    }
+
+    /** 记录一次注入键动作并重置空闲超时。 */
+    private fun touchInjectedHwTimeout() {
+        injectedLastActionAt = SystemClock.uptimeMillis()
+        ui.removeCallbacks(injectedHwIdleTimeout)
+        if (injectedHwActive) {
+            ui.postDelayed(injectedHwIdleTimeout, INJECTED_HW_IDLE_TIMEOUT_MS)
+        }
+    }
+
+    /**
+     * 结束虚拟硬件会话并复位相关状态。
+     *
+     * 先清标志再刷新候选条，让候选条隐藏态回到框架默认可见性（不是注入期间的 GONE）；
+     * [hideWindow] 为 true 时再收起窗口，避免在恢复软键盘的路径上误收窗口。
+     */
+    private fun resetInjectedHardwareMode(reason: String, hideWindow: Boolean = false) {
+        if (!injectedHwActive) return
+        Diagnostics.i(TAG, "投屏注入键接管：结束虚拟硬件会话（$reason）")
+        injectedHwActive = false
+        injectedLastActionAt = 0L
+        ui.removeCallbacks(injectedHwIdleTimeout)
+        consumedKeys.clear()
+        hwCore.clear()
+        updateHardwareCandidates()
+        if (hideWindow) runCatching { requestHideSelf(0) }
+    }
+
+    /**
+     * 注入会话空闲超时：仍有未上屏拼音就原样落字（与物理模式未消费键同口径），
+     * 然后结束会话并收起候选窗。
+     */
+    private fun onInjectedHwIdleTimeout() {
+        if (!injectedHwActive) return
+        if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())
+        resetInjectedHardwareMode("空闲超时", hideWindow = true)
+    }
+
+    /**
      * 系统每次请求显示 IME 窗口的闸门（InputMethodService 内部所有显示路径都经它判定：
      * 编辑框聚焦自动唤起 / [requestShowSelf] / 配置变化后的自动恢复显示）。
      *
@@ -3764,6 +3850,18 @@ class JinnIme : InputMethodService() {
             Diagnostics.i(TAG, "自动唤起键盘：关闭，禁止主动显示 IME")
             return false
         }
+        // 投屏注入会话：空闲（无未上屏拼音且过了动作宽限窗、非配置变更）时结束会话并交回软键盘；
+        // 仍在组合 / 刚有注入键动作时继续拒绝完整面板，避免候选条与完整面板叠出。
+        if (injectedHwActive && !hwModeActive()) {
+            val idle = !hwCore.hasComposing() &&
+                !configChange &&
+                SystemClock.uptimeMillis() - injectedLastActionAt >= INJECTED_SHOW_RESET_GRACE_MS
+            if (!idle) {
+                Diagnostics.i(TAG, "投屏注入键接管：软键盘显示请求暂缓（组合中或刚有注入键）")
+                return false
+            }
+            resetInjectedHardwareMode("软键盘显示请求")
+        }
         if (hwModeActive()) {
             Diagnostics.i(TAG, "硬件键盘接管：禁止弹完整面板（候选条走独立通道）")
             return false
@@ -3776,8 +3874,18 @@ class JinnIme : InputMethodService() {
      * 视图该不该显示时走这里。硬件接管模式拒绝显示完整面板（候选条独立显示）。
      */
     override fun onEvaluateInputViewShown(): Boolean {
-        if (hwModeActive()) return false
+        if (hardwareKeyInputActive()) return false
         return super.onEvaluateInputViewShown()
+    }
+
+    /**
+     * 候选条隐藏时的可见性：投屏注入会话内把隐藏态改成 [View.GONE]，
+     * 否则框架默认 INVISIBLE 会让不可见的候选窗仍占窗口区域。
+     * 退出注入会话后恢复框架默认值。
+     */
+    override fun getCandidatesHiddenVisibility(): Int {
+        if (injectedHwActive && !hwModeActive()) return View.GONE
+        return super.getCandidatesHiddenVisibility()
     }
 
     /**
@@ -3957,6 +4065,7 @@ class JinnIme : InputMethodService() {
         // 硬件键盘接管（投屏 / 扩展坞 / 蓝牙）：候选条走独立的 setCandidatesViewShown 通道，
         // 不再主动唤起完整面板（revealForHardwareKeyboard 已从硬件链路移除）。
         // 内核状态在每个输入框边界重置，避免上一个输入框的拼音串残留到下一个。
+        if (injectedHwActive) resetInjectedHardwareMode("onStartInput")
         if (hwModeActive()) {
             hwCore.clear()
             updateHardwareCandidates()
@@ -4258,6 +4367,13 @@ class JinnIme : InputMethodService() {
                 insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
                 insets.touchableRegion.setEmpty()
             }
+        } else if (injectedHwActive && !hwModeActive()) {
+            // 投屏注入会话无候选条时：窗口仍短暂可见（隐藏态 GONE），不能按软键盘底栏占位；
+            // 报整屏高 + 空可触区，触摸全落到宿主，等空闲超时 / 软键盘请求再收窗。
+            insets.contentTopInsets = fullHeight
+            insets.visibleTopInsets = fullHeight
+            insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+            insets.touchableRegion.setEmpty()
         }
         if (!floatingActive) return
         insets.contentTopInsets = fullHeight
@@ -4283,6 +4399,10 @@ class JinnIme : InputMethodService() {
         // 或「拔掉键盘后候选条卡住不消」。值变化时按 InputMethodService 约定刷新输入视图显示态。
         val prevHwMode = hwModeActiveCached
         hwModeActiveCached = hwModeActive()
+        // 注入会话没有物理键盘：hwModeActive() 恒 false ⇒ prevHwMode == cached，
+        // 下面的硬件模式变化块不会执行。旋转 / 改分辨率必须独立复位注入会话并收候选条，
+        // 否则候选条几何与触摸区停在旧朝向（部分 ROM 配置变更后不重发 onStartInput）。
+        if (injectedHwActive) resetInjectedHardwareMode("配置变更")
         if (prevHwMode != hwModeActiveCached) {
             // 进入 / 退出硬件模式都收干净面板（含待揭示请求）并作废旧按键配对：
             // updateInputViewShown 只切窗口可见性，不派发 onFinishInputView / onWindowHidden
@@ -4331,6 +4451,11 @@ class JinnIme : InputMethodService() {
      * 只经 [updateHardwareCandidates] 显示独立半透明候选条。
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // 开关关闭即时退出虚拟会话：不接管后续键，并让候选条按软键盘口径复位
+        if (injectedHwActive && !prefs.hardwareKeyboardEnabled) {
+            resetInjectedHardwareMode("开关关闭")
+            updateInputViewShown()
+        }
         // ① 返回键：全文覆盖层 → 剪贴板面板 → 图库面板 逐层先关掉，不落到宿主（否则按键一次就退回桌面）
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (pinyinKeyboard?.closeClipboardFullText() == true) {
@@ -4352,8 +4477,11 @@ class JinnIme : InputMethodService() {
             }
             return super.onKeyDown(keyCode, event)
         }
-        // ② 接管总闸（开关 + 物理键盘在场）/ 输入连接
-        if (!hwModeActive()) return super.onKeyDown(keyCode, event)
+        // ② 接管总闸（物理硬件模式 / 注入会话）或投屏 SDK 字母注入首键
+        val startingInjected = !hardwareKeyInputActive()
+        if (startingInjected && !canStartInjectedHardwareMode(event)) {
+            return super.onKeyDown(keyCode, event)
+        }
         if (currentInputConnection == null) return super.onKeyDown(keyCode, event)
         // ③ 密码框 / 组合键 / 面板打开：直通宿主
         if (suppressLearningForSession) return super.onKeyDown(keyCode, event)
@@ -4363,11 +4491,13 @@ class JinnIme : InputMethodService() {
         }
         // 面板（含待揭示）打开时硬件键直通宿主，与剪贴板面板同策略；BACK 已在上方先关面板
         if (pinyinKeyboard?.hasOpenPanelOrPending() == true) return super.onKeyDown(keyCode, event)
+        if (startingInjected) activateInjectedHardwareMode()
         // ④ 硬件内核分发：不依赖完整输入面板是否创建 / 测量（TIM / QQ / 桌面的关键）。
-        //    hwMode 下不再调 revealForHardwareKeyboard 唤起完整面板，只走候选条通道。
+        //    hwMode / 注入会话下不再调 revealForHardwareKeyboard 唤起完整面板，只走候选条通道。
         configureHardwareCore()
         if (handleHardwareCoreKey(keyCode, event)) {
             consumeKeyDown(keyCode)
+            if (injectedHwActive) touchInjectedHwTimeout()
             if (!hardwareKeyboardHintShown) {
                 hardwareKeyboardHintShown = true
                 toast(TEXT_HARDWARE_KB_HINT)
@@ -4377,6 +4507,7 @@ class JinnIme : InputMethodService() {
         // ⑤ 未接管的键：先把未上屏的原始串原样落字，再交还宿主
         //    （否则输入框切走 / 宿主处理按键时 raw 静默丢失）
         if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())
+        if (injectedHwActive) touchInjectedHwTimeout()
         return super.onKeyDown(keyCode, event)
     }
 
@@ -4482,7 +4613,7 @@ class JinnIme : InputMethodService() {
      * visibleCandidates 之外），选中 / 提交 / 空拼音后内核发 hide。
      */
     private fun updateHardwareCandidates() {
-        if (!hwModeActive() || currentInputConnection == null || !hwCore.hasComposing()) {
+        if (!hardwareKeyInputActive() || currentInputConnection == null || !hwCore.hasComposing()) {
             if (hwCandidateShown) {
                 hwCandidateShown = false
                 hwCandidateBar?.visibility = View.GONE
@@ -4523,6 +4654,7 @@ class JinnIme : InputMethodService() {
         // 拼音键盘若有未上屏内容，提交首候选
         pinyinKeyboard?.commitComposing()
         // 硬件内核同会话边界：不把原始串 / 引号交替 / 词链带进下一个输入框
+        if (injectedHwActive) resetInjectedHardwareMode("onFinishInputView")
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
@@ -4603,6 +4735,7 @@ class JinnIme : InputMethodService() {
         super.onWindowHidden()
         pinyinKeyboard?.commitComposing()
         // 硬件内核同会话边界：窗口隐藏不保证派发 onFinishInputView（见 KDoc 上一段）
+        if (injectedHwActive) resetInjectedHardwareMode("onWindowHidden")
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
@@ -4704,6 +4837,8 @@ class JinnIme : InputMethodService() {
         // 55ms 自我续排的循环一旦活过销毁，就是「用户没碰键盘，字一直被杀」。
         // `stopBackspaceRepeat` 幂等（无挂起任务时只是复位标志），多调一次零代价。
         runCatching { pinyinKeyboard?.stopBackspaceRepeat() }
+        injectedHwActive = false
+        injectedLastActionAt = 0L
         ui.removeCallbacksAndMessages(null)
         // 视图引用断开（与下面 screenOffReceiver 同款口径）：视图持 listener 强引用本服务、
         // 服务也持视图，不置 null 就要等整对引用一起被回收才断（2026-09-30）。
@@ -6868,6 +7003,12 @@ class JinnIme : InputMethodService() {
          * 现在改成派生式（单一真相）：改上限，看门狗自动跟随。
          */
     private const val TRANSLATE_WATCHDOG_MS = (Prefs.TIMEOUT_MAX_SEC + 30) * 1000L
+
+    /** 投屏注入键会话空闲上限：超过后提交残留拼音并收起候选窗，放弃虚拟会话 */
+    private const val INJECTED_HW_IDLE_TIMEOUT_MS = 15_000L
+
+    /** 软键盘显示请求的宽限窗：刚有注入键动作时视为仍在该次输入节律内，不立刻抢回软键盘 */
+    private const val INJECTED_SHOW_RESET_GRACE_MS = 800L
 
     /**
      * 落地复核的读取长度上限（字符）：一次 Binder 往返，只看尾部够不够。

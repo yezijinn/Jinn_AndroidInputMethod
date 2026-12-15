@@ -9829,7 +9829,7 @@ class RecentFixesRegressionTest {
         // ① 返回键第一判：全文覆盖层 → 剪贴板面板 → 图库面板逐层关掉，且先于接管总闸
         val keyDown = TestSources.blockAfter(ime, "override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {")
         val backIdx = keyDown.indexOf("if (keyCode == KeyEvent.KEYCODE_BACK) {")
-        val gateIdx = keyDown.indexOf("if (!hwModeActive()) return super.onKeyDown")
+        val gateIdx = keyDown.indexOf("val startingInjected = !hardwareKeyInputActive()")
         val ctrlIdx = keyDown.indexOf("if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {")
         val panelIdx = keyDown.indexOf("if (pinyinKeyboard?.hasOpenPanelOrPending() == true) return super.onKeyDown")
         val coreIdx = keyDown.indexOf("if (handleHardwareCoreKey(keyCode, event)) {")
@@ -9990,14 +9990,16 @@ class RecentFixesRegressionTest {
             "override fun onEvaluateInputViewShown",
         )
         assertTrue(
-            "接管开启时 onShowInputRequested 必须拒绝完整面板",
+            "接管开启时 onShowInputRequested 必须拒绝完整面板（物理与注入会话）",
             Regex("if \\(hwModeActive\\(\\)\\) \\{[^}]*return false", RegexOption.DOT_MATCHES_ALL)
-                .containsMatchIn(showRequested),
+                .containsMatchIn(showRequested) &&
+                Regex("if \\(injectedHwActive && !hwModeActive\\(\\)\\) \\{[^}]*return false", RegexOption.DOT_MATCHES_ALL)
+                    .containsMatchIn(showRequested),
         )
         val evaluated = TestSources.blockAfter(ime, "override fun onEvaluateInputViewShown")
         assertTrue(
             "插拔键盘后系统重新评估时必须继续拒绝完整面板",
-            evaluated.contains("if (hwModeActive()) return false"),
+            evaluated.contains("if (hardwareKeyInputActive()) return false"),
         )
         // 候选条只在有 composing 时显示；选中 / 提交 / 空拼音后隐藏（无预测候选）
         assertTrue("候选条显隐必须由内核 composing 驱动", ime.contains("private fun updateHardwareCandidates()"))
@@ -10093,6 +10095,124 @@ class RecentFixesRegressionTest {
         assertTrue("系统闸门键名按框架字面量读", settings.contains("KEY_SHOW_IME_WITH_HARD_KEYBOARD"))
         assertTrue("长按必须能直达系统物理键盘页", settings.contains("Settings.ACTION_HARD_KEYBOARD_SETTINGS"))
         assertTrue("回填开关状态不得触发提示", settings.contains("if (checked && !loadingPrefs) hintWhenSystemKeyboardSuppressed()"))
+    }
+
+    @Test
+    fun `投屏注入键接管_无物理键盘时字母走虚拟硬件会话且软键盘路径不回归`() {
+        fun src(rel: String): String {
+            val f = listOf(File(rel), File("app/$rel")).firstOrNull { it.isFile }
+                ?: error("找不到 $rel")
+            return TestSources.codeOf(f.readText())
+        }
+
+        val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
+        // 总闸：物理模式或注入会话（且开关开启），软键盘路径两者皆否
+        assertTrue(
+            "硬件输入总闸必须合并注入会话分支",
+            ime.contains("private fun hardwareKeyInputActive(): Boolean =\n        hwModeActive() || (injectedHwActive && prefs.hardwareKeyboardEnabled)"),
+        )
+        assertTrue(
+            "注入启动判据必须限制键盘源与字母键",
+            ime.contains("event.isFromSource(InputDevice.SOURCE_KEYBOARD)") &&
+                ime.contains("PhysicalKeyMap.letterOf(event.keyCode, event.unicodeChar) != null"),
+        )
+        // 激活：提交软键盘组合态、清内核、刷新视图显示态并排超时
+        val activate = TestSources.window(
+            ime,
+            "private fun activateInjectedHardwareMode()",
+            "private fun touchInjectedHwTimeout()",
+        )
+        assertTrue("激活前必须提交软键盘残余组合态", activate.contains("pinyinKeyboard?.commitComposing()"))
+        assertTrue("激活必须清内核并刷新窗口显示态", activate.contains("hwCore.clear()") && activate.contains("updateInputViewShown()"))
+        assertTrue("激活必须重置空闲超时", activate.contains("touchInjectedHwTimeout()"))
+        // 超时与空闲恢复软键盘
+        assertTrue("注入空闲超时 15s", ime.contains("INJECTED_HW_IDLE_TIMEOUT_MS = 15_000L"))
+        assertTrue("软键盘显示请求宽限 800ms", ime.contains("INJECTED_SHOW_RESET_GRACE_MS = 800L"))
+        val timeoutBlock = TestSources.blockAfter(ime, "private fun onInjectedHwIdleTimeout() {")
+        assertTrue(
+            "超时仍有拼音时必须原样落字再收窗",
+            timeoutBlock.contains("if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())") &&
+                timeoutBlock.contains("hideWindow = true"),
+        )
+        val showRequested = TestSources.window(
+            ime,
+            "override fun onShowInputRequested",
+            "override fun onEvaluateInputViewShown",
+        )
+        assertTrue(
+            "软键盘请求空闲时结束注入会话并交回软键盘",
+            showRequested.contains("!hwCore.hasComposing()") &&
+                showRequested.contains("!configChange") &&
+                showRequested.contains("INJECTED_SHOW_RESET_GRACE_MS") &&
+                showRequested.contains("resetInjectedHardwareMode(\"软键盘显示请求\")"),
+        )
+        assertTrue(
+            "组合中或宽限窗内继续拒绝完整软面板",
+            showRequested.contains("投屏注入键接管：软键盘显示请求暂缓") &&
+                Regex("if \\(injectedHwActive && !hwModeActive\\(\\)\\) \\{[^}]*return false", RegexOption.DOT_MATCHES_ALL)
+                    .containsMatchIn(showRequested),
+        )
+        // 候选条隐藏态 GONE 与 insets 空可触区
+        val hiddenVis = TestSources.blockAfter(ime, "override fun getCandidatesHiddenVisibility(): Int {")
+        assertTrue(
+            "注入会话内候选条隐藏态必须 GONE",
+            hiddenVis.contains("if (injectedHwActive && !hwModeActive()) return View.GONE") &&
+                hiddenVis.contains("super.getCandidatesHiddenVisibility()"),
+        )
+        val insets = TestSources.window(ime, "override fun onComputeInsets", "override fun onConfigurationChanged")
+        val injectedInsets = insets.indexOf("} else if (injectedHwActive && !hwModeActive()) {")
+        val floatingReturn = insets.indexOf("if (!floatingActive) return")
+        assertTrue(
+            "注入会话无候选条时必须在悬浮早退前报整屏高与空可触区",
+            injectedInsets >= 0 && floatingReturn > injectedInsets &&
+                insets.contains("insets.touchableRegion.setEmpty()"),
+        )
+        // 候选条显隐必须由总闸驱动
+        val updateCandidates = TestSources.blockAfter(ime, "private fun updateHardwareCandidates() {")
+        assertTrue("注入会话下候选条显隐必须走总闸", updateCandidates.contains("if (!hardwareKeyInputActive() || currentInputConnection == null || !hwCore.hasComposing())"))
+        // onKeyDown：开关关闭即时复位；首键判据在闸门前；消费后刷新超时
+        val keyDown = TestSources.blockAfter(ime, "override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {")
+        val offIdx = keyDown.indexOf("if (injectedHwActive && !prefs.hardwareKeyboardEnabled) {")
+        val backIdx = keyDown.indexOf("if (keyCode == KeyEvent.KEYCODE_BACK) {")
+        val gateIdx = keyDown.indexOf("val startingInjected = !hardwareKeyInputActive()")
+        val ctrlIdx = keyDown.indexOf("if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {")
+        val coreIdx = keyDown.indexOf("if (handleHardwareCoreKey(keyCode, event)) {")
+        assertTrue("开关关闭必须先于 BACK 即时复位", offIdx >= 0 && offIdx < backIdx)
+        assertTrue(
+            "首键判据须在闸门后、组合键与内核前",
+            gateIdx > backIdx && ctrlIdx > gateIdx && coreIdx > ctrlIdx,
+        )
+        assertTrue(
+            "注入键消费路径必须刷新空闲超时",
+            keyDown.contains("if (injectedHwActive) touchInjectedHwTimeout()"),
+        )
+        assertTrue("开关关闭退出会话后应刷新软视图", keyDown.contains("updateInputViewShown()"))
+        // 生命周期边界复位
+        for ((hook, reason) in listOf(
+            "override fun onStartInput(" to "onStartInput",
+            "override fun onFinishInput()" to "onFinishInput",
+            "override fun onFinishInputView(" to "onFinishInputView",
+            "override fun onWindowHidden()" to "onWindowHidden",
+        )) {
+            val block = TestSources.blockAfter(ime, hook)
+            assertTrue(
+                "$hook 必须复位注入会话（$reason）",
+                block.contains("if (injectedHwActive) resetInjectedHardwareMode(\"$reason\")"),
+            )
+        }
+        val configChanged = TestSources.blockAfter(ime, "override fun onConfigurationChanged(newConfig: android.content.res.Configuration)")
+        assertTrue(
+            "配置变更必须复位注入会话",
+            configChanged.contains("if (injectedHwActive) resetInjectedHardwareMode(\"配置变更\")"),
+        )
+        // D-A：注入会话没有物理键盘，hwModeActive() 恒 false ⇒ prevHwMode == hwModeActiveCached，
+        // 下面的硬件模式变化块恒不执行。复位必须在该条件块**之外**，否则旋转 / 改分辨率永不复位。
+        val hwChangeBlock = TestSources.blockAfter(configChanged, "if (prevHwMode != hwModeActiveCached)")
+        assertFalse(
+            "注入会话配置变更复位不得嵌在 prevHwMode != hwModeActiveCached 条件块内",
+            hwChangeBlock.contains("resetInjectedHardwareMode(\"配置变更\")"),
+        )
+        assertTrue("销毁时清注入标志", ime.contains("injectedHwActive = false\n        injectedLastActionAt = 0L\n        ui.removeCallbacksAndMessages(null)"))
     }
 
 }
