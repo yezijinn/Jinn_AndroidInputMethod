@@ -145,7 +145,7 @@ class VoiceSettingsPageTest {
             "长串拼音打错了：点候选栏右侧的 ✕ 可整串清掉",
             "「删除键」双击再长按，清空整个输入框。",
             "拼音键盘按下的字母，按回车直接输出英文。",
-            "长按空格键：按住说话，上滑取消，松手转文字",
+            "语音输入用候选栏「说话」键，按住说话、上滑取消",
             "作者 https://github.com/yezijinn",
         )) {
             assertTrue("使用说明缺了这一行：$line", line in usage)

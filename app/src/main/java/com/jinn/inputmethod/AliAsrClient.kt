@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit
  * 模型不存在」唯一的指路牌，只说「识别失败」用户与我们都没法下手。
  *
  * 与 [XfIatClient] 同款的生命周期取舍：一次会话一条连接，收尾即断，**随即预连下一条**
- * （下一次长按空格从 ACTION_DOWN 到真开始录音只有约 500ms，现等握手必然赶不上）；
+ * （下一次语音键从按下到真开始录音只有约 500ms，现等握手必然赶不上）；
  * 预连那条挂空闲窗口，没人再说话就归零。单次时长服务端不限，本应用仍按既有 58 秒收尾
  * （ali 属在线后端，判据 `VoiceBackend.isOnline`，见 `JinnIme.autoStopDelayMs`）。
  *
@@ -347,7 +347,7 @@ class AliAsrClient(
     /**
      * 一段识别结束：断掉本条连接并**立刻预连下一条**（与 [XfIatClient.releaseAndPreconnect] 同一个取舍）。
      *
-     * 下一次「长按空格」从 ACTION_DOWN 到真开始录音只有约 500ms，现等 TLS + WS 握手必然赶不上；
+     * 下一次语音键（候选栏「说话」键）从按下到真开始录音只有约 500ms，现等 TLS + WS 握手必然赶不上；
      * 预连把握手挪到用户松手后的空档，并挂上常规空闲窗口：没人再说话就归零，不常驻。
      */
     private fun releaseAndPreconnect() {

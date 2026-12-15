@@ -149,7 +149,7 @@ class VoiceSelfTestTest {
         val stop = TestSources.blockAfter(src, "private fun stopAndAwaitFinal")
         assertTrue("收尾失败必须先看连接状态", "client?.state == LinkState.ONLINE" in stop)
         assertTrue("连接正常时要报「没听到语音」", "VoiceTestVerdict.TEXT_NO_SPEECH" in stop)
-        // IME 侧同一个判据（26 键按住说话这条路）
+        // IME 侧同一个判据（语音键按住说话这条路）
         val ime = TestSources.codeSource("JinnIme.kt")
         val anchor = ime.indexOf("asr?.endTask() != true")
         assertTrue("找不到 endTask 收尾失败的分支", anchor >= 0)

@@ -57,7 +57,7 @@ internal fun symbolGroupDescription(
  *  - 候选点选 / 空格取首候选 / 退格回删拼音
  *  - 中英文切换（大写状态影响英文字母大小写）
  *  - 符号层 / 数字层
- *  - 空格：短按取首候选 / 上屏空格；长按「按住说话」（录音，上滑取消，松手转文字）
+ *  - 空格：短按取首候选 / 上屏空格；语音走候选栏「说话」键
  *
  * 输入法层调用 [commitComposing] 主动结束当前拼音串。
  */
@@ -96,7 +96,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         /** 9 键数字键盘「计算」按钮：对光标前末尾四则算式求值并替换 */
         fun onCalculateExpression() = Unit
         /**
-         * 长按空格请求**开始录音**（26 键按住说话，不切页面）。
+         * 语音键（候选栏「说话」键）请求**开始录音**。
          *
          * 返回值 = 「真的开始录音了」：只有 true 视图才进入长按态（之后的上滑 / 松手才有意义）。
          * false 表示没连上 / 没权限 / 翻译在途 —— 那条路径由 IME 自己给提示，视图不进长按态。
@@ -113,9 +113,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         fun onVoiceHoldEnd(cancelled: Boolean) = Unit
 
         /**
-         * 空格按下瞬间的预热：提前建连。
+         * 语音键按下瞬间的预热：提前建连。
          *
-         * 长按只有约 500ms 的准备时间，首次长按若此刻才开始握手，触发时必然还在 CONNECTING。
+         * 从按下到起录只有约 500ms 的准备时间，首次起录若此刻才开始握手，触发时必然还在 CONNECTING。
          * 幂等（已在线 / 连接中都直接返回），不含任何状态机。
          */
         fun onVoicePrepare() = Unit
@@ -123,7 +123,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         /**
          * 语音入口当前是否可用。
          *
-         * 只读查询，不改语音链路：View 层长按空格前先问一次 —— 不可用时必须让长按
+         * 只读查询，不改语音链路：语音键按下前先问一次 —— 不可用时必须让手势
          * **不消费**（返回 false），否则框架不再派发 click，用户既丢空格又听到一声确认音。
          */
         fun canVoice(): Boolean
@@ -846,7 +846,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private val btnSpaceHint: TextView
 
     /**
-     * 空格长按录音态（2026-11-01）：true = 正在录音且长按手势仍在进行。
+     * 语音键按住录音态：true = 正在录音且按住手势仍在进行。
      *
      * 只在 [JinnIme.onVoiceHoldStart] 返回 true 后置真；置假的那一处（[endVoiceHold]）
      * 负责把键面小字还原成输入类型。它**不是**录音状态的副本 —— 录音由 IME 的 `mode` 管，
@@ -861,6 +861,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var voiceHoldStartUptimeMs = 0L
     private var voiceHoldModelLabel = ""
     private var voiceHoldProgressBar: VoiceHoldProgressBar? = null
+    private var voiceHoldCancelButton: VoiceHoldCancelButton? = null
     private var voiceHoldRippleOverlay: VoiceHoldRippleOverlay? = null
     private val voiceHoldTickRunnable = object : Runnable {
         override fun run() {
@@ -1823,62 +1824,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
             KeyFeedback.fire(TapSound.G_CONFIRM)
             onSpacePressed()
         }
-        // 26 键空格长按 = 按住说话（2026-11-01，原为「切到语音键盘页」）。
-        // 触摸监听**只观察不消费**（恒返回 false）：长按识别仍归框架（下面的 setOnLongClickListener），
-        // 短按的 click 路径一个字都不动。这里只做三件事：记起点、转发上滑 / 松手、按下时预热建连。
-        btnSpace.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    voiceHoldDownRawY = event.rawY
-                    // 新手势一律从「未录音 / 未武装取消」起步：上一次若被系统收走手势而没走到 UP
-                    // （窗口失焦的 CANCEL 也不保证送达），残留的 armed 会让这一按的第一个 MOVE
-                    // 直接判成「已取消」——看起来就是「刚按住就说要取消」
-                    cancelVoiceHold()
-                    // 预热：长按触发时若还在握手只能提示「连接中」，提前 500ms 起连把它压掉
-                    listener?.onVoicePrepare()
-                }
-
-                MotionEvent.ACTION_MOVE -> if (voiceHoldActive) {
-                    val armed = voiceHoldDownRawY - event.rawY > voiceCancelSlidePx()
-                    if (armed != voiceHoldCancelArmed) {
-                        voiceHoldCancelArmed = armed
-                        updateSpaceHint()
-                        updateVoiceHoldFeedback()
-                        listener?.onVoiceHoldUpdate(armed)
-                    }
-                }
-
-                // 松手：在取消态则丢弃（cancelled = true），否则提交识别结果
-                MotionEvent.ACTION_UP ->
-                    if (voiceHoldActive) endVoiceHold(cancelled = voiceHoldCancelArmed)
-
-                // 手势被系统收走（来电 / 窗口失焦 / 输入法切走）：与主动取消同口径，
-                // 绝不把半段音频当结果提交 —— 用户没松手，不能替他决定「说完了」
-                MotionEvent.ACTION_CANCEL ->
-                    if (voiceHoldActive) endVoiceHold(cancelled = true)
-            }
-            false
-        }
-        btnSpace.setOnLongClickListener {
-            // 注意：先问可用性：语音默认关闭，不可用时若照旧返回 true，`View` 会置
-            // `mHasPerformedLongPress`，抬起不再派发 click ⇒ 这次空格彻底丢失；而上面的
-            // `fire` 已经响过，用户听到「按下了」却什么都没上屏（表现为「空格偶尔失灵」）。
-            // 不可用 ⇒ 不响、不消费，交给框架照常走短按上屏空格（反馈由 click 里发）。
-            if (listener?.canVoice() != true) return@setOnLongClickListener false
-            // 空格长按：按住说话（不触发短按 ⇒ 短按那份反馈也不会发，这里补上）
-            KeyFeedback.fire(TapSound.G_CONFIRM)
-            // 只有真开始录音才进长按态（之后的上滑 / 松手才有意义）。
-            // `canVoice()` 为真却没起录（未连接 / 翻译在途 / 录音器启动失败 / 已有录音在跑）时
-            // **仍消费**这次长按：用户此刻要的是语音，顺手塞一个空格进输入框更糟；26 键下没有语音
-            // 状态条，所以每一条失败分支都由 IME 出声（toast），不许静默。
-            if (listener?.onVoiceHoldStart() == true) {
-                voiceHoldActive = true
-                voiceHoldCancelArmed = false
-                updateSpaceHint()
-                startVoiceHoldFeedback()
-            }
-            true
-        }
         btnBackspace.setOnTouchListener { view, event ->
             val consumed = handleBackspaceTouch(event)
             // 无障碍：抬手时补 performClick，退格键只有「点击 / 长按连删」，
@@ -1965,8 +1910,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * ⚠ 本判据必须与 [configure] 的复位清单**逐项对应**：那边加一样、这边漏一样，就是
      * BUG.md L-1531（图库面板与动作排曾同时漏在这里）。守卫
      * `首弹不得把同一套外观再套一遍` 按 `configure` 里的 `if (X) hideY()` 做闭集对拍。
-     * 空格长按录音态（[cancelVoiceHold]）不受那条闭集覆盖：它由 `this.` 直写字段，形态不是
-     * `if (X) hideY()` —— 漏判就等于「跳过 configure ⇒ 残留的长按态小字跨会话照旧显示」，
+     * 语音键面录音态（[cancelVoiceHold]）不受那条闭集覆盖：它由 `this.` 直写字段，形态不是
+     * `if (X) hideY()` —— 漏判就等于「跳过 configure ⇒ 残留的录音态小字跨会话照旧显示」，
      * 所以单独收进来。
      */
     internal fun isSessionPristine(): Boolean =
@@ -2092,8 +2037,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 会把字母区留在面板的隐藏态。
         if (galleryActive) hideGalleryPanel()
         resetActionPanel()
-        // 空格长按录音态同属「视图内临时态」：视图实例跨输入框复用，若上一段录音被系统收走手势
-        // 而没走到 UP，新框会以「松手转文字」的小字弹出（`updateSpaceHint` 按它分支）
+        // 语音键面录音态同属「视图内临时态」：视图实例跨输入框复用，若上一段录音被系统收走手势
+        // 而没走到 UP，新框仍要把键面复位成输入类型（小字不再承载语音语义）
         cancelVoiceHold()
         // 外观参数在这里一起重套：IME 每次输入框聚焦都会调用本方法（onStartInputView），
         // 所以在「键盘外观」页（KeyAppearanceActivity，设置页入口按钮的文案见
@@ -5001,21 +4946,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     /**
-     * 刷新空格键顶部小字。空闲态显示当前输入类型（[currentInputTypeLabel]），
-     * 长按录音期间显示 [TEXT_VOICE_HOLD_HINT] / [TEXT_VOICE_CANCEL_HINT]，
-     * 短按转连续录音后显示 [TEXT_VOICE_TAP_HINT]。
+     * 刷新空格键顶部小字：恒显当前输入类型（[currentInputTypeLabel]）。
      *
-     * 长按态也走这一个入口（而不是结束时手工 setText）：[refreshKeyLabels] 会在切层 / 换肤 /
-     * 大小写变化时整盘刷键面，若它无条件写回输入类型，录音中的提示就被悄悄擦掉。
-     * [btnSpaceHint] 是构造期赋值的非空 val，无需 isInitialized 守卫。
+     * 键盘只在这里写 `btnSpaceHint`，语音状态反馈由候选栏水柱 / 水波纹与提示文案承接，
+     * 空格键面不承载任何语音语义。[btnSpaceHint] 是构造期赋值的非空 val，无需 isInitialized 守卫。
      */
     private fun updateSpaceHint() {
-        btnSpaceHint.text = when {
-            !voiceHoldActive -> currentInputTypeLabel()
-            voiceHoldCancelArmed -> TEXT_VOICE_CANCEL_HINT
-            speakTapMode -> TEXT_VOICE_TAP_HINT
-            else -> TEXT_VOICE_HOLD_HINT
-        }
+        btnSpaceHint.text = currentInputTypeLabel()
     }
 
     /** 上滑取消阈值（px）：与语音键盘的麦克风手势共用同一个 dp 值，两个入口手感必须一致 */
@@ -5027,8 +4964,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      *
      * 两条路径调用它 —— [endVoiceHold]（手势自己收尾）与 `JinnIme.stopRecording`
      * （录音被**外部**终止：录音器报错 / 音频焦点被抢 / 换输入框 / 键盘收起）。
-     * 后者原先没人通知这一侧：长按态会挂到下一次按空格，小字停在「松手转文字」，
-     * 而且 `configure()` 会整盘刷键面却刷回同一个长按分支 ⇒ 跨会话弹键盘照旧显示。
+     * 后者原先没人通知这一侧：键面录音态会挂到下一次弹键盘，且 `configure()` 会整盘刷键面；
+     * 这里统一收口。
      *
      * 幂等、**不回调** [Listener]：外部终止时再回调一次 `onVoiceHoldEnd` 会二次收尾。
      */
@@ -5053,13 +4990,21 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val bar = voiceHoldProgressBar ?: barContainer?.let {
             VoiceHoldProgressBar(context).attachTo(it, barH).also { v -> voiceHoldProgressBar = v }
         }
+        val cancel = voiceHoldCancelButton ?: barContainer?.let {
+            VoiceHoldCancelButton(context).attachTo(it, barH).also { v -> voiceHoldCancelButton = v }
+        }
         val padH = contentArea.height.takeIf { it > 0 } ?: viewLetters.height.takeIf { it > 0 } ?: 1
         val ripple = voiceHoldRippleOverlay ?: VoiceHoldRippleOverlay(context).attachTo(contentArea, padH).also {
             voiceHoldRippleOverlay = it
         }
+        bar?.setOnClickListener { stopVoiceTapRecording() }
+        cancel?.setOnClickListener { cancelVoiceTapRecording() }
+        ripple.setOnClickListener { stopVoiceTapRecording() }
         bar?.syncHeight(barH)
         bar?.bringToFront()
         bar?.visibility = View.VISIBLE
+        cancel?.syncHeight(barH)
+        cancel?.bringToFront()
         ripple.syncHeight(padH)
         ripple.bringToFront()
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
@@ -5075,18 +5020,48 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val elapsedSec = ((SystemClock.uptimeMillis() - voiceHoldStartUptimeMs).coerceAtLeast(0L)) / 1000f
         val red = skinToken(skin.hintRed, R.color.kb_key_hint_red)
         val plate = skinToken(skin.plate, R.color.kb_bg)
-        voiceHoldProgressBar?.updateState(elapsedSec, voiceHoldCancelArmed, voiceHoldModelLabel, red, plate)
-        voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed)
+        voiceHoldProgressBar?.updateState(
+            elapsedSec,
+            voiceHoldCancelArmed,
+            voiceHoldModelLabel,
+            red,
+            plate,
+            speakTapMode,
+        )
+        voiceHoldCancelButton?.update(speakTapMode, plate)
+        voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed, speakTapMode)
     }
 
     private fun stopVoiceHoldFeedback() {
         removeCallbacks(voiceHoldTickRunnable)
+        voiceHoldProgressBar?.setTapMode(false)
+        voiceHoldCancelButton?.hide()
         voiceHoldProgressBar?.visibility = View.GONE
         voiceHoldRippleOverlay?.stop()
     }
 
     /**
-     * 结束空格长按录音：复位键面小字后通知 IME 收尾（提交或丢弃）。
+     * 连续录音态点按候选栏录音条 / 键区遮罩：立即停止录音并提交当前结果。
+     * 只认 [speakTapMode]，按住态（手指未抬）仍由 OnTouchListener 处理。
+     */
+    private fun stopVoiceTapRecording() {
+        if (!voiceHoldActive || !speakTapMode) return
+        speakTapMode = false
+        endVoiceHold(cancelled = false)
+    }
+
+    /**
+     * 连续录音态点按录音条右侧「取消」：立即结束录音并丢弃本次识别结果，不上屏。
+     * 只认 [speakTapMode]；取消按钮仅在该态可见可点。
+     */
+    private fun cancelVoiceTapRecording() {
+        if (!voiceHoldActive || !speakTapMode) return
+        speakTapMode = false
+        endVoiceHold(cancelled = true)
+    }
+
+    /**
+     * 结束语音键按住录音：复位键面小字后通知 IME 收尾（提交或丢弃）。
      *
      * 复位**无条件**做 —— 丢弃路径同样要回到正常键面，否则「上滑取消」会一直挂在那儿，
      * 用户以为键盘卡在录音态。幂等：重复调用（UP 之后又来 CANCEL）不会二次收尾。
@@ -5473,6 +5448,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                                 speakTapMode = true
                                 updateSpaceHint()
                                 listener?.onVoiceTapModeEntered()
+                                updateVoiceHoldFeedback()
                             } else {
                                 speakTapMode = false
                                 endVoiceHold(cancelled = voiceHoldCancelArmed)
@@ -6095,6 +6071,20 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 是否有面板正占着字母区（剪贴板 / 图库任一） */
     fun isPanelActive(): Boolean = clipboardActive || galleryActive
 
+    /**
+     * 剪贴板面板是否已开（含「已请求打开、正在等首屏揭示」的 pending 态）。
+     * 面板真实状态唯一事实源在本视图；IME 的 BACK / 硬件键闸门都查这里，不再维护镜像字段。
+     */
+    fun hasClipboardPanelOpen(): Boolean =
+        clipboardActive || (pendingPanelReveal != null && pendingPanelKind == PANEL_CLIPBOARD)
+
+    /** 图库面板是否已开（含 pending 态），口径同 [hasClipboardPanelOpen]。 */
+    fun hasGalleryPanelOpen(): Boolean =
+        galleryActive || (pendingPanelReveal != null && pendingPanelKind == PANEL_GALLERY)
+
+    /** 是否有任何弹出面板打开或待揭示（供硬件键直通闸门）。 */
+    fun hasOpenPanelOrPending(): Boolean = hasClipboardPanelOpen() || hasGalleryPanelOpen()
+
     /** 底排全宽态的历史首选高度（px）：只在量不到字母区实高时兜底，正常路径见 [panelHeightPx] */
     private fun panelPreferredHeightPx(): Int =
         (PANEL_PREFERRED_HEIGHT_DP * 2 * resources.displayMetrics.density).toInt()
@@ -6291,7 +6281,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 reveal()
             } else {
                 panel.onFirstContentReady = { revealSafely(pendingPanelReveal) }
-                armPanelReveal(reveal)
+                armPanelReveal(PANEL_CLIPBOARD, reveal)
             }
         } catch (t: Throwable) {
             Diagnostics.e(TAG, "showClipboardPanel 异常: ${t.message}")
@@ -6703,8 +6693,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 待揭示的面板显示动作（首屏就绪 / 超时后执行）；见 [armPanelReveal]。
      *
      * 只有一个：「同时打开两个面板」在这套互斥里不存在，新开的那次先 [cancelPendingPanelReveal]。
+     * [pendingPanelKind] 标明这一槽等待揭示的是哪个面板，供 IME 查询「逻辑已开、视觉未揭示」。
      */
     private var pendingPanelReveal: (() -> Unit)? = null
+
+    /** 待揭示面板种类（[PANEL_NONE] / [PANEL_CLIPBOARD] / [PANEL_GALLERY]） */
+    private var pendingPanelKind = PANEL_NONE
 
     /** 首屏等待上限：到点还没就绪就照常揭示（面板自己会显示「载入中 / 读取失败」这类状态） */
     private val panelRevealTimeout = Runnable {
@@ -6723,8 +6717,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 取数也照常先跑，但揭示动作等首屏就绪（或到 [PANEL_REVEAL_TIMEOUT_MS]）再执行，
      * 于是高度变化与首屏内容出现在同一帧里，用户看不到空面板。
      */
-    private fun armPanelReveal(reveal: () -> Unit) {
+    private fun armPanelReveal(kind: Int, reveal: () -> Unit) {
         pendingPanelReveal = reveal
+        pendingPanelKind = kind
         postDelayed(panelRevealTimeout, PANEL_REVEAL_TIMEOUT_MS)
     }
 
@@ -6732,6 +6727,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private fun revealSafely(reveal: (() -> Unit)?) {
         removeCallbacks(panelRevealTimeout)
         pendingPanelReveal = null
+        pendingPanelKind = PANEL_NONE
         if (reveal == null) return
         runCatching { reveal() }
             .onFailure { Diagnostics.e(TAG, "面板揭示失败: ${it.message}") }
@@ -6741,6 +6737,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private fun cancelPendingPanelReveal() {
         removeCallbacks(panelRevealTimeout)
         pendingPanelReveal = null
+        pendingPanelKind = PANEL_NONE
         clipboardPanel?.onFirstContentReady = null
         galleryPanel?.onFirstContentReady = null
     }
@@ -6793,7 +6790,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 Diagnostics.i(TAG, "图库面板: 显示 panelH=$panelH")
             }
             panel.onFirstContentReady = { revealSafely(pendingPanelReveal) }
-            armPanelReveal(reveal)
+            armPanelReveal(PANEL_GALLERY, reveal)
         } catch (t: Throwable) {
             Diagnostics.e(TAG, "showGalleryPanel 异常: ${t.message}")
             // 与剪贴板面板同款回滚：不回滚会让 26 键永久消失（只能重启 IME 恢复）
@@ -7078,6 +7075,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
          */
         const val PANEL_REVEAL_TIMEOUT_MS = 300L
 
+        /** 待揭示面板种类：无 / 剪贴板 / 图库 */
+        const val PANEL_NONE = 0
+        const val PANEL_CLIPBOARD = 1
+        const val PANEL_GALLERY = 2
+
         /**
          * 字母层宽度收束的**基准字形**（[PinyinKey.FULL_TEXT_FIT_RATIO]）。
          *
@@ -7118,18 +7120,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
          * 与「按下去会有输出」区分得开。字形仍是空的 —— 这一句只进 contentDescription。
          */
         const val TEXT_EMPTY_SLOT = "空槽"
-
-        /**
-         * 空格键长按录音的键面提示（9dp 小字，落在 `key_space_hint`）。
-         *
-         * 文案进代码常量而不是 `strings.xml`：该文件按约定零改动（文案在代码里下发）。
-         * 「松手转文字」说的是这一手势的结果；「上滑取消」只在已跨过阈值后出现 ——
-         * 两者必须能一眼区分，否则用户不知道自己此刻松手会不会有字。
-         * 「点一下结束」用于短按抬手后的连续录音态，提示再点一下才收尾。
-         */
-        const val TEXT_VOICE_HOLD_HINT = "松手转文字"
-        const val TEXT_VOICE_CANCEL_HINT = "上滑取消"
-        const val TEXT_VOICE_TAP_HINT = "点一下结束"
 
         /** 功能面板「翻译」键的两种文案（在途请求时切换并置灰防连点） */
         const val LABEL_TRANSLATE = "翻译"
