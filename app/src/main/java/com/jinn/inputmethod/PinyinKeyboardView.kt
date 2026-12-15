@@ -5002,7 +5002,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /**
      * 刷新空格键顶部小字。空闲态显示当前输入类型（[currentInputTypeLabel]），
-     * 长按录音期间显示 [TEXT_VOICE_HOLD_HINT] / [TEXT_VOICE_CANCEL_HINT]。
+     * 长按录音期间显示 [TEXT_VOICE_HOLD_HINT] / [TEXT_VOICE_CANCEL_HINT]，
+     * 短按转连续录音后显示 [TEXT_VOICE_TAP_HINT]。
      *
      * 长按态也走这一个入口（而不是结束时手工 setText）：[refreshKeyLabels] 会在切层 / 换肤 /
      * 大小写变化时整盘刷键面，若它无条件写回输入类型，录音中的提示就被悄悄擦掉。
@@ -5012,6 +5013,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         btnSpaceHint.text = when {
             !voiceHoldActive -> currentInputTypeLabel()
             voiceHoldCancelArmed -> TEXT_VOICE_CANCEL_HINT
+            speakTapMode -> TEXT_VOICE_TAP_HINT
             else -> TEXT_VOICE_HOLD_HINT
         }
     }
@@ -5469,6 +5471,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                             val heldMs = SystemClock.uptimeMillis() - speakDownAt
                             if (heldMs < 350L && !voiceHoldCancelArmed) {
                                 speakTapMode = true
+                                updateSpaceHint()
                                 listener?.onVoiceTapModeEntered()
                             } else {
                                 speakTapMode = false
@@ -7117,14 +7120,16 @@ class PinyinKeyboardView @JvmOverloads constructor(
         const val TEXT_EMPTY_SLOT = "空槽"
 
         /**
-         * 空格键长按录音的两句键面提示（9dp 小字，落在 `key_space_hint`）。
+         * 空格键长按录音的键面提示（9dp 小字，落在 `key_space_hint`）。
          *
          * 文案进代码常量而不是 `strings.xml`：该文件按约定零改动（文案在代码里下发）。
          * 「松手转文字」说的是这一手势的结果；「上滑取消」只在已跨过阈值后出现 ——
          * 两者必须能一眼区分，否则用户不知道自己此刻松手会不会有字。
+         * 「点一下结束」用于短按抬手后的连续录音态，提示再点一下才收尾。
          */
         const val TEXT_VOICE_HOLD_HINT = "松手转文字"
         const val TEXT_VOICE_CANCEL_HINT = "上滑取消"
+        const val TEXT_VOICE_TAP_HINT = "点一下结束"
 
         /** 功能面板「翻译」键的两种文案（在途请求时切换并置灰防连点） */
         const val LABEL_TRANSLATE = "翻译"
