@@ -206,6 +206,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 当前拼音串（全拼或双拼原文） */
     private var composing = StringBuilder()
 
+    /** 中文模式单引号下次先出左半边 ‘（false 时出 ’）；每输出一次翻转，configure 复位 */
+    private var chineseSingleQuoteLeft = true
+
+    /** 中文模式双引号下次先出左半边 “（false 时出 ”）；每输出一次翻转，configure 复位 */
+    private var chineseDoubleQuoteLeft = true
+
     /** 是否处于英文模式（字母直接上屏，不查候选） */
     private var englishMode = false
 
@@ -2053,6 +2059,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         englishMode = english
         // 方案切换时清掉残留的拼音与预测
         composing.clear()
+        chineseSingleQuoteLeft = true
+        chineseDoubleQuoteLeft = true
         t9LockedSyllables.clear()
         t9KeySpanByCandidate = emptyMap()
         t9PinyinByCandidate = emptyMap()
@@ -2810,13 +2818,61 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
         // 物理键盘按下字母 = 要打字母：界面停在符号 / 数字层时先回字母层（与点「符号」「数字」退出同口径），
         // 否则同一个 'a' 会被符号层映射成标点，用户看到的与打出的对不上
+        ensureHardwareLetterLayer()
+        onLetterPressed(if (englishMode && shifted) lower.uppercaseChar() else lower)
+    }
+
+    /** 物理键盘回到字母层（硬件字母 / 标点共用；已在字母层或密码模式不动） */
+    private fun ensureHardwareLetterLayer() {
         if (layer != LAYER_LETTER && !passwordPad) {
             layer = LAYER_LETTER
             hidePanelForLayerSwitch()
             refreshKeyLabels()
             refreshCandidateBar()
         }
-        onLetterPressed(if (englishMode && shifted) lower.uppercaseChar() else lower)
+    }
+
+    /**
+     * 硬件标点：按标准 108 键位输出中文 / 英文标点（[PhysicalKeyMap.punctuationOf]）。
+     *
+     * 中文模式先上屏首候选（与软键盘数字层先 `commitComposing` 同口径），再输出标点；
+     * 引号左右交替，[configure] 时复位。非标点键返回 false 交还后续分支。
+     */
+    internal fun onHardwarePunctuation(keyCode: Int, shifted: Boolean): Boolean {
+        val ch = PhysicalKeyMap.punctuationOf(
+            keyCode = keyCode,
+            shifted = shifted,
+            english = englishMode,
+            singleQuoteLeft = chineseSingleQuoteLeft,
+            doubleQuoteLeft = chineseDoubleQuoteLeft,
+        ) ?: return false
+        if (!englishMode) {
+            when (ch) {
+                '‘', '’' -> chineseSingleQuoteLeft = !chineseSingleQuoteLeft
+                '“', '”' -> chineseDoubleQuoteLeft = !chineseDoubleQuoteLeft
+            }
+        }
+        ensureHardwareLetterLayer()
+        commitHardwareText(ch.toString())
+        return true
+    }
+
+    /**
+     * 硬件直出文本（Shift 数字/符号、小键盘数字与运算符）：英文/数字半角原样上屏。
+     *
+     * 中文模式先提交首候选再追加，避免半角数字插到未上屏拼音前面；搜索面板走搜索词。
+     */
+    internal fun onHardwareText(text: String) {
+        commitHardwareText(text)
+    }
+
+    private fun commitHardwareText(text: String) {
+        if (isPanelSearch()) {
+            searchPanel?.appendSearch(text)
+            return
+        }
+        if (composing.isNotEmpty()) commitComposing()
+        listener?.onCommitText(text)
     }
 
     /** 硬件退格：与点按退格同一条删除链路（拼音串 → 预测态 → 宿主删除） */
@@ -6148,6 +6204,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 panelHeightPx(),
             )
             viewLetters.visibility = View.GONE
+            bottomRowView()?.visibility = View.GONE
             digitNumpad?.visibility = View.GONE
             t9PinyinPad?.visibility = View.GONE
             (if (clipboardActive) clipboardPanel else galleryPanel)?.visibility = View.VISIBLE
