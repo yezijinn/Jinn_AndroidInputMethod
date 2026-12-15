@@ -910,7 +910,7 @@ class Prefs(private val appContext: Context) {
      * 语音输入总开关，默认禁用。
      *
      * 禁用时语音功能完全沉寂：不创建 [AsrClient]/[MicRecorder]、不发起 WebSocket 连接，
-     * 长按空格等入口一律置空，因此不占用任何语音相关内存。
+     * 语音各入口一律置空，因此不占用任何语音相关内存。
      * 启用后才在 IME 重建（设置页保存会重启进程）时装配语音组件。
      */
     var voiceInputEnabled: Boolean

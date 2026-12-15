@@ -163,6 +163,19 @@ class JinnIme : InputMethodService() {
     private var pinyinKeyboard: PinyinKeyboardView? = null
 
     /**
+     * 硬件键盘取管的独立输入内核：不依赖完整输入面板是否已创建 / 测量。
+     * TIM / QQ / 桌面等场景系统不弹完整面板，软键盘视图可能为 null，
+     * 中文拼音输入全部走本内核（[JinnIme.onKeyDown] 直接委托）。
+     */
+    private val hwCore = HardwareInputCore()
+
+    /** 硬件候选悬浮条（IME candidates 窗口，setCandidatesViewShown 控制显隐） */
+    private var hwCandidateBar: HardwareCandidateBar? = null
+
+    /** 硬件候选条当前是否显示（避免重复 setCandidatesViewShown） */
+    private var hwCandidateShown = false
+
+    /**
      * 本视图在 [onCreateInputView] 里那次 `configure` 用的输入方案（null = 本视图没套过）。
      *
      * 首弹的调用顺序是「建视图（内部已 configure 一遍）→ onStartInputView」，而后者原先无条件
@@ -394,17 +407,26 @@ class JinnIme : InputMethodService() {
         setHint(getString(R.string.hint_not_connected))
     }
 
-    /** 剪贴板面板打开标记：仅供诊断日志（视图侧的真实状态在 PinyinKeyboardView 内，重建后不恢复） */
-    private var clipboardPanelOpen = false
+    /**
+     * 硬件键盘接管：输入法自己消费的按键配对表（对应 KEY_UP 一并吞掉，不留给宿主）。
+     * 集合语义与清空边界见 [HardwareKeyTracker]。
+     */
+    private val consumedKeys = HardwareKeyTracker()
 
-    /** 硬件键盘接管：上一次在 [onKeyDown] 消费的键码（对应的 KEY_UP 一并吞掉，不留给宿主） */
-    private var lastConsumedKeyDown = -1
+    /** 登记一次由输入法直接消费的按下（与 [onKeyUp] 配对）。 */
+    private fun consumeKeyDown(keyCode: Int) {
+        consumedKeys.onConsumedDown(keyCode)
+    }
 
     /** 硬件键盘接管：首次真正生效时的提示（进程内只弹一次） */
     private var hardwareKeyboardHintShown = false
 
-    /** 硬件键盘接管：上一次主动要求显示键盘的时间（连打时避免逐键打请求） */
-    private var lastHardwareRevealAt = 0L
+    /**
+     * 硬件接管模式的缓存值。onConfigurationChanged 要在 floatingActive 早退之前比较新旧值，
+     * 重判键盘插拔 / 旋转导致的 configuration.keyboard 变化，避免切换后仍弹完整面板或候选条卡住。
+     * 初值 false；onStartInput 首次同步真值。
+     */
+    private var hwModeActiveCached = false
 
     // ── 在线翻译（BYOK，2026-09-30 起） ──
 
@@ -1888,8 +1910,47 @@ class JinnIme : InputMethodService() {
         )
     }
 
+    /**
+     * 硬件键盘取管的独立候选悬浮条。
+     *
+     * 只在 `setCandidatesViewShown(true)` 时显示这一小块（无编辑区 / 不抢焦点 / 不顶起宿主），
+     * 不依赖完整 [PinyinKeyboardView]。软键盘正常模式下本视图永不显示。
+     */
+    override fun onCreateCandidatesView(): View? {
+        val existing = hwCandidateBar
+        if (existing != null) {
+            // 配置变化（键盘接入 / 旋转）时框架 initViews 会整体换掉根布局，
+            // mViewsCreated 复位后再次 prepareWindow 会复用本实例；旧框架容器仍持有它，
+            // 不先摘除会在 setCandidatesView → addView 时抛「child already has a parent」。
+            // 只能在框架回调里摘：常态刷新 updateHardwareCandidates 也会调 ensure，
+            // 那里若摘掉旧父容器，setCandidatesViewShown(true) 已显示时不会重挂，候选条会消失。
+            (existing.parent as? ViewGroup)?.removeView(existing)
+        }
+        return ensureHardwareCandidateBar()
+    }
+
+    /**
+     * 保证候选条实例存在，且与框架回调共用同一只。
+     *
+     * ⚠ 关键（真机实证）：[updateHardwareCandidates] 原先 `hwCandidateBar ?: return`，
+     * 而 bar 只在 [onCreateCandidatesView] 里创建 —— 后者又由首次
+     * `setCandidatesViewShown(true)` 触发。鸡生蛋：bar 永不创建、候选条永不显示，
+     * 表现为拼音直接 commit、候选条全程 INVISIBLE。
+     * 这里让按键后先主动建 bar，再 `setCandidatesViewShown(true)`，框架回调复用同一只。
+     */
+    private fun ensureHardwareCandidateBar(): HardwareCandidateBar {
+        hwCandidateBar?.let { return it }
+        val bar = HardwareCandidateBar(this)
+        bar.setDark(appliedThemeDark ?: ThemeManager.isDark(this, prefs))
+        bar.onCandidateClick = { index -> applyHardwareResult(hwCore.candidate(index)) }
+        hwCandidateBar = bar
+        return bar
+    }
+
     override fun onCreateInputView(): View {
         Diagnostics.i(TAG, "onCreateInputView: 键盘视图创建")
+        // 新视图（及框架直接重建）不带任何旧视图的按键配对残留
+        consumedKeys.clear()
         val perf = PerfSpan.start("建视图")
         if (Diagnostics.KEY_TRACE) viewCreateAtNanos = System.nanoTime()
 
@@ -1909,7 +1970,10 @@ class JinnIme : InputMethodService() {
         val themeCtx = ThemeManager.themedContext(this, prefs)
         perf?.mark("主题Context")
         keyboardThemeCtx = themeCtx
-        appliedThemeDark = ThemeManager.isDark(this, prefs)
+        val themeDark = ThemeManager.isDark(this, prefs)
+        appliedThemeDark = themeDark
+        // 直接重建路径也把已存在的硬件候选条同步到当前主题
+        hwCandidateBar?.setDark(themeDark)
         applyNavBarTransparency(themeCtx)
 
         // 语音键盘：**按需创建**（MEM-06）——
@@ -1952,12 +2016,11 @@ class JinnIme : InputMethodService() {
                 }
                 override fun onDeleteAll() = deleteAllText()
                 override fun onCalculateExpression() = calculateExpression()
-                // ── 26 键空格长按 = 按住说话（2026-11-01） ──
-                // 原先是 `onVoiceRequested() → switchToVoiceKeyboard()`：长按直接把键盘切成语音页。
-                // 现在不切页面，录音结果直接落回当前输入框；`switchToVoiceKeyboard` 只剩
+                // ── 语音键（候选栏「说话」键）= 按住说话 ──
+                // 录音结果直接落回当前输入框，不切页面；`switchToVoiceKeyboard` 只剩
                 // 「缺麦克风权限时退回授权页」这一条调用路径。
                 //
-                // 预热：空格按下到长按触发只有约 500ms，首次长按若到触发时才握手，
+                // 预热：语音键按下到起录只有约 500ms，首次起录若到那时才握手，
                 // 状态必然还在 CONNECTING ⇒ 用户只会看到「正在连接」。
                 override fun onVoicePrepare() {
                     if (!prefs.voiceInputEnabled) return
@@ -2012,7 +2075,7 @@ class JinnIme : InputMethodService() {
                     // 残留的 mode=HOLD 会让一次「其实没起录」的长按被误判成成功。
                     if (mode != Mode.NONE) {
                         Diagnostics.w(TAG, "onVoiceHoldStart: 已有录音在跑（mode=$mode），忽略本次长按")
-                        // 26 键下没有语音状态条，这一支若静默就是「按住没反应」
+                        // 候选栏外没有语音状态条时，这一支若静默就是「按住没反应」
                         toast(TEXT_VOICE_START_FAILED)
                         return false
                     }
@@ -2026,8 +2089,8 @@ class JinnIme : InputMethodService() {
                         return false
                     }
                     startRecording(Mode.HOLD)
-                    // beginTask / recorder.start 失败时 `startRecording` 只写状态条（26 键下那份
-                    // 状态条不存在）⇒ 不出声就是「按住没反应」。这里补一次 toast，并如实返回 false
+                    // beginTask / recorder.start 失败时 `startRecording` 只写状态条
+                    // （候选栏外那份状态条不存在）⇒ 不出声就是「按住没反应」。这里补一次 toast，并如实返回 false
                     if (mode != Mode.HOLD) {
                         Diagnostics.w(TAG, "onVoiceHoldStart: startRecording 未进入 HOLD，本次长按作废")
                         toast(TEXT_VOICE_START_FAILED)
@@ -2047,7 +2110,7 @@ class JinnIme : InputMethodService() {
                     // 撤掉 HOLD 阶段在线后端挂的 58s，按 TOGGLE 口径重排：本地 180s / 在线 58s。
                     ui.removeCallbacks(autoStopRunnable)
                     ui.postDelayed(autoStopRunnable, autoStopDelayMs())
-                    // 26 键会话 hintLabel 为 null，此调用仅语音页可见；26 键小字由 View 侧刷新。
+                    // 提示由候选栏会话承接（setHint）；语音页也走同一路径。
                     setHint(getString(R.string.hint_tap_stop))
                 }
                 override fun onVoiceHoldEnd(cancelled: Boolean) {
@@ -2056,7 +2119,7 @@ class JinnIme : InputMethodService() {
                     // cancelArmed 是 IME 自己的字段，stopRecording 只复位了麦克风按钮的武装态
                     setCancelArmed(false)
                 }
-                // 只读查询，不改语音链路：长按空格前先问，不可用就不消费长按
+                // 只读查询，不改语音链路：语音键按下前先问，不可用就不消费手势
                 override fun canVoice(): Boolean = prefs.voiceInputEnabled
                 override fun onOpenClipboard() {
                     // ⚠ 与 onTranslate 的拦截是**对称**的（2026-10-03，L-688）：onTranslate 拦的是
@@ -2070,7 +2133,6 @@ class JinnIme : InputMethodService() {
                     }
                     Diagnostics.i(TAG, "功能面板: 打开剪贴板")
                     // 内嵌面板：替换 26 键字母区（候选栏/底部栏/InputConnection 保持）
-                    clipboardPanelOpen = true
                     pinyinKeyboard?.showClipboardPanel()
                 }
                 override fun onPasteText(text: String): Boolean {
@@ -2096,7 +2158,6 @@ class JinnIme : InputMethodService() {
                 override fun onClipboardStateChanged(active: Boolean) {
                     Diagnostics.i(TAG, "剪贴板面板状态: active=$active")
                     if (!active) {
-                        clipboardPanelOpen = false
                         // 面板打开/关闭时清除拖选状态（IME + 键盘两侧一起清，见 clearSelectionState）
                         clearSelectionState()
                     }
@@ -3670,7 +3731,22 @@ class JinnIme : InputMethodService() {
         // 上一版正是把「去重」理解成「这里别弹、留给后面弹」，而后面已经没得弹了。
         // `wasInFlight` 快照仍保证整条链路上最多弹一次。
         cancelTranslate(notify = true)
+        // 硬件候选条：会话边界清内核状态并收起候选条（避免拼音串跨输入框残留）
+        consumedKeys.clear()
+        hwCore.clear()
+        updateHardwareCandidates()
     }
+
+    /**
+     * 硬件键盘接管是否真正生效：开关开**且**确实接入了物理键盘。
+     *
+     * `configuration.keyboard == KEYBOARD_NOKEYS` 时是普通手机软键盘模式，必须原样放行
+     * 完整面板（软键盘零回归）。只有物理键盘在场时才禁止自动弹完整面板 ——
+     * 那一场景用户输入交给 [HardwareInputCore]，弹的只是 [HardwareCandidateBar] 候选条。
+     */
+    private fun hwModeActive(): Boolean =
+        prefs.hardwareKeyboardEnabled &&
+            resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
 
     /**
      * 系统每次请求显示 IME 窗口的闸门（InputMethodService 内部所有显示路径都经它判定：
@@ -3678,28 +3754,29 @@ class JinnIme : InputMethodService() {
      *
      * 「自动唤起键盘」关闭时返回 false，从源头拒绝一切显示请求，窗口永不显示，
      * 系统端 mShowInputRequested 保持 false，不会形成「唤起 → 隐藏 → 系统重新唤起」循环。
+     *
+     * 硬件接管模式（物理键盘在场）同样返回 false —— 彻底禁止自动弹完整输入法面板。
+     * 候选条走独立的 [android.inputmethodservice.InputMethodService.setCandidatesViewShown] 通道，
+     * 不受本闸门约束（那条路径内部 showWindow(false)，只显示 candidates 窗口）。
      */
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         if (!prefs.autoShowKeyboard) {
             Diagnostics.i(TAG, "自动唤起键盘：关闭，禁止主动显示 IME")
             return false
         }
-        if (prefs.hardwareKeyboardEnabled) {
-            // AOSP 默认在硬件键盘接入（config.keyboard != NOKEYS）时拒绝弹软键盘（父类闸门）。
-            // 投屏 / 扩展坞 / 蓝牙键盘用户因此连候选栏都看不到，拼音链路等于不存在：
-            // 接管开启时由本输入法自己决定显示，不再让系统替用户「省」掉键盘。
-            return true
+        if (hwModeActive()) {
+            Diagnostics.i(TAG, "硬件键盘接管：禁止弹完整面板（候选条走独立通道）")
+            return false
         }
         return super.onShowInputRequested(flags, configChange)
     }
 
     /**
      * 与 [onShowInputRequested] 配对：系统在配置变化（键盘接入 / 拔掉、旋转）后重新评估
-     * 视图该不该显示时走这里。接管开启时始终要求显示 —— 否则插入蓝牙键盘那一刻
-     * 已显示的键盘会被系统按「硬键盘」规则收走，正在输入的拼音串失去落点。
+     * 视图该不该显示时走这里。硬件接管模式拒绝显示完整面板（候选条独立显示）。
      */
     override fun onEvaluateInputViewShown(): Boolean {
-        if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard) return true
+        if (hwModeActive()) return false
         return super.onEvaluateInputViewShown()
     }
 
@@ -3712,6 +3789,8 @@ class JinnIme : InputMethodService() {
      */
     private fun applyThemeIfNeeded() {
         val wantDark = ThemeManager.isDark(this, prefs)
+        // 硬件候选条不受键盘视图重建早退影响：无论本次是否重建视图，先把配色同步到当前主题
+        hwCandidateBar?.setDark(wantDark)
         if (appliedThemeDark != null && appliedThemeDark != wantDark) {
             // 录音中进行时不能重建：视图重建会整只换掉 MicButton 与其长按态，
             // 这一段录音随之丢失。记下待应用，等 stopRecording 收尾后补重建。
@@ -3749,9 +3828,8 @@ class JinnIme : InputMethodService() {
         // 面板的「打开 / 收起」入口（令牌不会自己失效）⇒ 先明确收工，否则旧面板会把任务跑完、
         // 把结果 post 到已脱离视图树的列表上，还占着单线程的 BackgroundIo（BUG.md L-17）。
         pinyinKeyboard?.stopPanelBackgroundWork()
-        // 面板状态挂在视图上：新视图的面板一律是收起态，IME 侧这个标记（仅供诊断日志）要跟着复位，
-        // 否则后续日志会一直报 clipboardPanelOpen=true（BUG.md L-18）
-        clipboardPanelOpen = false
+        // 重建换新视图：旧视图的按键配对一并作废
+        consumedKeys.clear()
         setInputView(onCreateInputView())
         // 换视图后重放敏感框抑制（BUG.md L-96）与「翻译中」状态：新视图这两个字段默认 false，
         // 不重放会在密码框里把候选学进词频、或在在途翻译时让按钮渲染成**可点的「翻译」**
@@ -3854,6 +3932,8 @@ class JinnIme : InputMethodService() {
         lastSentKey = ""
         // 结果侧指纹同理（BUG.md L-1308）：B 框里恰好有同一段文本时不该被 A 框的记录拦下
         lastCommittedText = ""
+        // 新会话起点：不把旧会话的按键配对（含尚未抬起的按下）带进新输入框
+        consumedKeys.clear()
         // 隐私抑制要在这里就算出来：本回调比 [onStartInputView] 更早，而框架在「同会话内换框 /
         // restartInput()」时**可能不重发** onStartInputView（`startTranslate` 的密码框判据处即实例，
         // 见本文件「焦点从普通框切到密码框可能不重发该回调」那段说明）。
@@ -3874,13 +3954,14 @@ class JinnIme : InputMethodService() {
         // 或切到声明框时入口该出现却不出现（L-998 同型）。
         // 只算能力、不碰视图（flushPendingGalleryImage 仍留在 onStartInputView）。
         applyHostImageCapability(info)
-        // 外接键盘（投屏 / 扩展坞 / 蓝牙）时系统默认不弹软键盘，用户点进输入框只看到光标：
-        // 接管开启就主动要求显示一次（闸门在系统侧，见 [revealForHardwareKeyboard]）。
-        if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard &&
-            resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
-        ) {
-            revealForHardwareKeyboard()
+        // 硬件键盘接管（投屏 / 扩展坞 / 蓝牙）：候选条走独立的 setCandidatesViewShown 通道，
+        // 不再主动唤起完整面板（revealForHardwareKeyboard 已从硬件链路移除）。
+        // 内核状态在每个输入框边界重置，避免上一个输入框的拼音串残留到下一个。
+        if (hwModeActive()) {
+            hwCore.clear()
+            updateHardwareCandidates()
         }
+        hwModeActiveCached = hwModeActive()
         // 悬浮键盘：形态判定放在这个**更早**的回调里。框架在「同会话内换框 / restartInput()」时
         // 可能不重发 onStartInputView（上面 onStartInput 开头那条注释里的密码框切换即实例）；
         // 只判一次的话，分屏 / 连续换框期间形态会停在上一个输入框的答案上。
@@ -4157,9 +4238,28 @@ class JinnIme : InputMethodService() {
      */
     override fun onComputeInsets(outInsets: Insets?) {
         super.onComputeInsets(outInsets)
-        if (!floatingActive) return
         val insets = outInsets ?: return
         val fullHeight = resources.displayMetrics.heightPixels
+        // 硬件候选条态：候选窗口显示时完整面板并没有显示，但仍必须报整屏高，
+        // 否则宿主会按「底部有键盘」缩放 / 顶起布局。可触区只圈候选条，
+        // 条外触摸照常落到宿主（否则候选条会吞掉整片屏幕的触摸）。
+        // 必须在下面的非悬浮早退**之前**处理 —— 硬件模式本就不是悬浮态。
+        if (hwCandidateShown) {
+            insets.contentTopInsets = fullHeight
+            insets.visibleTopInsets = fullHeight
+            val bar = hwCandidateBar
+            if (bar != null && bar.width > 0 && bar.height > 0) {
+                val loc = IntArray(2)
+                bar.getLocationInWindow(loc)
+                insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                insets.touchableRegion.set(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
+            } else {
+                // 还没测量：先不给任何可触区，等布局后本方法会被再次调用
+                insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                insets.touchableRegion.setEmpty()
+            }
+        }
+        if (!floatingActive) return
         insets.contentTopInsets = fullHeight
         insets.visibleTopInsets = fullHeight
         if (floatingWinW > 0 && floatingWinH > 0) {
@@ -4178,6 +4278,24 @@ class JinnIme : InputMethodService() {
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // 硬件接管模式必须在 floatingActive 早退**之前**重判：键盘插拔 / 旋转会改变
+        // configuration.keyboard，hwModeActive 的值随之改变；不重判会让「插上键盘后仍弹完整面板」
+        // 或「拔掉键盘后候选条卡住不消」。值变化时按 InputMethodService 约定刷新输入视图显示态。
+        val prevHwMode = hwModeActiveCached
+        hwModeActiveCached = hwModeActive()
+        if (prevHwMode != hwModeActiveCached) {
+            // 进入 / 退出硬件模式都收干净面板（含待揭示请求）并作废旧按键配对：
+            // updateInputViewShown 只切窗口可见性，不派发 onFinishInputView / onWindowHidden
+            pinyinKeyboard?.hideSearchPanel()
+            pinyinKeyboard?.hideClipboardPanel()
+            pinyinKeyboard?.hideGalleryPanel()
+            consumedKeys.clear()
+            updateInputViewShown()
+            hwCore.clear()
+            if (!hwModeActiveCached) {
+                updateHardwareCandidates()
+            }
+        }
         if (!floatingActive) return
         Diagnostics.i(TAG, "悬浮键盘: 配置变更（orientation=${newConfig.orientation}），按新方向重新夹取")
         // 视图未重建的机型不会补发 ACTION_CANCEL、窗口也不隐藏（L-1442 同一口径）：
@@ -4207,132 +4325,182 @@ class JinnIme : InputMethodService() {
      * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。其余键（未映射的系统键）先提交未上屏
      * 拼音串，再把按键交还宿主。
      *
-     * ⚠ 视图没显示时不是「不接管」：系统在硬键盘接入时常常不弹键盘（连候选栏都没有，
-     * 用户只能盲打）。接管开启时由 [revealForHardwareKeyboard] 主动要求显示，
-     * 视图建好后照常走拼音链路；视图尚未创建的第一键交还宿主。
+     * ⚠ 视图没显示时不是「不接管」：TIM / QQ / 桌面等场景系统压根不弹完整面板，
+     * 本方法经 [handleHardwareCoreKey] 委托纯 JVM 内核 [HardwareInputCore]，
+     * 拼音串与候选不依赖 [PinyinKeyboardView] 是否创建 / 测量；完整面板永不主动唤起，
+     * 只经 [updateHardwareCandidates] 显示独立半透明候选条。
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        // ① 返回键：全文覆盖层 / 剪贴板面板先关掉，不落到宿主（否则按键一次就退回桌面）
+        // ① 返回键：全文覆盖层 → 剪贴板面板 → 图库面板 逐层先关掉，不落到宿主（否则按键一次就退回桌面）
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (pinyinKeyboard?.closeClipboardFullText() == true) {
-                lastConsumedKeyDown = keyCode
+                consumeKeyDown(keyCode)
                 event.startTracking()
                 return true
             }
-            if (clipboardPanelOpen) {
+            if (pinyinKeyboard?.hasClipboardPanelOpen() == true) {
                 pinyinKeyboard?.hideClipboardPanel()
-                lastConsumedKeyDown = keyCode
+                consumeKeyDown(keyCode)
+                event.startTracking()
+                return true
+            }
+            if (pinyinKeyboard?.hasGalleryPanelOpen() == true) {
+                pinyinKeyboard?.hideGalleryPanel()
+                consumeKeyDown(keyCode)
                 event.startTracking()
                 return true
             }
             return super.onKeyDown(keyCode, event)
         }
-        // ② 接管开关 / 输入连接
-        if (!prefs.hardwareKeyboardEnabled) return super.onKeyDown(keyCode, event)
+        // ② 接管总闸（开关 + 物理键盘在场）/ 输入连接
+        if (!hwModeActive()) return super.onKeyDown(keyCode, event)
         if (currentInputConnection == null) return super.onKeyDown(keyCode, event)
-        // 视图没显示：系统在硬键盘接入时常常压根不弹键盘（连候选栏都没有）。
-        // 接管开启就主动要求显示一次 —— 投屏 / 扩展坞 / 蓝牙键盘用户按下第一个键，
-        // 键盘与候选栏必须出现，否则只能盲打。视图尚未创建时本键先交还宿主。
-        if (!isInputViewShown) {
-            if (!prefs.autoShowKeyboard) return super.onKeyDown(keyCode, event)
-            if (pinyinKeyboard == null) {
-                revealForHardwareKeyboard()
-                return super.onKeyDown(keyCode, event)
-            }
-            revealForHardwareKeyboard()
-        }
-        // ③ 密码框：本会话抑制学习，同时也不接管（避免拼音串进密码输入框）
+        // ③ 密码框 / 组合键 / 面板打开：直通宿主
         if (suppressLearningForSession) return super.onKeyDown(keyCode, event)
-        // ④ 组合键直通（Ctrl+C / Alt+Tab 一类不能被输入法吞掉）
+        // 组合键直通（Ctrl+C / Alt+Tab 一类不能被输入法吞掉）
         if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {
             return super.onKeyDown(keyCode, event)
         }
-        // ⑤ 剪贴板面板开着：面板里没有文字输入目标，按键交还宿主
-        if (clipboardPanelOpen) return super.onKeyDown(keyCode, event)
-
-        val keyboard = pinyinKeyboard ?: return super.onKeyDown(keyCode, event)
-        if (handleHardwareKey(keyboard, keyCode, event)) {
-            lastConsumedKeyDown = keyCode
+        // 面板（含待揭示）打开时硬件键直通宿主，与剪贴板面板同策略；BACK 已在上方先关面板
+        if (pinyinKeyboard?.hasOpenPanelOrPending() == true) return super.onKeyDown(keyCode, event)
+        // ④ 硬件内核分发：不依赖完整输入面板是否创建 / 测量（TIM / QQ / 桌面的关键）。
+        //    hwMode 下不再调 revealForHardwareKeyboard 唤起完整面板，只走候选条通道。
+        configureHardwareCore()
+        if (handleHardwareCoreKey(keyCode, event)) {
+            consumeKeyDown(keyCode)
             if (!hardwareKeyboardHintShown) {
                 hardwareKeyboardHintShown = true
                 toast(TEXT_HARDWARE_KB_HINT)
             }
             return true
         }
-        // 未接管的键：先把未上屏的拼音串落字，再交还宿主（否则输入框切走 / 宿主处理按键时拼音串静默丢失）
-        if (keyboard.hasComposing()) keyboard.commitComposing()
+        // ⑤ 未接管的键：先把未上屏的原始串原样落字，再交还宿主
+        //    （否则输入框切走 / 宿主处理按键时 raw 静默丢失）
+        if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())
         return super.onKeyDown(keyCode, event)
     }
 
     /**
-     * 硬件键分发：返回 true 表示本输入法已消费该键。
-     *
-     * 小键盘独立走标准数字 / 导航语义，不参与候选热键；主数字 1..0 与 `-` / `=`
-     * 仍按候选 / 翻页热键处理（[PinyinKeyboardView.pickVisibleCandidate] /
-     * [PinyinKeyboardView.pageVisibleCandidates] 自己判层与候选，取不到就返回 false）；
-     * 标点与 Shift 符号走 [PinyinKeyboardView.onHardwarePunctuation] / [onHardwareText]。
+     * 把通用内核的配置与当前 IME 状态对齐（每次按键前调用，便宜）。
+     * 英文态取当前拼音键盘状态，没建视图时退回偏好设置。
      */
-    private fun handleHardwareKey(keyboard: PinyinKeyboardView, keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DEL -> {
-                keyboard.onHardwareBackspace()
-                return true
-            }
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                keyboard.onHardwareEnter()
-                return true
-            }
-            KeyEvent.KEYCODE_SPACE -> {
-                keyboard.onHardwareSpace()
-                return true
-            }
-        }
-        // 最右侧小键盘：标准数字键区（NumLock 开数字/符号，关导航；运算符不随 NumLock 变）
-        val numLockOn = (event.metaState and KeyEvent.META_NUM_LOCK_ON) != 0
-        PhysicalKeyMap.numpadText(keyCode, numLockOn)?.let {
-            keyboard.onHardwareText(it)
-            return true
-        }
-        if (!numLockOn) {
-            PhysicalKeyMap.numpadNavKey(keyCode)?.let { navKey ->
-                if (keyboard.hasComposing()) keyboard.commitComposing()
-                guardHostCall("硬件小键盘导航") { sendDownUpKeyEvents(navKey) }
-                return true
-            }
-        }
-        // Shift + 主数字 / 减号 / 等号：!@#$%^&*() _ +
-        if (event.isShiftPressed) {
-            PhysicalKeyMap.shiftedSymbol(keyCode)?.let {
-                keyboard.onHardwareText(it.toString())
-                return true
-            }
-        }
-        // 标准 108 键位标点（中文 / 英文 + 引号交替；有拼音串先上屏首候选）
-        if (keyboard.onHardwarePunctuation(keyCode, event.isShiftPressed)) return true
-        // 主数字 1..0 选候选 / `-` `=` 翻页都只在未按 Shift 时成立
-        if (!event.isShiftPressed) {
-            PhysicalKeyMap.candidateIndex(keyCode)?.let { return keyboard.pickVisibleCandidate(it) }
-            PhysicalKeyMap.pageDirection(keyCode)?.let { return keyboard.pageVisibleCandidates(it) }
-        }
-        // Shift / CapsLock 在英文模式下出大写；拼音串本身只收小写
-        val upperCase = event.isShiftPressed || (event.metaState and KeyEvent.META_CAPS_LOCK_ON) != 0
-        val letter = PhysicalKeyMap.letterOf(keyCode, event.unicodeChar) ?: return false
-        keyboard.onHardwareLetter(letter, upperCase)
-        return true
+    private fun configureHardwareCore() {
+        hwCore.configure(
+            HardwareInputCore.Config(
+                shuangpin = prefs.useShuangpin,
+                scheme = prefs.effectiveShuangpinScheme,
+                english = pinyinKeyboard?.isEnglishMode() ?: prefs.keyboardEnglish,
+                suppressLearning = suppressLearningForSession,
+                userPhrases = prefs.userPhraseEnabled,
+            )
+        )
     }
 
     /**
-     * 硬键盘接入但系统没弹键盘时，主动要求显示（每 500ms 至多一次）。
-     *
-     * 系统「有硬键盘就不弹软键盘」的闸门不在本服务里（[onShowInputRequested] 也可能压根没被调用），
-     * 所以输入法只能自己发起 [requestShowSelf]。连打时逐键请求会让窗口反复抖动，做一次节流。
+     * 应用内核产出：上屏文字 / 原样落字 / 导航键，并按显隐条件刷新候选条。
+     * 所有路径都先 `applyHardwareResult` 再 `updateHardwareCandidates`，保证条与内核同步。
      */
-    private fun revealForHardwareKeyboard() {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastHardwareRevealAt < 500L) return
-        lastHardwareRevealAt = now
-        runCatching { requestShowSelf(InputMethodManager.SHOW_IMPLICIT) }
-            .onFailure { Diagnostics.w(TAG, "硬件键盘唤起软键盘失败：${it.message}") }
+    private fun applyHardwareResult(result: HardwareInputCore.Result) {
+        result.commit?.let { commit(it) }
+        result.rawCommit?.let { commit(it) }
+        result.navKey?.let { key ->
+            // 回车走 performEnter：尊重输入框 imeOptions / 自定义动作（与软键盘回车同口径），
+            // 不能裸发 ENTER 绕过搜索 / 发送按钮。
+            if (key == KeyEvent.KEYCODE_ENTER) {
+                performEnter()
+            } else {
+                guardHostCall("硬件导航键") { sendDownUpKeyEvents(key) }
+            }
+        }
+        updateHardwareCandidates()
+    }
+
+    /**
+     * 硬件键分发（委托给纯 JVM 内核 [HardwareInputCore]，不依赖完整面板是否创建/测量）。
+     * 返回 true 表示本输入法已消费该键。
+     *
+     * 与旧 [handleHardwareKey] 的区别：旧路径只转发给 [PinyinKeyboardView]，
+     * TIM / QQ / 桌面等系统不弹完整面板的场景视图没创建，按键全部落空。
+     * 新路径在内核里维护拼音串与候选，视图存在与否都能拼音输入。
+     */
+    private fun handleHardwareCoreKey(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> {
+                applyHardwareResult(hwCore.backspace())
+                return true
+            }
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                applyHardwareResult(hwCore.enter())
+                return true
+            }
+            KeyEvent.KEYCODE_SPACE -> {
+                applyHardwareResult(hwCore.space())
+                return true
+            }
+        }
+        val numLockOn = (event.metaState and KeyEvent.META_NUM_LOCK_ON) != 0
+        // 小键盘文本：NumLock 开数字 / 小数点，运算符始终出符号；与 Shift 符号并列消费。
+        val numpadText = PhysicalKeyMap.numpadText(keyCode, numLockOn)
+        val shiftedSymbol = if (event.isShiftPressed) PhysicalKeyMap.shiftedSymbol(keyCode) else null
+        val punctuation = hwCore.punctuation(keyCode, event.isShiftPressed)
+        val candidateIndex = if (!event.isShiftPressed) PhysicalKeyMap.candidateIndex(keyCode) else null
+        val pageDirection = if (!event.isShiftPressed) PhysicalKeyMap.pageDirection(keyCode) else null
+        val navKey = if (!numLockOn) PhysicalKeyMap.numpadNavKey(keyCode) else null
+        val upperCase = event.isShiftPressed || (event.metaState and KeyEvent.META_CAPS_LOCK_ON) != 0
+        val letter = PhysicalKeyMap.letterOf(keyCode, event.unicodeChar)
+
+        return when {
+            numpadText != null -> { applyHardwareResult(hwCore.text(numpadText)); true }
+            shiftedSymbol != null -> { applyHardwareResult(hwCore.text(shiftedSymbol.toString())); true }
+            punctuation != null -> { applyHardwareResult(punctuation); true }
+            candidateIndex != null -> {
+                // 没有候选时不消费数字键，交给宿主输入数字（例如搜索框 / 数字框）
+                if (hwCore.candidates().isEmpty()) return false
+                applyHardwareResult(hwCore.candidate(candidateIndex))
+                true
+            }
+            pageDirection != null -> {
+                // 没有候选时 `-` `=` 不消费；有候选时即使到页首 / 页尾也吞掉，不落进输入框
+                if (hwCore.candidates().isEmpty()) return false
+                applyHardwareResult(hwCore.page(pageDirection))
+                true
+            }
+            navKey != null -> {
+                // 只在有未上屏原始串时先落字；没有时不能调 enter() —— 那会多送一个 ENTER。
+                if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())
+                guardHostCall("硬件小键盘导航") { sendDownUpKeyEvents(navKey) }
+                true
+            }
+            letter != null -> { applyHardwareResult(hwCore.typeLetter(letter, upperCase)); true }
+            else -> false
+        }
+    }
+
+    /**
+     * 按内核状态刷新候选条显隐与内容。
+     * 没有 composing 拼音就不显示、不显示预测候选（[HardwareInputCore] 已把预测排除在
+     * visibleCandidates 之外），选中 / 提交 / 空拼音后内核发 hide。
+     */
+    private fun updateHardwareCandidates() {
+        if (!hwModeActive() || currentInputConnection == null || !hwCore.hasComposing()) {
+            if (hwCandidateShown) {
+                hwCandidateShown = false
+                hwCandidateBar?.visibility = View.GONE
+                setCandidatesViewShown(false)
+            }
+            return
+        }
+        // 先建 bar（onCreateCandidatesView 尚未被框架回调时）再显示，避免鸡生蛋。
+        val bar = ensureHardwareCandidateBar()
+        hwCandidateShown = true
+        bar.render(
+            hwCore.composingHint(),
+            hwCore.visibleCandidates(),
+            hwCore.currentPage(),
+            hwCore.pageCount(),
+        )
+        bar.visibility = View.VISIBLE
+        setCandidatesViewShown(true)
     }
 
     /**
@@ -4341,20 +4509,23 @@ class JinnIme : InputMethodService() {
      * 不吞的话宿主会收到一个孤立的 KEY_UP（部分应用把它当成一次完整按键，出现重复动作）。
      */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == lastConsumedKeyDown) {
-            lastConsumedKeyDown = -1
+        if (consumedKeys.onKeyUp(keyCode)) {
             return true
         }
         return super.onKeyUp(keyCode, event)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        Diagnostics.i(TAG, "onFinishInputView: finishingInput=$finishingInput mode=$mode clipboardPanelOpen=$clipboardPanelOpen")
-        Diagnostics.event("IME", "FinishInputView", "finish=$finishingInput clipboard=$clipboardPanelOpen")
+        Diagnostics.i(TAG, "onFinishInputView: finishingInput=$finishingInput mode=$mode clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true}")
+        Diagnostics.event("IME", "FinishInputView", "finish=$finishingInput clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true}")
         // 键盘收起时还在录音，直接丢弃：否则文本可能落到别的输入框里
         if (mode != Mode.NONE) stopRecording(commit = false)
         // 拼音键盘若有未上屏内容，提交首候选
         pinyinKeyboard?.commitComposing()
+        // 硬件内核同会话边界：不把原始串 / 引号交替 / 词链带进下一个输入框
+        consumedKeys.clear()
+        hwCore.clear()
+        updateHardwareCandidates()
         // 会话边界：「建视图时已 configure 过」的凭据只对**这一次**首弹有效（见 createConfiguredScheme）
         createConfiguredScheme = null
         replayedComposingInCreate = false
@@ -4391,8 +4562,8 @@ class JinnIme : InputMethodService() {
     /** IME 窗口显示完成回调：用于确认面板打开后窗口状态 */
     override fun onWindowShown() {
         super.onWindowShown()
-        Diagnostics.i(TAG, "onWindowShown: 窗口显示 clipboardPanelOpen=$clipboardPanelOpen keyboardMode=$keyboardMode")
-        Diagnostics.event("IME", "WindowShown", "clipboard=$clipboardPanelOpen mode=$keyboardMode")
+        Diagnostics.i(TAG, "onWindowShown: 窗口显示 clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} keyboardMode=$keyboardMode")
+        Diagnostics.event("IME", "WindowShown", "clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} mode=$keyboardMode")
         // 面板在前台时 onStartInputView 不一定重发；窗口显示是第二个可靠的落地机会。
         // 传当前 EditorInfo，避免身份闸因 null 短路。
         flushPendingPaste(getCurrentInputEditorInfo())
@@ -4431,6 +4602,14 @@ class JinnIme : InputMethodService() {
     override fun onWindowHidden() {
         super.onWindowHidden()
         pinyinKeyboard?.commitComposing()
+        // 硬件内核同会话边界：窗口隐藏不保证派发 onFinishInputView（见 KDoc 上一段）
+        consumedKeys.clear()
+        hwCore.clear()
+        updateHardwareCandidates()
+        // 窗口隐藏兜底收面板（含待揭示请求），不依赖 onFinishInputView 是否派发
+        pinyinKeyboard?.hideSearchPanel()
+        pinyinKeyboard?.hideClipboardPanel()
+        pinyinKeyboard?.hideGalleryPanel()
         // 与 onFinishInputView 同款会话边界：该回调才是「切走输入法 / 宿主被遮挡」时必达的那一个
         clearPendingPaste("onWindowHidden: 窗口隐藏")
         // 窗口隐藏 = 会话结束：「建视图时已 configure 过」的凭据不再代表本视图的现状
@@ -4442,14 +4621,17 @@ class JinnIme : InputMethodService() {
         // 这是「隐藏但视图可能被复用」的最后一道：清掉退格连删与字母键按住计数，
         // 否则换肤会一直被判定成「用户按着键」而静默延后。
         pinyinKeyboard?.stopBackspaceRepeat()
+        // 语音会话收口：窗口隐藏不保证派发 onFinishInputView，录音器若仍在跑会成为孤儿会话
+        // （键面态被清但音频继续出设备）。与 onFinishInputView:4487 同口径，丢弃未上屏音频。
+        if (mode != Mode.NONE) stopRecording(commit = false)
         pinyinKeyboard?.cancelVoiceHold()
         // 悬浮把手的长按换档同样要撤：窗口隐藏不保证补发 ACTION_CANCEL，留着会在**键盘已经没了
         // 之后**照样回调 `cycleFloatingScale()` —— 在别的应用上弹一次「80%」，还会把已隐藏窗口的
         // 几何改掉（下次弹出时尺寸莫名变了）。与上面退格同一条口径：隐藏即收工。
         ui.removeCallbacks(floatingLongPress)
         floatingLongPressArmed = false
-        Diagnostics.i(TAG, "onWindowHidden: 窗口隐藏 clipboardPanelOpen=$clipboardPanelOpen keyboardMode=$keyboardMode")
-        Diagnostics.event("IME", "WindowHidden", "clipboard=$clipboardPanelOpen mode=$keyboardMode")
+        Diagnostics.i(TAG, "onWindowHidden: 窗口隐藏 clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} keyboardMode=$keyboardMode")
+        Diagnostics.event("IME", "WindowHidden", "clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} mode=$keyboardMode")
     }
 
     /**
@@ -4715,7 +4897,7 @@ class JinnIme : InputMethodService() {
             return
         }
         // 密码类输入框不录音：这里是所有录音入口的唯一收口（语音面板麦克风的短按 / 长按都只走这里，
-        // 原先只有空格长按在 onVoiceHoldStart 里拦过）。音频出设备、正文直接落进口令框，
+        // 各入口在 onVoiceHoldStart / onMicTouch 里各自拦过）。音频出设备、正文直接落进口令框，
         // 判据与提示同那一支：[InputFieldPrivacy.blocksTranslation]，按这一刻的 EditorInfo 现跑。
         val field = currentInputEditorInfo
         if (InputFieldPrivacy.blocksTranslation(field?.inputType, field?.imeOptions ?: 0)) {
@@ -4802,9 +4984,9 @@ class JinnIme : InputMethodService() {
     }
 
     private fun stopRecording(commit: Boolean) {
-        // 键面提示跟着录音一起收（2026-11-01）：录音可能被**外部**终止（录音器报错 / 音频焦点被抢 /
-        // 换输入框 / 键盘收起），那几条路径都不经过空格的手势回调，视图侧的长按态会一直挂着，
-        // 小字停在「松手转文字」。幂等：手势自己收尾时这里已经是复位后的状态。
+        // 键面提示跟着录音一起收：录音可能被**外部**终止（录音器报错 / 音频焦点被抢 /
+        // 换输入框 / 键盘收起），那几条路径都不经过语音键的手势回调，视图侧录音态会一直挂着。
+        // 幂等：手势自己收尾时这里已经是复位后的状态。
         pinyinKeyboard?.cancelVoiceHold()
         if (mode == Mode.NONE) return
         mode = Mode.NONE
@@ -6082,8 +6264,8 @@ class JinnIme : InputMethodService() {
         // 不会重复打扰：`cancelTranslate` 只在 `wasInFlight` 为真时弹一次，第一次之后
         // `translateInFlight` 已是 false，连按退格也只弹一次。
         if (translateInFlight) cancelTranslate(notify = true)
-        // 录音中不许按键上屏（2026-11-01）：26 键长按空格 = 按住说话，录音期间键盘**不再切换**
-        // （原先长按会切到语音页，拼音键根本按不到），此刻按字母 / 空格会与语音的非终态回显
+        // 录音中不许按键上屏：语音键按住说话，录音期间键盘**不再切换**
+        // （原先语音入口会切到语音页，拼音键根本按不到），此刻按字母 / 空格会与语音的非终态回显
         // 抢同一段文本 —— 识别结果整段覆盖时会把这些字悄悄吃掉。
         // ⚠ 只拦 HOLD，不能写成 `mode != Mode.NONE`：语音键盘的逗号 / 句号 / 空格也走本函数，
         // 而那一页在 TOGGLE（连续录音）时照样在录，那三个键的用途正是边说边补标点 ——
@@ -6630,15 +6812,15 @@ class JinnIme : InputMethodService() {
         const val TEXT_TRANSLATING_PLEASE_WAIT = "正在翻译，请稍候再录音"
 
         /**
-         * 空格长按录音缺少麦克风权限（2026-11-01）。
+         * 语音录音缺少麦克风权限（2026-11-01）。
          *
          * 这条路径会**退回**语音键盘页（那里有授权按钮）：只说「没权限」而不带路，
-         * 用户在 26 键上永远找不到授权入口。
+         * 用户在拼音键盘上永远找不到授权入口。
          */
         const val TEXT_VOICE_NEED_PERMISSION = "缺少麦克风权限，已打开语音页面，请先授权"
 
         /**
-         * 空格长按录音时语音服务尚未就绪（懒连接握手未完成）。
+         * 语音录音时语音服务尚未就绪（懒连接握手未完成）。
          *
          * 不写「未连接」：多数情况是 ACTION_DOWN 刚发起的握手还没完成，让用户再说一次即可；
          * 写「未连接」会让人以为功能坏了（与 `startRecording` 里 CONNECTING 的区分同一口径）。
@@ -6646,10 +6828,10 @@ class JinnIme : InputMethodService() {
         const val TEXT_VOICE_CONNECTING = "正在连接语音服务，请再说一次"
 
         /**
-         * 空格长按录音没能启动（`beginTask` / `recorder.start` 失败）。
+         * 语音录音没能启动（`beginTask` / `recorder.start` 失败）。
          *
-         * 这两条失败 `startRecording` 只改语音页的状态条，而 26 键下那套视图根本不存在 ——
-         * 不补一句就是「按住没反应」，用户会以为空格键坏了。
+         * 这两条失败 `startRecording` 只改语音页的状态条，拼音键盘下那套视图根本不存在 ——
+         * 不补一句就是「按住没反应」，用户会以为语音键坏了。
          */
         const val TEXT_VOICE_START_FAILED = "录音没能启动，请再说一次"
 
@@ -6845,8 +7027,8 @@ class JinnIme : InputMethodService() {
         /**
          * 在线后端的单次听写上限：各家单次音频上限不同，取最保守的 58s，留 2 秒给末帧 / 上传与最终结果。
          *
-         * TOGGLE 与 HOLD 都要用：26 键长按同样可能按住超过 58 秒，到点被服务端截断的表现
-         * 是「后半段说的话一个字都没有」——26 键下没有状态条，用户只会以为识别不准。
+         * TOGGLE 与 HOLD 都要用：语音键按住录音同样可能按住超过 58 秒，到点被服务端截断的表现
+         * 是「后半段说的话一个字都没有」——候选栏外没有状态条，用户只会以为识别不准。
          * 常量名沿用讯飞时期的 `XF_MAX_TASK_MS`（改名会动到既有守卫，收益为零）。
          */
         const val XF_MAX_TASK_MS = 58_000L

@@ -168,4 +168,46 @@ class HardwareKeyboardRoutingTest {
         // 非拉丁字母不进拼音串（拼音串只接受 ASCII 小写）
         assertNull(PhysicalKeyMap.letterOf(KeyEvent.KEYCODE_UNKNOWN, 'Ш'.code))
     }
+
+    @Test
+    fun `按键配对_重叠按下先抬 A 再抬 B 都命中`() {
+        val tracker = HardwareKeyTracker()
+        tracker.onConsumedDown(KeyEvent.KEYCODE_A)
+        tracker.onConsumedDown(KeyEvent.KEYCODE_B)
+        assertEquals(2, tracker.size)
+        assertTrue("先抬 A 必须命中", tracker.onKeyUp(KeyEvent.KEYCODE_A))
+        assertEquals(1, tracker.size)
+        assertTrue("再抬 B 必须命中", tracker.onKeyUp(KeyEvent.KEYCODE_B))
+        assertTrue("全部抬起后为空", tracker.isEmpty())
+    }
+
+    @Test
+    fun `按键配对_重复按下只配对一次抬起`() {
+        val tracker = HardwareKeyTracker()
+        // 长按会连发 DOWN：集合按 keyCode 去重，只配最后一次 UP，不能按计数泄漏
+        tracker.onConsumedDown(KeyEvent.KEYCODE_A)
+        tracker.onConsumedDown(KeyEvent.KEYCODE_A)
+        assertEquals(1, tracker.size)
+        assertTrue("首次抬起命中", tracker.onKeyUp(KeyEvent.KEYCODE_A))
+        assertTrue("重复的 UP 不再命中", !tracker.onKeyUp(KeyEvent.KEYCODE_A))
+    }
+
+    @Test
+    fun `按键配对_未登记的抬起不命中`() {
+        val tracker = HardwareKeyTracker()
+        assertTrue("空表 UP 不命中", !tracker.onKeyUp(KeyEvent.KEYCODE_A))
+        tracker.onConsumedDown(KeyEvent.KEYCODE_A)
+        assertTrue("别的键 UP 不命中", !tracker.onKeyUp(KeyEvent.KEYCODE_B))
+        assertTrue("原键仍在表内", tracker.onKeyUp(KeyEvent.KEYCODE_A))
+    }
+
+    @Test
+    fun `按键配对_清空后旧键抬起不命中且新键正常`() {
+        val tracker = HardwareKeyTracker()
+        tracker.onConsumedDown(KeyEvent.KEYCODE_A)
+        tracker.clear()
+        assertTrue("清空后旧键 UP 必须不命中", !tracker.onKeyUp(KeyEvent.KEYCODE_A))
+        tracker.onConsumedDown(KeyEvent.KEYCODE_B)
+        assertTrue("清空后新登记的键仍可配对", tracker.onKeyUp(KeyEvent.KEYCODE_B))
+    }
 }

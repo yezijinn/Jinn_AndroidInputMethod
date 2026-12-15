@@ -79,7 +79,7 @@ class ReviewFixImeCoreTest {
         val guard = body.indexOf("InputFieldPrivacy.blocksTranslation(field?.inputType, field?.imeOptions ?: 0)")
         assertTrue("startRecording 要按当前 EditorInfo 现跑 blocksTranslation", guard >= 0)
         val toastAt = body.indexOf("toast(TEXT_VOICE_PRIVATE_FIELD)", guard)
-        assertTrue("拒绝时要给与空格长按同一句提示", toastAt > guard)
+        assertTrue("拒绝时要给语音提示文案", toastAt > guard)
         assertTrue("闸门必须在申请音频焦点 / 起任务之前", guard < body.indexOf("requestAudioFocus()"))
         assertTrue("闸门必须在 beginTask 之前", guard < body.indexOf("asr?.beginTask()"))
         assertFalse(

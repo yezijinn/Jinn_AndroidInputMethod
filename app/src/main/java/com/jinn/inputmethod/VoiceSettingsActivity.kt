@@ -2396,7 +2396,7 @@ class VoiceSettingsActivity : ComponentActivity() {
          * 与默认键盘样式都是**改动即写盘**（原设置页的即时语义，见 `onCreate` 的四个监听器），
          * 保存只对总开关 / 后端 / 地址 / 端口 / 凭据 / 语言 / 提示词有意义。文案与行为必须一致。
          */
-        const val TEXT_DESC = "改动即保存；按住空格说话，上滑取消"
+        const val TEXT_DESC = "改动即保存；语音用候选栏「说话」键"
 
         /** 识别方式选择（九张配置卡互斥） */
         const val TEXT_BACKEND_LABEL = "识别方式"
@@ -2552,7 +2552,7 @@ class VoiceSettingsActivity : ComponentActivity() {
 
         /** 总开关卡片的标题与副标题 */
         const val TEXT_VOICE_MASTER_TITLE = "启用语音转文字"
-        const val TEXT_VOICE_MASTER_DESC = "关闭后长按空格不触发录音"
+        const val TEXT_VOICE_MASTER_DESC = "关闭后语音功能停用"
 
         /** 语音测试卡 */
         const val TEXT_SECTION_TEST = "语音测试"

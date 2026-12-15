@@ -6102,7 +6102,7 @@ class RecentFixesRegressionTest {
         // L-1280：嗅探与记录类型冲突要留痕（真 PNG 不再走回落分支）
         assertTrue("类型冲突留痕", "类型不一致：" in codeOf("ClipboardImageExport.kt"))
         // L-1320：面板等首屏内容就绪再揭示（先出面板 = 一整块空面板，即「面板全屏化」瞬帧）
-        assertTrue("面板揭示有等待机制", "private fun armPanelReveal(reveal: () -> Unit)" in
+        assertTrue("面板揭示有等待机制", "private fun armPanelReveal(kind: Int, reveal: () -> Unit)" in
             codeOf("PinyinKeyboardView.kt"))
         assertTrue("收起要作废待揭示", "cancelPendingPanelReveal()" in
             codeOf("PinyinKeyboardView.kt"))
@@ -6455,14 +6455,15 @@ class RecentFixesRegressionTest {
     @Test
     fun 说话键短按必须切到连续录音模式() {
         val view = TestSources.codeSource("PinyinKeyboardView.kt")
-        // ACTION_UP -> { 全文件 4 处，首处在约 :1595 非说话键；用 setOnTouchListener 唯一锚点。
+        // 用 setOnTouchListener 唯一锚点定位「说话」键（空格长按监听器已移除，别按旧注释数 ACTION_UP）。
         val speak = TestSources.blockAfter(view, "speakBtn.setOnTouchListener { v, event ->")
         assertTrue("短按抬手置点按态", "speakTapMode = true" in speak)
-        assertTrue("短按抬手必须刷新小字", "updateSpaceHint()" in speak)
         assertTrue("短按抬手回调 IME", "listener?.onVoiceTapModeEntered()" in speak)
-        val hint = TestSources.blockAfter(view, "private fun updateSpaceHint()")
-        assertTrue("点按态小字分支", "speakTapMode -> TEXT_VOICE_TAP_HINT" in hint)
-        assertTrue("提示常量已定义", "TEXT_VOICE_TAP_HINT" in view)
+        val tapBranch = TestSources.blockAfter(speak, "if (heldMs < 350L && !voiceHoldCancelArmed) {")
+        assertTrue(
+            "短按抬手立刻刷新连续态录音条（不能等 100ms 才可点）",
+            "updateVoiceHoldFeedback()" in tapBranch,
+        )
         val ime = TestSources.codeSource("JinnIme.kt")
         val cb = TestSources.blockAfter(ime, "override fun onVoiceTapModeEntered()")
         assertTrue("幂等只认 HOLD", "mode != Mode.HOLD" in cb)
@@ -6473,70 +6474,83 @@ class RecentFixesRegressionTest {
     }
 
     /**
-     * 长按空格的语音契约（AI2 A-640）：语音不可用时**必须返回 false**，让框架照常走短按上屏空格。
+     * 语音键按住说话的契约：共用状态机、键面复位与会话边界收口。
      *
-     * 旧实现长按恒返回 true，`View` 会置 `mHasPerformedLongPress` ⇒ 抬起不再派发 click，
-     * 而 `KeyFeedback.fire(G_CONFIRM)` 已经响过 —— 用户听到「按下了」却什么都没上屏
-     * （表现就是「空格偶尔失灵」）。这条契约此前零测试覆盖。
-     *
-     * 2026-11-01 起长按的含义由「切语音键盘页」改为「按住说话」，上面四条骨架断言原样保留，
-     * 另加起录 / 上滑取消 / 松手提交 / 无权限回退 / 不再切键盘五组判据。
+     * 空格的长按语音入口已移除；本测试保留**共用语音状态机**（onVoiceHoldStart /
+     * cancelVoiceHold / stopRecording / configure / isSessionPristine）的判据，
+     * 并钉住空格键面只做普通输入、不承载长按手势。
      */
     @Test
-    fun 长按空格在语音不可用时不得吞掉空格() {
+    fun 语音键状态机与键面复位契约() {
         val view = TestSources.codeSource("PinyinKeyboardView.kt")
-        // 取到长按回调的**函数体**（花括号配对）再判，不靠「到某个字面量为止」的窗口
-        val space = TestSources.blockAfter(view, "btnSpace.setOnLongClickListener {")
-        assertTrue(
-            "长按必须先问 canVoice()，不可用立刻放行（不消费手势）",
-            "if (listener?.canVoice() != true) return@setOnLongClickListener false" in space,
-        )
-        // 反向：不可用分支之前不得先发反馈（否则用户听到「按下了」却什么都没上屏）
-        val guard = space.indexOf("canVoice()")
-        val firstFire = space.indexOf("KeyFeedback.fire(")
-        assertTrue("反馈只能发在可用分支里", guard in 0 until firstFire)
+        // 空格键面只保留短按：长按语音的两个监听器必须彻底移除
+        assertFalse("空格不得再挂长按语音监听器", "btnSpace.setOnLongClickListener" in view)
+        assertFalse("空格不得再挂语音触摸监听", "btnSpace.setOnTouchListener" in view)
         assertTrue("接口必须有 canVoice 契约", "fun canVoice(): Boolean" in view)
         val ime = TestSources.codeSource("JinnIme.kt")
         assertTrue("实现必须跟随语音开关", "override fun canVoice(): Boolean = prefs.voiceInputEnabled" in ime)
 
-        // ── 26 键长按 = 按住说话（2026-11-01）────────────────────────────────────
-        // 上面四条是骨架契约（先问 canVoice / 反馈只在可用分支 / 不消费），手势内容这次换成了录音，
-        // 于是下面钉新接线：长按起录、上滑取消、松手提交 / 丢弃、无权限回退、不再切键盘。
+        // ── 语音键按住说话（候选栏「说话」键）──────────────────────────────────
+        // 下面钉共用状态机：起录、上滑取消、松手提交 / 丢弃、无权限回退、不再切键盘。
         val click = TestSources.blockAfter(view, "btnSpace.setOnClickListener {")
         assertTrue("短按照旧：仍是 onSpacePressed（一个字都不改）", "onSpacePressed()" in click)
-        assertTrue(
-            "长按必须请求开始录音（返回 true 才进长按态）",
-            "listener?.onVoiceHoldStart() == true" in space && "voiceHoldActive = true" in space,
-        )
-        assertFalse("长按空格不得再切到语音键盘页", "switchToVoiceKeyboard" in space)
-        assertFalse("接口里不再保留 onVoiceRequested 这条旧接线", "onVoiceRequested" in view)
-
-        val touch = TestSources.blockAfter(view, "btnSpace.setOnTouchListener {")
-        assertTrue("按下即预热建连（长按只有约 500ms 准备时间）", "onVoicePrepare()" in touch)
-        assertTrue(
-            "触摸监听只观察不消费（恒返回 false），否则短按的 click 被吞掉",
-            "            false\n        }" in touch,
-        )
-        assertTrue(
-            "上滑超过阈值即武装取消（判据必须用屏幕坐标 rawY：手指滑出键区后 event.y 会失真）",
-            "voiceHoldDownRawY - event.rawY > voiceCancelSlidePx()" in touch,
-        )
-        assertTrue("武装状态变化必须转发给 IME", "onVoiceHoldUpdate(armed)" in touch)
-        assertTrue(
-            "滑回阈值内必须解除取消态：armed 变化要双向转发，而不是只在跨过阈值时单向置真",
-            "if (armed != voiceHoldCancelArmed)" in touch,
-        )
-        assertTrue("按下即清掉上一手的残留态（防「刚按住就要取消」）", "cancelVoiceHold()" in touch)
-        assertTrue("松手在取消态则丢弃", "endVoiceHold(cancelled = voiceHoldCancelArmed)" in touch)
-        assertTrue("手势被系统取消同样按丢弃处理", "endVoiceHold(cancelled = true)" in touch)
-
         // 键面复位只有一个出口 cancelVoiceHold()：手势自己收尾与「录音被外部终止」都走它
         val cancelHold = TestSources.blockAfter(view, "fun cancelVoiceHold()")
-        assertTrue("复位必须刷回空格小字", "updateSpaceHint()" in cancelHold)
+        assertTrue("复位必须刷回输入类型小字", "btnSpaceHint.text = currentInputTypeLabel()" in TestSources.blockAfter(view, "private fun updateSpaceHint()"))
         assertTrue("复位必须收掉候选栏水柱与水波纹反馈", "stopVoiceHoldFeedback()" in cancelHold)
         assertTrue("onDetachedFromWindow 必须收掉录音定时与动画", "stopVoiceHoldFeedback()" in TestSources.blockAfter(view, "override fun onDetachedFromWindow()"))
         val overlay = codeOf("VoiceHoldOverlay.kt")
         assertTrue("录音遮罩不得绘制多余圆形", "drawCircle" !in overlay)
+        assertTrue(
+            "连续录音态必须把录音条切成高对比可点击停止条",
+            "fun setTapMode(tapMode: Boolean)" in overlay && "停止" in overlay &&
+                "isClickable = tapMode" in overlay,
+        )
+        assertTrue(
+            "录音条只在模式切换时改读屏播报，100ms 刷新不重设描述",
+            "contentDescription" in TestSources.blockAfter(overlay, "fun setTapMode(tapMode: Boolean)"),
+        )
+        val cancelButton = TestSources.blockAfter(overlay, "internal class VoiceHoldCancelButton")
+        assertTrue(
+            "连续录音条右侧必须提供独立的小取消按钮（小胶囊描边、与停止分动作）",
+            "取消" in cancelButton && "取消录音" in cancelButton &&
+                "contentDescription" in cancelButton && "isClickable = tapMode" in cancelButton &&
+                "VoiceHoldBarSpec.CANCEL_SLOT_WIDTH_DP" in cancelButton,
+        )
+        val updateFeedback = TestSources.blockAfter(view, "private fun updateVoiceHoldFeedback()")
+        assertTrue(
+            "连续录音态必须把 tap 状态传给录音条、取消按钮与键区遮罩",
+            "speakTapMode" in updateFeedback &&
+                "voiceHoldCancelButton?.update(speakTapMode, plate)" in updateFeedback &&
+                "voiceHoldRippleOverlay?.update(elapsedSec, voiceHoldCancelArmed, speakTapMode)" in updateFeedback,
+        )
+        val startFeedback = TestSources.blockAfter(view, "private fun startVoiceHoldFeedback()")
+        assertTrue(
+            "候选栏录音条与键区遮罩都要挂停止入口，取消按钮单独挂取消入口",
+            "bar?.setOnClickListener { stopVoiceTapRecording() }" in startFeedback &&
+                "cancel?.setOnClickListener { cancelVoiceTapRecording() }" in startFeedback &&
+                "ripple.setOnClickListener { stopVoiceTapRecording() }" in startFeedback,
+        )
+        val stopTap = TestSources.blockAfter(view, "private fun stopVoiceTapRecording()")
+        assertTrue(
+            "连续态点击只收口一次并提交当前录音",
+            "if (!voiceHoldActive || !speakTapMode) return" in stopTap &&
+                "speakTapMode = false" in stopTap &&
+                "endVoiceHold(cancelled = false)" in stopTap,
+        )
+        val cancelTap = TestSources.blockAfter(view, "private fun cancelVoiceTapRecording()")
+        assertTrue(
+            "连续态点击取消必须丢弃本次录音且不提交",
+            "if (!voiceHoldActive || !speakTapMode) return" in cancelTap &&
+                "speakTapMode = false" in cancelTap &&
+                "endVoiceHold(cancelled = true)" in cancelTap,
+        )
+        val stopFeedback = TestSources.blockAfter(view, "private fun stopVoiceHoldFeedback()")
+        assertTrue(
+            "收掉反馈时必须复位录音条可点击态并隐藏取消按钮",
+            "setTapMode(false)" in stopFeedback && "voiceHoldCancelButton?.hide()" in stopFeedback &&
+                "voiceHoldRippleOverlay?.stop()" in stopFeedback,
+        )
         assertTrue("录音遮罩与水柱必须同步精确高度防撑满全屏", "syncHeight(" in view && "syncHeight(padH)" in view)
         assertTrue(
             "录音开始前必须先收起展开的候选栏",
@@ -6547,7 +6561,12 @@ class RecentFixesRegressionTest {
         val navBarFn = TestSources.blockAfter(imeSrc, "private fun applyNavBarTransparency(")
         assertTrue("手势导航栏必须同步皮肤背板色与深浅图标且悬浮态保持透明", "floatingActive" in navBarFn && "ThemeManager.keyboardSkin(" in navBarFn && "APPEARANCE_LIGHT_NAVIGATION_BARS" in navBarFn)
         assertTrue("外观/皮肤变更后必须同步刷新导航栏", "ime.applyNavBarTransparency()" in TestSources.blockAfter(imeSrc, "fun onKeyAppearanceChanged()"))
-        assertTrue("onWindowHidden 必须收口空格录音态", "cancelVoiceHold()" in TestSources.blockAfter(imeSrc, "override fun onWindowHidden()"))
+        val hidden = TestSources.blockAfter(imeSrc, "override fun onWindowHidden()")
+        assertTrue("onWindowHidden 必须收口键面录音态", "cancelVoiceHold()" in hidden)
+        assertTrue(
+            "onWindowHidden 必须停掉在途录音（窗口隐藏不保证走 onFinishInputView，否则成孤儿会话）",
+            "if (mode != Mode.NONE) stopRecording(commit = false)" in hidden,
+        )
         assertFalse("复位不回调 Listener（外部终止再回调一次会二次收尾）", "onVoiceHoldEnd" in cancelHold)
         assertTrue("复位必须幂等（UP 之后又来 CANCEL 不许二次动作）", "if (!voiceHoldActive && !voiceHoldCancelArmed) return" in cancelHold)
         val endHold = TestSources.blockAfter(view, "private fun endVoiceHold(")
@@ -6555,27 +6574,17 @@ class RecentFixesRegressionTest {
         assertFalse("复位只回填那一行小字，不许整盘刷键面（会连大小写 / 方案状态一起动）", "refreshKeyLabels()" in endHold)
         assertTrue("提交与丢弃走同一个出口，靠 cancelled 区分", "onVoiceHoldEnd(cancelled)" in endHold)
         assertTrue(
-            "会话边界（configure）也要收掉长按态，否则新输入框以「松手转文字」的小字弹出",
+            "会话边界（configure）也要收掉键面录音态",
             "cancelVoiceHold()" in TestSources.blockAfter(view, "fun configure("),
         )
         // configure 只是「会跑到」的复位点；`onStartInputView` 里还有一跳能整段跳过 configure
-        // （方案未变 + isSessionPristine）。长按态不判进 pristine 的话，那一步就把卡住的小字
+        // （方案未变 + isSessionPristine）。键面录音态不判进 pristine 的话，那一步就把卡住的态
         // 带进新会话 —— 与 BUG.md L-1531（图库面板 / 动作排漏判）同型。
         val pristine = TestSources.window(view, "internal fun isSessionPristine()", "fun capsModeForReplay")
         assertTrue(
-            "空格长按态属会话临时态：isSessionPristine 必须判它，否则跳过 configure 就带进下一个框",
+            "键面录音态属会话临时态：isSessionPristine 必须判它，否则跳过 configure 就带进下一个框",
             "!voiceHoldActive" in pristine && "!voiceHoldCancelArmed" in pristine,
         )
-        // 两句提示必须真的落在 updateSpaceHint 的分支里 —— 只判「常量存在」是恒真判据：
-        // 把两个分支删掉、文案留在 companion 里，旧写法照样绿（变异实测）
-        val hint = TestSources.blockAfter(view, "private fun updateSpaceHint()")
-        assertTrue(
-            "录音中 / 已武装取消两种小字分别落在分支里",
-            "!voiceHoldActive -> currentInputTypeLabel()" in hint &&
-                "voiceHoldCancelArmed -> TEXT_VOICE_CANCEL_HINT" in hint &&
-                "else -> TEXT_VOICE_HOLD_HINT" in hint,
-        )
-
         val startHold = TestSources.blockAfter(ime, "override fun onVoiceHoldStart(")
         assertTrue(
             "无 RECORD_AUDIO 时必须回退语音页面（那页有授权按钮），否则授权入口被堵死",
@@ -6592,7 +6601,7 @@ class RecentFixesRegressionTest {
         )
         assertTrue("已有录音在跑时不得叠第二段（残留 mode=HOLD 会把「没起录」误判成成功）", "if (mode != Mode.NONE)" in startHold)
         assertTrue(
-            "真开始录音走 HOLD 模式；起录失败必须以 mode 复核并出声（26 键下没有语音状态条可看）",
+            "真开始录音走 HOLD 模式；起录失败必须以 mode 复核并出声（候选栏外没有语音状态条可看）",
             "startRecording(Mode.HOLD)" in startHold &&
                 "if (mode != Mode.HOLD)" in startHold &&
                 "toast(TEXT_VOICE_START_FAILED)" in startHold,
@@ -6609,7 +6618,7 @@ class RecentFixesRegressionTest {
                 "InputFieldPrivacy.suppressLearning(field" in startHold,
         )
         assertTrue(
-            "拒绝时必须给文案（不能静默吃掉这次长按）",
+            "拒绝时必须给文案（不能静默吃掉这次按键）",
             "toast(TEXT_VOICE_PRIVATE_FIELD)" in startHold &&
                 "const val TEXT_VOICE_PRIVATE_FIELD" in ime,
         )
@@ -9644,7 +9653,7 @@ class RecentFixesRegressionTest {
                 Regex("onBackspaceClear\\s*=\\s*\\{\\s*onTripleBackspace\\(\\)\\s*\\}").findAll(view).count() == 3,
             )
             assertTrue(
-                "长按空格录音收起展开态后须立即刷新候选栏高度",
+                "语音录音收起展开态后须立即刷新候选栏高度",
                 "collapseCandidates()" in blockAfter(view, "private fun startVoiceHoldFeedback()") &&
                     "refreshCandidateBar()" in blockAfter(view, "private fun startVoiceHoldFeedback()"),
             )
@@ -9817,40 +9826,59 @@ class RecentFixesRegressionTest {
         }
 
         val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
-        // ① 返回键第一判：全文覆盖层 / 剪贴板面板先关掉，且先于接管开关
-        val backIdx = ime.indexOf("if (pinyinKeyboard?.closeClipboardFullText() == true)")
-        val switchIdx = ime.indexOf("if (!prefs.hardwareKeyboardEnabled)")
-        assertTrue("onKeyDown 必须先判返回键", backIdx >= 0 && backIdx < switchIdx)
-        assertTrue("返回键必须先关剪贴板面板", ime.contains("pinyinKeyboard?.hideClipboardPanel()"))
-        // 两条 BACK 消费分支都要与 onKeyUp 配对，否则 UP 会作为孤立抬起落到宿主
+        // ① 返回键第一判：全文覆盖层 → 剪贴板面板 → 图库面板逐层关掉，且先于接管总闸
+        val keyDown = TestSources.blockAfter(ime, "override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {")
+        val backIdx = keyDown.indexOf("if (keyCode == KeyEvent.KEYCODE_BACK) {")
+        val gateIdx = keyDown.indexOf("if (!hwModeActive()) return super.onKeyDown")
+        val ctrlIdx = keyDown.indexOf("if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {")
+        val panelIdx = keyDown.indexOf("if (pinyinKeyboard?.hasOpenPanelOrPending() == true) return super.onKeyDown")
+        val coreIdx = keyDown.indexOf("if (handleHardwareCoreKey(keyCode, event)) {")
+        assertTrue("onKeyDown 必须先判返回键", backIdx >= 0)
+        assertTrue("BACK 逐层关闭必须先于接管总闸", gateIdx > backIdx)
+        assertTrue("接管总闸必须先于组合键直通", ctrlIdx > gateIdx)
+        assertTrue("面板打开（含待揭示）必须直通宿主", panelIdx > ctrlIdx)
+        assertTrue("面板直通必须先于内核分发", coreIdx > panelIdx)
+        assertTrue("返回键必须先关剪贴板面板", ime.contains("pinyinKeyboard?.hasClipboardPanelOpen() == true") && ime.contains("pinyinKeyboard?.hideClipboardPanel()"))
+        assertTrue("返回键必须先关图库面板", ime.contains("pinyinKeyboard?.hasGalleryPanelOpen() == true") && ime.contains("pinyinKeyboard?.hideGalleryPanel()"))
+        // 三条 BACK 消费分支都要与 onKeyUp 配对，否则 UP 会作为孤立抬起落到宿主
         val backBlock = TestSources.blockAfter(ime, "if (keyCode == KeyEvent.KEYCODE_BACK) {")
         assertEquals(
-            "BACK 两条消费分支都必须登记 lastConsumedKeyDown",
-            2,
-            Regex("lastConsumedKeyDown = keyCode").findAll(backBlock).count(),
+            "BACK 三条消费分支都必须登记 lastConsumedKeyDown",
+            3,
+            Regex("consumeKeyDown\\(keyCode\\)").findAll(backBlock).count(),
         )
         assertEquals(
             "BACK 消费后必须 startTracking 以便配对抬起",
-            2,
+            3,
             Regex("event\\.startTracking\\(\\)").findAll(backBlock).count(),
         )
+        val backOrder = listOf(
+            "pinyinKeyboard?.closeClipboardFullText() == true",
+            "pinyinKeyboard?.hasClipboardPanelOpen() == true",
+            "pinyinKeyboard?.hasGalleryPanelOpen() == true",
+        ).map { backBlock.indexOf(it) }
+        assertTrue("BACK 必须按全文→剪贴板→图库顺序关闭", backOrder.all { it >= 0 } && backOrder == backOrder.sorted())
+        // D1 按键配对生命周期：集合按 keyCode 配对，会话/视图切换一律清空
+        assertTrue("IME 必须持有按键配对集合", "private val consumedKeys = HardwareKeyTracker()" in ime)
+        assertTrue("onKeyUp 必须经集合配对后消费", "if (consumedKeys.onKeyUp(keyCode)) {" in ime)
+        assertTrue("onStartInput 新会话必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "override fun onStartInput("))
+        assertTrue("onFinishInput 必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "override fun onFinishInput()"))
+        assertTrue("重建键盘必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "private fun recreateKeyboardView()"))
+        assertTrue("onCreateInputView 必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "override fun onCreateInputView()"))
+        // D2 接管总闸关闭时任何键不得吞掉
         assertTrue("密码框必须直通", ime.contains("if (suppressLearningForSession) return super.onKeyDown"))
         assertTrue(
             "组合键必须直通",
             ime.contains("event.isCtrlPressed || event.isMetaPressed || event.isAltPressed"),
         )
-        assertTrue("数字键必须走可见候选", ime.contains("PhysicalKeyMap.candidateIndex(keyCode)"))
+        assertTrue("数字键必须走内核候选", ime.contains("PhysicalKeyMap.candidateIndex(keyCode)"))
         assertTrue("减号等号必须能翻页", ime.contains("PhysicalKeyMap.pageDirection(keyCode)"))
         assertTrue(
             "Shift + 数字 / 减号是符号，不能当热键",
-            ime.contains("if (!event.isShiftPressed) {"),
+            ime.contains("val candidateIndex = if (!event.isShiftPressed)"),
         )
         assertTrue(
-            "小键盘必须按 NumLock 走标准数字 / 符号",
-            ime.contains("PhysicalKeyMap.numpadText(keyCode, numLockOn)"),
-        )
-        assertTrue(
-            "小键盘关 NumLock 必须走导航键",
+            "小键盘必须按 NumLock 走标准数字 / 符号 / 导航",
             ime.contains("PhysicalKeyMap.numpadNavKey(keyCode)"),
         )
         assertTrue(
@@ -9858,44 +9886,169 @@ class RecentFixesRegressionTest {
             ime.contains("PhysicalKeyMap.shiftedSymbol(keyCode)"),
         )
         assertTrue(
-            "标准 108 标点必须接硬件路由",
-            ime.contains("keyboard.onHardwarePunctuation(keyCode, event.isShiftPressed)"),
+            "标准 108 标点必须接内核路由",
+            ime.contains("hwCore.punctuation(keyCode, event.isShiftPressed)"),
         )
-        assertTrue("未接管的键要先提交拼音串", ime.contains("if (keyboard.hasComposing()) keyboard.commitComposing()"))
+        assertTrue("未接管的键要先原样上屏 raw", ime.contains("if (hwCore.hasComposing()) applyHardwareResult(hwCore.enter())"))
+        assertTrue("小键盘数字文本必须接内核", ime.contains("PhysicalKeyMap.numpadText(keyCode, numLockOn)"))
+        assertTrue(
+            "无候选时数字键不消费，交给宿主",
+            ime.contains("if (hwCore.candidates().isEmpty()) return false"),
+        )
+        val applyResult = TestSources.window(ime, "private fun applyHardwareResult", "private fun handleHardwareCoreKey")
+        assertTrue("回车走 performEnter 尊重宿主 imeOptions", applyResult.contains("performEnter()"))
         // 大写：Shift 与 CapsLock 同义（英文模式出大写，拼音串只收小写）
         assertTrue(
             "CapsLock 必须与 Shift 同义",
             ime.contains("event.metaState and KeyEvent.META_CAPS_LOCK_ON"),
         )
+        // 硬件输入内核：按键分发不依赖完整面板视图是否创建 / 测量（TIM / QQ / 桌面）
+        assertTrue("onKeyDown 必须委托内核", ime.contains("if (handleHardwareCoreKey(keyCode, event))"))
+        assertTrue("内核分发函数必须存在", ime.contains("private fun handleHardwareCoreKey("))
+        assertTrue("内核配置函数必须存在", ime.contains("private fun configureHardwareCore()"))
+        assertTrue("内核产出必须经统一入口上屏", ime.contains("private fun applyHardwareResult("))
+        val finishView = TestSources.window(ime, "override fun onFinishInputView", "override fun onWindowShown")
+        assertTrue("收起输入视图时必须清硬件内核状态", finishView.contains("hwCore.clear()"))
+        val finishViewBlock = TestSources.blockAfter(ime, "override fun onFinishInputView(")
+        assertTrue("收起输入视图必须清按键配对", finishViewBlock.contains("consumedKeys.clear()"))
+        assertTrue("收起输入视图必须关剪贴板面板", finishViewBlock.contains("hideClipboardPanel()"))
+        val windowHidden = TestSources.window(ime, "override fun onWindowHidden", "override fun onTrimMemory")
+        assertTrue("窗口隐藏时必须清硬件内核状态", windowHidden.contains("hwCore.clear()"))
+        val windowHiddenBlock = TestSources.blockAfter(ime, "override fun onWindowHidden()")
+        assertTrue("窗口隐藏必须清按键配对", windowHiddenBlock.contains("consumedKeys.clear()"))
+        assertTrue("窗口隐藏必须关剪贴板面板", windowHiddenBlock.contains("hideClipboardPanel()"))
+        assertTrue("窗口隐藏必须关图库面板", windowHiddenBlock.contains("hideGalleryPanel()"))
+        val configChanged = TestSources.blockAfter(
+            ime,
+            "override fun onConfigurationChanged(newConfig: android.content.res.Configuration)",
+        )
+        val modeChange = TestSources.blockAfter(
+            configChanged,
+            "if (prevHwMode != hwModeActiveCached) {",
+        )
+        assertTrue("配置切换必须清按键配对", modeChange.contains("consumedKeys.clear()"))
+        assertTrue("配置切换必须清硬件内核", modeChange.contains("hwCore.clear()"))
+        assertTrue("配置切换必须关剪贴板面板", modeChange.contains("hideClipboardPanel()"))
+        assertTrue("配置切换必须关图库面板", modeChange.contains("hideGalleryPanel()"))
+        assertTrue("hwMode 下不再主动唤起完整面板", !ime.contains("revealForHardwareKeyboard()"))
+        // D6 IME 侧不再维护面板镜像字段（原镜像与视图事实源分叉会导致按键被误吞 / 误放）
+        val imeRaw = TestSources.rawSourceOfShortName("JinnIme.kt")
+        assertTrue("IME 侧不得再保留剪贴板面板镜像", "clipboardPanelOpen" !in imeRaw)
+        assertTrue("IME 侧不得再保留图库面板镜像", "galleryPanelOpen" !in imeRaw)
+        assertTrue("IME 侧不得再保留旧单键配对字段", "lastConsumedKeyDown" !in imeRaw)
 
-        // ② 硬件键盘接入时系统默认不弹软键盘：接管开启必须绕过父类闸门，否则只能盲打
+        // D3 待揭示面板也认作打开：BACK 能关、硬件键直通、查询为单一事实源
+        val kb = src("src/main/java/com/jinn/inputmethod/PinyinKeyboardView.kt")
+        assertTrue("面板打开查询必须含待揭示种类", "private var pendingPanelKind = PANEL_NONE" in kb)
+        val kbClipQuery = TestSources.window(
+            kb,
+            "fun hasClipboardPanelOpen(): Boolean =",
+            "fun hasGalleryPanelOpen(): Boolean =",
+        )
+        assertTrue(
+            "剪贴板打开查询必须并上待揭示的剪贴板种类",
+            "clipboardActive ||" in kbClipQuery && "pendingPanelKind == PANEL_CLIPBOARD" in kbClipQuery,
+        )
+        val kbGalleryQuery = TestSources.window(
+            kb,
+            "fun hasGalleryPanelOpen(): Boolean =",
+            "fun hasOpenPanelOrPending",
+        )
+        assertTrue(
+            "图库打开查询必须并上待揭示的图库种类",
+            "galleryActive ||" in kbGalleryQuery && "pendingPanelKind == PANEL_GALLERY" in kbGalleryQuery,
+        )
+        assertTrue(
+            "面板总查询必须合并两路",
+            "fun hasOpenPanelOrPending(): Boolean = hasClipboardPanelOpen() || hasGalleryPanelOpen()" in kb,
+        )
+        val armBlock = TestSources.blockAfter(kb, "private fun armPanelReveal(kind: Int, reveal: () -> Unit) {")
+        assertTrue("armPanelReveal 必须记录待揭示种类", "pendingPanelKind = kind" in armBlock)
+        assertTrue("待揭示调用必须指明剪贴板", "armPanelReveal(PANEL_CLIPBOARD, reveal)" in kb)
+        assertTrue("待揭示调用必须指明图库", "armPanelReveal(PANEL_GALLERY, reveal)" in kb)
+        assertTrue(
+            "待揭示执行完必须清种类",
+            "pendingPanelKind = PANEL_NONE" in TestSources.blockAfter(kb, "private fun revealSafely(reveal: (() -> Unit)?) {"),
+        )
+        assertTrue(
+            "取消待揭示必须清种类",
+            "pendingPanelKind = PANEL_NONE" in TestSources.blockAfter(kb, "private fun cancelPendingPanelReveal() {"),
+        )
+        assertTrue(
+            "隐藏剪贴板面板必须取消待揭示",
+            "cancelPendingPanelReveal()" in TestSources.blockAfter(kb, "fun hideClipboardPanel() {"),
+        )
+        assertTrue(
+            "隐藏图库面板必须取消待揭示",
+            "cancelPendingPanelReveal()" in TestSources.blockAfter(kb, "fun hideGalleryPanel() {"),
+        )
+
+        // ② 硬件键盘接入时彻底禁止自动弹完整面板（候选条走独立通道，不顶宿主 / 不抢焦点）
         val showRequested = TestSources.window(
             ime,
             "override fun onShowInputRequested",
             "override fun onEvaluateInputViewShown",
         )
         assertTrue(
-            "接管开启时 onShowInputRequested 必须绕过系统的硬键盘闸门",
-            Regex("if \\(prefs\\.hardwareKeyboardEnabled\\) \\{\\s*return true")
+            "接管开启时 onShowInputRequested 必须拒绝完整面板",
+            Regex("if \\(hwModeActive\\(\\)\\) \\{[^}]*return false", RegexOption.DOT_MATCHES_ALL)
                 .containsMatchIn(showRequested),
         )
         val evaluated = TestSources.blockAfter(ime, "override fun onEvaluateInputViewShown")
         assertTrue(
-            "插拔键盘后系统重新评估时必须继续显示",
-            evaluated.contains("if (prefs.hardwareKeyboardEnabled && prefs.autoShowKeyboard) return true"),
+            "插拔键盘后系统重新评估时必须继续拒绝完整面板",
+            evaluated.contains("if (hwModeActive()) return false"),
         )
-        // 视图没显示时不能当作「不接管」：主动要求显示，视图建好前的第一键交还宿主
-        val keyDown = TestSources.window(ime, "override fun onKeyDown", "private fun handleHardwareKey")
-        assertTrue("视图没显示时必须主动唤起软键盘", keyDown.contains("revealForHardwareKeyboard()"))
-        assertTrue("视图建好前的第一键必须交还宿主", keyDown.contains("if (pinyinKeyboard == null) {"))
-        assertTrue("唤起必须节流", ime.contains("lastHardwareRevealAt"))
-        assertTrue("唤起失败必须留痕", ime.contains("requestShowSelf(InputMethodManager.SHOW_IMPLICIT)"))
+        // 候选条只在有 composing 时显示；选中 / 提交 / 空拼音后隐藏（无预测候选）
+        assertTrue("候选条显隐必须由内核 composing 驱动", ime.contains("private fun updateHardwareCandidates()"))
+        assertTrue("无 composing 时必须隐藏候选条", ime.contains("!hwCore.hasComposing()"))
+        assertTrue("候选条走独立显示通道", ime.contains("setCandidatesViewShown(true)"))
+        assertTrue("隐藏也必须走独立通道", ime.contains("setCandidatesViewShown(false)"))
+        val candidates = src("src/main/java/com/jinn/inputmethod/HardwareCandidateBar.kt")
+        assertTrue("候选条只渲染拼音 / 候选 / 页码，无编辑区", candidates.contains("fun render("))
+        // D7 候选条明暗随主题刷新：候选条是独立窗口，不随键盘视图重绘，必须显式同步
+        assertTrue("候选条必须暴露明暗刷新入口", "fun setDark(value: Boolean)" in candidates)
+        assertTrue("同值不重复刷色", "if (dark == value) return" in candidates)
+        assertTrue("旧构造期固化 dark 必须消失", "private val dark: Boolean" !in candidates)
+        val barColors = TestSources.blockAfter(candidates, "private fun applyColors() {")
+        assertTrue("背景色随主题", "backgroundDrawable.setColor(" in barColors)
+        assertTrue("拼音提示随主题", "pinyinLine.setTextColor(" in barColors)
+        assertTrue("页码文字随主题", "pageLabel.setTextColor(" in barColors)
+        assertTrue("已有候选文字随主题", "setTextColor(candidateColor())" in barColors)
+        assertTrue("候选颜色必须按当前明暗取", "private fun candidateColor(): Int" in candidates)
+        assertTrue("候选条创建即同步当前主题", "hwCandidateBar?.setDark(themeDark)" in
+            TestSources.blockAfter(ime, "override fun onCreateInputView()"))
+        val applyTheme = TestSources.blockAfter(ime, "private fun applyThemeIfNeeded() {")
+        val wantIdx = applyTheme.indexOf("val wantDark = ThemeManager.isDark(this, prefs)")
+        val syncIdx = applyTheme.indexOf("hwCandidateBar?.setDark(wantDark)")
+        val earlyIdx = applyTheme.indexOf("if (appliedThemeDark != null")
         assertTrue(
-            "换框时硬键盘接入也必须主动唤起",
+            "主题变化必须在任何提前返回之前同步候选条明暗",
+            wantIdx >= 0 && syncIdx > wantIdx && (earlyIdx < 0 || syncIdx < earlyIdx),
+        )
+        assertTrue(
+            "换框时硬键盘接入判定必须随配置重算",
             ime.contains("resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS"),
         )
+        // 配置变化 initViews 换根布局后，框架再次回调 onCreateCandidatesView 会重挂同一候选条：
+        // 必须在回调里先摘旧父容器，否则 addView 抛 child already has a parent；常态刷新不得摘。
+        val createCandidates = TestSources.blockAfter(ime, "override fun onCreateCandidatesView()")
+        assertTrue(
+            "框架回调重建候选视图必须先摘旧父容器",
+            "(existing.parent as? ViewGroup)?.removeView(existing)" in createCandidates,
+        )
+        val ensureBar = TestSources.window(
+            ime,
+            "private fun ensureHardwareCandidateBar()",
+            "override fun onCreateInputView()",
+        )
+        assertTrue("常态刷新复用候选条不得摘父容器", "removeView(existing)" !in ensureBar)
+        assertTrue("常态刷新取已有候选条", "hwCandidateBar?.let { return it }" in ensureBar)
+        assertTrue(
+            "首次创建候选条必须同步已应用主题或系统明暗",
+            "bar.setDark(appliedThemeDark ?: ThemeManager.isDark(this, prefs))" in ensureBar,
+        )
 
-        val kb = src("src/main/java/com/jinn/inputmethod/PinyinKeyboardView.kt")
         assertTrue(
             "数字选候选必须与渲染同源",
             kb.contains("val text = items.getOrNull(visibleCandidateStart() + n - 1) ?: return true"),

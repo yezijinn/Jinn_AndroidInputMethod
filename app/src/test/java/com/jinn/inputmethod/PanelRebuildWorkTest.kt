@@ -114,7 +114,11 @@ class PanelRebuildWorkTest {
         val swap = body.indexOf("setInputView(onCreateInputView())")
         assertTrue("重建前没有让旧面板收工", stop >= 0)
         assertTrue("收工必须发生在换视图之前，否则旧面板已脱离、任务照跑", swap >= 0 && stop < swap)
-        assertTrue("新视图的面板是收起态，IME 侧标记必须复位（否则日志一直报已打开）", "clipboardPanelOpen = false" in body)
+        assertTrue("重建换新视图必须作废旧按键配对", "consumedKeys.clear()" in body && body.indexOf("consumedKeys.clear()") < swap)
+        assertTrue(
+            "IME 侧不再维护面板镜像字段（视图查询为唯一事实源）",
+            "clipboardPanelOpen" !in TestSources.rawSourceOfShortName("JinnIme.kt"),
+        )
     }
 
     /**
