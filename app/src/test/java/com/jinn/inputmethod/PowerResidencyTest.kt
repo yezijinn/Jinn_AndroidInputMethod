@@ -205,6 +205,15 @@ class PowerResidencyTest {
             "ClipboardThumbLoader.releaseMemory()" in
                 TestSources.blockAfter(ime, "override fun onLowMemory()"),
         )
+        assertTrue(
+            "低内存也要释放空闲识别连接",
+            "(asr as? LocalAsrClient)?.releaseIfIdle()" in
+                TestSources.blockAfter(ime, "override fun onLowMemory()"),
+        )
+        assertTrue(
+            "onTrimMemory 判中也要释放空闲识别连接",
+            "(asr as? LocalAsrClient)?.releaseIfIdle()" in imeTrim,
+        )
         for (level in listOf("TRIM_MEMORY_RUNNING_LOW", "TRIM_MEMORY_RUNNING_CRITICAL", "TRIM_MEMORY_COMPLETE")) {
             assertFalse("白名单只许写一处，IME 侧不得再抄一遍：$level", level in ime)
         }

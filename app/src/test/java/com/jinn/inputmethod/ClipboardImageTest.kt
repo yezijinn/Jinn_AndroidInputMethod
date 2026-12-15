@@ -996,6 +996,11 @@ class ClipboardImageTest {
             "ClipboardThumbLoader.releaseMemory()" in
                 TestSources.blockAfter(ime, "override fun onLowMemory()"),
         )
+        assertTrue(
+            "低内存也要释放空闲识别连接",
+            "(asr as? LocalAsrClient)?.releaseIfIdle()" in
+                TestSources.blockAfter(ime, "override fun onLowMemory()"),
+        )
         val loader = TestSources.codeSource("ClipboardThumbLoader.kt")
         val rel = TestSources.blockAfter(loader, "fun releaseMemory()")
         assertTrue("释放要清空位图缓存", "cache.evictAll()" in rel)

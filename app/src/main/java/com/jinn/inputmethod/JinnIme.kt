@@ -2036,6 +2036,20 @@ class JinnIme : InputMethodService() {
                     return true
                 }
                 override fun onVoiceHoldUpdate(cancelArmed: Boolean) = setCancelArmed(cancelArmed)
+                override fun onVoiceTapModeEntered() {
+                    // 工具栏「说话」短按抬手：视图侧已置 speakTapMode，这里就地 HOLD -> TOGGLE。
+                    // 不能走 startRecording：其开头 mode != NONE 会早退，且会重开任务丢掉已录音频。
+                    if (mode != Mode.HOLD) {
+                        Diagnostics.w(TAG, "onVoiceTapModeEntered: 非 HOLD（mode=$mode），忽略")
+                        return
+                    }
+                    mode = Mode.TOGGLE
+                    // 撤掉 HOLD 阶段在线后端挂的 58s，按 TOGGLE 口径重排：本地 180s / 在线 58s。
+                    ui.removeCallbacks(autoStopRunnable)
+                    ui.postDelayed(autoStopRunnable, autoStopDelayMs())
+                    // 26 键会话 hintLabel 为 null，此调用仅语音页可见；26 键小字由 View 侧刷新。
+                    setHint(getString(R.string.hint_tap_stop))
+                }
                 override fun onVoiceHoldEnd(cancelled: Boolean) {
                     // stopRecording 自己会把 mode 归 NONE 并按 commit 决定「送收尾包等结果」还是「丢弃」
                     stopRecording(commit = !cancelled)
@@ -4470,6 +4484,7 @@ class JinnIme : InputMethodService() {
     override fun onLowMemory() {
         super.onLowMemory()
         ClipboardThumbLoader.releaseMemory()
+        (asr as? LocalAsrClient)?.releaseIfIdle()
     }
 
     override fun onDestroy() {

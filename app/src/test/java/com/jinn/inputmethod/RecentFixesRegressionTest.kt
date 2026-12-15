@@ -6452,6 +6452,26 @@ class RecentFixesRegressionTest {
         assertFalse("保存路径不得再用广播（低版本收不到）", "sendBroadcast(" in save)
     }
 
+    @Test
+    fun 说话键短按必须切到连续录音模式() {
+        val view = TestSources.codeSource("PinyinKeyboardView.kt")
+        // ACTION_UP -> { 全文件 4 处，首处在约 :1595 非说话键；用 setOnTouchListener 唯一锚点。
+        val speak = TestSources.blockAfter(view, "speakBtn.setOnTouchListener { v, event ->")
+        assertTrue("短按抬手置点按态", "speakTapMode = true" in speak)
+        assertTrue("短按抬手必须刷新小字", "updateSpaceHint()" in speak)
+        assertTrue("短按抬手回调 IME", "listener?.onVoiceTapModeEntered()" in speak)
+        val hint = TestSources.blockAfter(view, "private fun updateSpaceHint()")
+        assertTrue("点按态小字分支", "speakTapMode -> TEXT_VOICE_TAP_HINT" in hint)
+        assertTrue("提示常量已定义", "TEXT_VOICE_TAP_HINT" in view)
+        val ime = TestSources.codeSource("JinnIme.kt")
+        val cb = TestSources.blockAfter(ime, "override fun onVoiceTapModeEntered()")
+        assertTrue("幂等只认 HOLD", "mode != Mode.HOLD" in cb)
+        assertTrue("就地切 TOGGLE", "mode = Mode.TOGGLE" in cb)
+        assertTrue("先撤旧兜底", "ui.removeCallbacks(autoStopRunnable)" in cb)
+        assertTrue("按后端重排兜底", "ui.postDelayed(autoStopRunnable, autoStopDelayMs())" in cb)
+        assertTrue("提示改为点一下结束", "hint_tap_stop" in cb)
+    }
+
     /**
      * 长按空格的语音契约（AI2 A-640）：语音不可用时**必须返回 false**，让框架照常走短按上屏空格。
      *
