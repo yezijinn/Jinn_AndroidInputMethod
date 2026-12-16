@@ -3,6 +3,7 @@ package com.jinn.inputmethod
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -17,14 +18,18 @@ import org.junit.Test
  */
 class HardwareInputCoreTest {
 
-    private fun core(english: Boolean = false, shuangpin: Boolean = false): HardwareInputCore {
+    private fun core(
+        english: Boolean = false,
+        shuangpin: Boolean = false,
+        suppressLearning: Boolean = true,
+    ): HardwareInputCore {
         val c = HardwareInputCore()
         c.configure(
             HardwareInputCore.Config(
                 shuangpin = shuangpin,
                 scheme = ShuangpinScheme.ZIRANMA,
                 english = english,
-                suppressLearning = true,
+                suppressLearning = suppressLearning,
                 userPhrases = false,
             )
         )
@@ -315,5 +320,30 @@ class HardwareInputCoreTest {
         val r = c.candidate(11)
         assertNull(r.commit)
         assertEquals(rawBefore, c.rawText())
+    }
+
+    @Test
+    fun 免学习会话照常选词上屏_但不写用户词频() {
+        val suppressed = core(suppressLearning = true)
+        suppressed.typeLetter('n', false)
+        suppressed.typeLetter('i', false)
+        val first = suppressed.candidates().first()
+        val r = suppressed.candidate(1)
+        assertEquals(first, r.commit)
+        assertTrue(r.hide)
+        assertNull(
+            "免学习会话不得写用户词频",
+            UserFrequency.weightForTest(first),
+        )
+
+        val positive = core(suppressLearning = false)
+        positive.typeLetter('n', false)
+        positive.typeLetter('i', false)
+        val picked = positive.candidates().first()
+        assertEquals(picked, positive.candidate(1).commit)
+        assertNotNull(
+            "正对照：正常会话选词必须写入用户词频",
+            UserFrequency.weightForTest(picked),
+        )
     }
 }

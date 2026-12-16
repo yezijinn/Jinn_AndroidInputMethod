@@ -9866,7 +9866,18 @@ class RecentFixesRegressionTest {
         assertTrue("重建键盘必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "private fun recreateKeyboardView()"))
         assertTrue("onCreateInputView 必须清配对", "consumedKeys.clear()" in TestSources.blockAfter(ime, "override fun onCreateInputView()"))
         // D2 接管总闸关闭时任何键不得吞掉
-        assertTrue("密码框必须直通", ime.contains("if (suppressLearningForSession) return super.onKeyDown"))
+        assertTrue(
+            "密码框必须直通",
+            keyDown.contains("if (blocksHardwareInputForSession) return super.onKeyDown(keyCode, event)"),
+        )
+        assertFalse(
+            "学习抑制不得兼作硬件输入闸门",
+            keyDown.contains("if (suppressLearningForSession) return super.onKeyDown"),
+        )
+        val passwordIdx = keyDown.indexOf("if (blocksHardwareInputForSession) return super.onKeyDown(keyCode, event)")
+        val activateIdx = keyDown.indexOf("if (startingInjected) activateInjectedHardwareMode()")
+        assertTrue("密码框直通须在总闸后、组合键前", passwordIdx > gateIdx && passwordIdx < ctrlIdx)
+        assertTrue("密码框直通须先于注入激活与内核分发", passwordIdx < activateIdx && passwordIdx < coreIdx)
         assertTrue(
             "组合键必须直通",
             ime.contains("event.isCtrlPressed || event.isMetaPressed || event.isAltPressed"),
@@ -10224,6 +10235,102 @@ class RecentFixesRegressionTest {
             hwChangeBlock.contains("resetInjectedHardwareMode(\"配置变更\")"),
         )
         assertTrue("销毁时清注入标志", ime.contains("injectedHwActive = false\n        injectedLastActionAt = 0L\n        ui.removeCallbacksAndMessages(null)"))
+    }
+
+    @Test
+    fun `投屏注入硬件输入_口令直通与学习抑制分别维护`() {
+        fun src(rel: String): String {
+            val f = listOf(File(rel), File("app/$rel")).firstOrNull { it.isFile }
+                ?: error("找不到 $rel")
+            return TestSources.codeOf(f.readText())
+        }
+
+        val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
+        assertTrue(
+            "JinnIme 必须持有独立的硬件输入闸门字段",
+            "private var blocksHardwareInputForSession = false" in ime,
+        )
+        val startInput = TestSources.window(
+            ime,
+            "override fun onStartInput(",
+            "override fun onStartInputView(",
+        )
+        assertTrue(
+            "onStartInput 必须同时更新硬件闸门与学习抑制",
+            startInput.contains("blocksHardwareInputForSession = InputFieldPrivacy.blocksHardwareInput(info?.inputType)") &&
+                startInput.contains("suppressLearningForSession = InputFieldPrivacy.suppressLearning("),
+        )
+        val startView = TestSources.window(
+            ime,
+            "override fun onStartInputView(",
+            "override fun run()",
+        )
+        val gateUpdateIdx = startView.indexOf(
+            "blocksHardwareInputForSession = InputFieldPrivacy.blocksHardwareInput(info?.inputType)"
+        )
+        val learnUpdateIdx = startView.indexOf(
+            "suppressLearningForSession = InputFieldPrivacy.suppressLearning(info?.inputType, info?.imeOptions ?: 0)"
+        )
+        val autoShowEarlyReturnIdx = startView.indexOf("if (!prefs.autoShowKeyboard) {")
+        assertTrue(
+            "onStartInputView 必须同时更新硬件闸门与学习抑制",
+            gateUpdateIdx >= 0 && learnUpdateIdx >= 0,
+        )
+        assertTrue(
+            "onStartInputView 的硬件闸门更新必须位于自动显示早退之前",
+            autoShowEarlyReturnIdx >= 0 && gateUpdateIdx < autoShowEarlyReturnIdx,
+        )
+        val keyDown = TestSources.window(
+            ime,
+            "override fun onKeyDown(",
+            "private fun configureHardwareCore()",
+        )
+        assertTrue(
+            "onKeyDown 必须用密码框专用闸门直通",
+            keyDown.contains("if (blocksHardwareInputForSession) return super.onKeyDown(keyCode, event)"),
+        )
+        assertFalse(
+            "onKeyDown 不得再用学习抑制充当硬件闸门",
+            keyDown.contains("if (suppressLearningForSession) return super.onKeyDown"),
+        )
+        val configure = TestSources.window(
+            ime,
+            "private fun configureHardwareCore() {",
+            "private fun applyHardwareResult(",
+        )
+        assertTrue(
+            "硬件内核配置必须继续接收学习抑制",
+            configure.contains("suppressLearning = suppressLearningForSession"),
+        )
+        assertTrue(
+            "视图学习抑制重放仍使用学习标志",
+            ime.contains("pinyinKeyboard?.setSuppressLearning(suppressLearningForSession)"),
+        )
+
+        val core = src("src/main/java/com/jinn/inputmethod/HardwareInputCore.kt")
+        val learnChoice = TestSources.window(
+            core,
+            "private fun learnChoice(",
+            "private fun trackPhrase(",
+        )
+        val learnEarly = learnChoice.indexOf("if (config.suppressLearning) return")
+        val ledgerIdx = learnChoice.indexOf("SelectionLedger.record(")
+        val rememberIdx = learnChoice.indexOf("PinyinEngine.rememberChoice(")
+        assertTrue(
+            "learnChoice 学习抑制早退必须先于台账与词频写入",
+            learnEarly >= 0 && learnEarly < ledgerIdx && learnEarly < rememberIdx,
+        )
+        val trackPhrase = TestSources.window(
+            core,
+            "private fun trackPhrase(",
+            "private fun chooseAndConsume(",
+        )
+        val phraseEarly = trackPhrase.indexOf("if (config.suppressLearning")
+        val phraseOffer = trackPhrase.indexOf("UserPhrases.offer(")
+        assertTrue(
+            "trackPhrase 学习抑制早退必须先于自造词写入",
+            phraseEarly >= 0 && phraseEarly < phraseOffer,
+        )
     }
 
 }

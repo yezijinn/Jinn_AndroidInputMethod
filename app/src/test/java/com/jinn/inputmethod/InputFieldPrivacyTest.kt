@@ -190,4 +190,75 @@ class InputFieldPrivacyTest {
         assertFalse(InputFieldPrivacy.rejectsTranslationText(EditorInfo.TYPE_NULL))
         assertFalse(InputFieldPrivacy.rejectsTranslationText(null))
     }
+
+    /** 硬件输入直通只认完整口令类声明与畸形口令变体。 */
+    @Test
+    fun 硬件输入只对密码类声明直通() {
+        // 正向：完整密码类
+        assertTrue(InputFieldPrivacy.blocksHardwareInput(text(EditorInfo.TYPE_TEXT_VARIATION_PASSWORD)))
+        assertTrue(InputFieldPrivacy.blocksHardwareInput(text(EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)))
+        assertTrue(InputFieldPrivacy.blocksHardwareInput(text(EditorInfo.TYPE_TEXT_VARIATION_WEB_PASSWORD)))
+        assertTrue(
+            InputFieldPrivacy.blocksHardwareInput(
+                EditorInfo.TYPE_CLASS_NUMBER or EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD
+            )
+        )
+        // 正向：variation-only 畸形变体
+        for (t in listOf(0x80, 0x90, 0xe0, 0x10)) {
+            assertTrue("variation-only 0x${t.toString(16)} 应直通", InputFieldPrivacy.blocksHardwareInput(t))
+        }
+        // 正向：异类组合畸形变体
+        for (t in listOf(0x82, 0x92, 0xe2)) {
+            assertTrue("异类组合 0x${t.toString(16)} 应直通", InputFieldPrivacy.blocksHardwareInput(t))
+        }
+        // 反向：普通文本 / 数字 / 电话 / 邮箱 / URI / 日期
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(text()))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(EditorInfo.TYPE_CLASS_NUMBER))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(EditorInfo.TYPE_CLASS_PHONE))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(text(EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(text(EditorInfo.TYPE_TEXT_VARIATION_URI)))
+        assertFalse(
+            InputFieldPrivacy.blocksHardwareInput(
+                EditorInfo.TYPE_CLASS_DATETIME or EditorInfo.TYPE_DATETIME_VARIATION_DATE
+            )
+        )
+        // 反向：NO_SUGGESTIONS / TYPE_NULL / 0x11 / null
+        assertFalse(
+            InputFieldPrivacy.blocksHardwareInput(
+                text(flags = EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+            )
+        )
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(EditorInfo.TYPE_NULL))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(0x11))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(null))
+    }
+
+    /** 免联想 / 无文本语义 / 不个性化声明只关学习，不拦硬件输入；翻译隐私口径不变。 */
+    @Test
+    fun 免联想与不个性化声明只关学习_不拦硬件输入() {
+        val noSuggestions = text(flags = EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        assertTrue(InputFieldPrivacy.suppressLearning(noSuggestions))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(noSuggestions))
+
+        assertTrue(InputFieldPrivacy.suppressLearning(EditorInfo.TYPE_NULL))
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(EditorInfo.TYPE_NULL))
+
+        val noLearning = text()
+        assertTrue(
+            InputFieldPrivacy.suppressLearning(
+                noLearning,
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
+            )
+        )
+        assertFalse(InputFieldPrivacy.blocksHardwareInput(noLearning))
+
+        assertTrue(
+            InputFieldPrivacy.blocksTranslation(
+                noLearning,
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
+            )
+        )
+        assertFalse(InputFieldPrivacy.blocksTranslation(noSuggestions))
+        assertFalse(InputFieldPrivacy.blocksTranslation(EditorInfo.TYPE_NULL))
+    }
 }
