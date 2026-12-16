@@ -135,6 +135,9 @@ class JinnIme : InputMethodService() {
      */
     private var suppressLearningForSession = false
 
+    /** 本会话是否为密码框：密码框硬件键直通宿主，不进入投屏硬件拼音。 */
+    private var blocksHardwareInputForSession = false
+
     /**
      * 键盘视图创建时用的主题覆盖 Context（见 [ThemeManager.themedContext]）。
      *
@@ -4055,6 +4058,7 @@ class JinnIme : InputMethodService() {
             info?.inputType,
             info?.imeOptions ?: 0,
         )
+        blocksHardwareInputForSession = InputFieldPrivacy.blocksHardwareInput(info?.inputType)
         pinyinKeyboard?.setSuppressLearning(suppressLearningForSession)
         // 图库入口显隐同样是**逐输入框**的 IME 侧标记，理由与上面 suppressLearning 相同：
         // 同会话内换框可能不重发 onStartInputView（本回调开头的注释即为此），
@@ -4103,6 +4107,7 @@ class JinnIme : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        blocksHardwareInputForSession = InputFieldPrivacy.blocksHardwareInput(info?.inputType)
         val perf = PerfSpan.start("焦点进入")
         if (Diagnostics.KEY_TRACE) startInputViewAtNanos = System.nanoTime()
         // 词库在 onCreate 预加载失败时这里补试（已就绪时开销为一次 volatile 读）
@@ -4442,8 +4447,9 @@ class JinnIme : InputMethodService() {
      *  - 全文覆盖层打开时 BACK 只关覆盖层（第一判，先于开关与其它一切）
      *
      * 始终直通（返回 false）的情形：开关关闭、无输入连接、密码框
-     * （[suppressLearningForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。其余键（未映射的系统键）先提交未上屏
-     * 拼音串，再把按键交还宿主。
+     * （[blocksHardwareInputForSession]）、Ctrl/Meta/Alt 组合键、剪贴板面板打开。其余键（未映射的系统键）先提交未上屏
+     * 拼音串，再把按键交还宿主。NO_SUGGESTIONS、TYPE_NULL、不个性化声明只抑制学习
+     * （[suppressLearningForSession]），不拦截硬件输入。
      *
      * ⚠ 视图没显示时不是「不接管」：TIM / QQ / 桌面等场景系统压根不弹完整面板，
      * 本方法经 [handleHardwareCoreKey] 委托纯 JVM 内核 [HardwareInputCore]，
@@ -4484,7 +4490,7 @@ class JinnIme : InputMethodService() {
         }
         if (currentInputConnection == null) return super.onKeyDown(keyCode, event)
         // ③ 密码框 / 组合键 / 面板打开：直通宿主
-        if (suppressLearningForSession) return super.onKeyDown(keyCode, event)
+        if (blocksHardwareInputForSession) return super.onKeyDown(keyCode, event)
         // 组合键直通（Ctrl+C / Alt+Tab 一类不能被输入法吞掉）
         if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {
             return super.onKeyDown(keyCode, event)

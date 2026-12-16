@@ -72,6 +72,20 @@ object InputFieldPrivacy {
     }
 
     /**
+     * 该输入框是否必须让硬件键盘直通宿主（仅口令框）。
+     *
+     * 只认完整口令声明与畸形口令变体；NO_SUGGESTIONS、TYPE_NULL、
+     * IME_FLAG_NO_PERSONALIZED_LEARNING 仍由 [suppressLearning] 关学习，
+     * 不当作密码框拦截硬件输入。仅声明该标志的银行/密码管理器字段
+     * 在硬件路径会进入拼音（学习仍抑制），属产品取舍。
+     * [blocksTranslation] 仍按隐私声明拦截不个性化字段，两判据不可互相替代。
+     */
+    fun blocksHardwareInput(inputType: Int?): Boolean {
+        if (inputType == null) return false
+        return isPasswordField(inputType) || isPasswordVariation(inputType)
+    }
+
+    /**
      * `ClipDescription.EXTRA_IS_SENSITIVE` 的字面值。
      *
      * 平台常量是 API 33 引入的内联字符串，直接引用要吞 `InlinedApi`；写在 extras 里的只是一个
@@ -144,12 +158,13 @@ object InputFieldPrivacy {
     }
 
     /**
-     * 只按**变体位**判口令 —— 学习侧专用的保守兜底（2026-10-02，L-466）。
+     * 只按**变体位**判口令 —— 学习侧与硬件输入直通共用的保守兜底（2026-10-02，L-466）。
      *
      * 真实控件都会带类位，所以 [isPasswordField] 对正常声明是够的；这一层是给畸形声明留的网：
      * 宿主只报 `TYPE_TEXT_VARIATION_PASSWORD`（`0x080`）、或把文本口令变体位配到别的类上
      * （`0x082` / `0x092` / `0x0E2`）时，完整掩码判不出来，而那些值在平台里**只可能**是
-     * 「想声明口令」。学习侧误拦的代价只是「这个词没记住」，所以收进来；
+     * 「想声明口令」。学习场景与硬件输入直通均收起 —— 误拦的代价只是「这个词没记住」或
+     * 「硬件键交回宿主自绘」，不会让普通宿主不可用；
      * [blocksTranslation] 不收 —— 那边多拦会让地址栏这类整类宿主不可用。
      *
      * ⚠ `0x10` 那一支只认「类位缺失」：`0x10` 是数字密码 / 文本 URI / 日期三个语义共用的值，
