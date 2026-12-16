@@ -113,19 +113,20 @@ internal class HardwareCandidateBar(context: Context) : LinearLayout(context) {
      * 全面屏手势下导航栏 inset 为 0 ⇒ 行为与原先一致。
      */
     fun setNavInsets(left: Int, right: Int, bottom: Int) {
-        val l = left.coerceAtLeast(0)
-        val r = right.coerceAtLeast(0)
-        val b = bottom.coerceAtLeast(0)
+        val l = NavInsetsMath.clamp(left)
+        val r = NavInsetsMath.clamp(right)
+        val b = NavInsetsMath.clamp(bottom)
         if (l == navLeft && r == navRight && b == navBottom) return
         navLeft = l
         navRight = r
         navBottom = b
-        background = if (l > 0 || r > 0 || b > 0) {
+        background = if (NavInsetsMath.needsInset(l, r, b)) {
             InsetDrawable(backgroundDrawable, l, 0, r, b)
         } else {
             backgroundDrawable
         }
-        setPadding(padH + l, padV, padH + r, padV + b)
+        val p = NavInsetsMath.padding(padH, padV, l, r, b)
+        setPadding(p.left, p.top, p.right, p.bottom)
         requestLayout()
     }
 
