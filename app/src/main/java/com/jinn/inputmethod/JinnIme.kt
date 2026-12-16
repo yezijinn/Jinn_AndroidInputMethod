@@ -4618,6 +4618,7 @@ class JinnIme : InputMethodService() {
                 hwCandidateShown = false
                 hwCandidateBar?.visibility = View.GONE
                 setCandidatesViewShown(false)
+                refreshCandidatesPanelVisibility()
             }
             return
         }
@@ -4632,6 +4633,23 @@ class JinnIme : InputMethodService() {
         )
         bar.visibility = View.VISIBLE
         setCandidatesViewShown(true)
+        refreshCandidatesPanelVisibility()
+    }
+
+    /**
+     * 重算框架候选区（mFullscreenArea）的可见性。
+     *
+     * Android 34+/17 真机：完整软面板已弹过后再收起（[updateInputViewShown] 只隐藏 mInputFrame），
+     * `setCandidatesViewShown(true)` 只改 mCandidatesFrame 与 mCandidatesVisibility，
+     * 不会重算包着候选帧的 mFullscreenArea（仍停在完整面板时期的 INVISIBLE）——
+     * 候选条窗口存在、树内 isShown 全 true，但整块不绘制。
+     * `updateExtractFrameVisibility()` 是 package-private，只能借公开的 setExtractViewShown 触发：
+     * 其内部 `mExtractViewHidden == shown` 时翻转并调用重算；连调 false/true 无论原值为何都会触发，
+     * 且最终恢复 mExtractViewHidden=false（本类 [onEvaluateFullscreenMode] 恒 false，无全屏副作用）。
+     */
+    private fun refreshCandidatesPanelVisibility() {
+        setExtractViewShown(false)
+        setExtractViewShown(true)
     }
 
     /**
