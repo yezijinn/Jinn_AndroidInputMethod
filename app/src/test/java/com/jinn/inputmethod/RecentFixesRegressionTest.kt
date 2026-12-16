@@ -10006,6 +10006,17 @@ class RecentFixesRegressionTest {
         assertTrue("无 composing 时必须隐藏候选条", ime.contains("!hwCore.hasComposing()"))
         assertTrue("候选条走独立显示通道", ime.contains("setCandidatesViewShown(true)"))
         assertTrue("隐藏也必须走独立通道", ime.contains("setCandidatesViewShown(false)"))
+        val candidatesUpdate = TestSources.blockAfter(ime, "private fun updateHardwareCandidates()")
+        assertTrue(
+            "候选条显隐后必须重算框架候选区可见性（完整面板收起后 mFullscreenArea 仍 INVISIBLE）",
+            "setCandidatesViewShown(true)\n        refreshCandidatesPanelVisibility()" in candidatesUpdate &&
+                "setCandidatesViewShown(false)\n                refreshCandidatesPanelVisibility()" in candidatesUpdate,
+        )
+        val refreshPanel = TestSources.blockAfter(ime, "private fun refreshCandidatesPanelVisibility() {")
+        assertTrue(
+            "公开 API 连调翻转必触发 updateExtractFrameVisibility",
+            "setExtractViewShown(false)" in refreshPanel && "setExtractViewShown(true)" in refreshPanel,
+        )
         val candidates = src("src/main/java/com/jinn/inputmethod/HardwareCandidateBar.kt")
         assertTrue("候选条只渲染拼音 / 候选 / 页码，无编辑区", candidates.contains("fun render("))
         // D7 候选条明暗随主题刷新：候选条是独立窗口，不随键盘视图重绘，必须显式同步
