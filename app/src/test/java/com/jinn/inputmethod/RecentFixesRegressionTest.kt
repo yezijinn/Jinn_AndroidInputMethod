@@ -10148,8 +10148,10 @@ class RecentFixesRegressionTest {
         )
 
         val setNav = TestSources.blockAfter(bar, "fun setNavInsets(left: Int, right: Int, bottom: Int) {")
+        assertTrue("背景是否留透明区必须由纯函数判据决定", "NavInsetsMath.needsInset(l, r, b)" in setNav)
         assertTrue("背景用 InsetDrawable 留出导航栏透明区", "InsetDrawable(backgroundDrawable, l, 0, r, b)" in setNav)
-        assertTrue("内容 padding 底部随导航栏抬高", "setPadding(padH + l, padV, padH + r, padV + b)" in setNav)
+        assertTrue("padding 必须由纯函数算出再施加", "NavInsetsMath.padding(padH, padV, l, r, b)" in setNav)
+        assertTrue("施加时四边取自纯函数结果", "setPadding(p.left, p.top, p.right, p.bottom)" in setNav)
         assertTrue("无导航栏 inset 时恢复原背景", "backgroundDrawable\n" in setNav || "? backgroundDrawable" in setNav)
     }
 
