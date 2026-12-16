@@ -1924,6 +1924,7 @@ class JinnIme : InputMethodService() {
                 vis and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
             }
         }
+        hwCandidateBar?.let { applyHardwareCandidateNavInsets(it) }
         Diagnostics.i(
             TAG,
             "导航栏: sinkBottom=$sinkBottom navigationBarColor=${String.format(java.util.Locale.US, "#%08X", w.navigationBarColor)} lightIcons=$isLightBg",
@@ -1963,8 +1964,55 @@ class JinnIme : InputMethodService() {
         val bar = HardwareCandidateBar(this)
         bar.setDark(appliedThemeDark ?: ThemeManager.isDark(this, prefs))
         bar.onCandidateClick = { index -> applyHardwareResult(hwCore.candidate(index)) }
+        applyHardwareCandidateNavInsets(bar)
         hwCandidateBar = bar
         return bar
+    }
+
+    /**
+     * 硬件候选条需要避让的系统导航栏尺寸（px，左 / 右 / 底）。
+     *
+     * 三键导航下 IME 窗口在当前 `ignoreSystemInsets` 模式下铺到屏幕底，
+     * 候选条默认贴底会被导航图标压住：取系统 `navigationBars` insets，
+     * 把候选条底色与文字抬到导航栏上方。手势导航 / 关闭该模式 / 悬浮键盘不避让（inset=0）。
+     */
+    private fun hardwareCandidateNavInsets(): Triple<Int, Int, Int> {
+        if (!prefs.ignoreSystemInsets || floatingActive) return Triple(0, 0, 0)
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val w = window?.window ?: return@runCatching Triple(0, 0, 0)
+                val nav = w.windowManager.currentWindowMetrics.windowInsets
+                    .getInsets(android.view.WindowInsets.Type.navigationBars())
+                Triple(
+                    nav.left.coerceAtLeast(0),
+                    nav.right.coerceAtLeast(0),
+                    nav.bottom.coerceAtLeast(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val insets = window?.window?.decorView?.rootWindowInsets
+                if (insets != null) {
+                    @Suppress("DEPRECATION")
+                    Triple(
+                        insets.systemWindowInsetLeft.coerceAtLeast(0),
+                        insets.systemWindowInsetRight.coerceAtLeast(0),
+                        insets.systemWindowInsetBottom.coerceAtLeast(0),
+                    )
+                } else {
+                    val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+                    Triple(
+                        0,
+                        0,
+                        if (id != 0) resources.getDimensionPixelSize(id).coerceAtLeast(0) else 0,
+                    )
+                }
+            }
+        }.getOrDefault(Triple(0, 0, 0))
+    }
+
+    private fun applyHardwareCandidateNavInsets(bar: HardwareCandidateBar) {
+        val (left, right, bottom) = hardwareCandidateNavInsets()
+        bar.setNavInsets(left, right, bottom)
     }
 
     override fun onCreateInputView(): View {
@@ -4365,8 +4413,18 @@ class JinnIme : InputMethodService() {
             if (bar != null && bar.width > 0 && bar.height > 0) {
                 val loc = IntArray(2)
                 bar.getLocationInWindow(loc)
+                // 可触区只到候选条实际绘制的底色范围：底部 / 侧边让出的系统导航栏区域
+                // 交给导航栏本身接收，避免三键导航按键被候选窗吞掉。
+                val left = loc[0] + bar.navInsetLeftPx
+                val right = loc[0] + bar.width - bar.navInsetRightPx
+                val top = loc[1]
+                val bottom = loc[1] + bar.height - bar.navInsetBottomPx
                 insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-                insets.touchableRegion.set(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
+                if (right > left && bottom > top) {
+                    insets.touchableRegion.set(left, top, right, bottom)
+                } else {
+                    insets.touchableRegion.setEmpty()
+                }
             } else {
                 // 还没测量：先不给任何可触区，等布局后本方法会被再次调用
                 insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
@@ -4630,6 +4688,7 @@ class JinnIme : InputMethodService() {
         }
         // 先建 bar（onCreateCandidatesView 尚未被框架回调时）再显示，避免鸡生蛋。
         val bar = ensureHardwareCandidateBar()
+        applyHardwareCandidateNavInsets(bar)
         hwCandidateShown = true
         bar.render(
             hwCore.composingHint(),

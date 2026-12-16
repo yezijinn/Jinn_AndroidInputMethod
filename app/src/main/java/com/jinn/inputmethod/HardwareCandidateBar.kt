@@ -3,6 +3,7 @@ package com.jinn.inputmethod
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -26,7 +27,19 @@ internal class HardwareCandidateBar(context: Context) : LinearLayout(context) {
     private val candidateRow: LinearLayout
     private val pageLabel: TextView
     private val backgroundDrawable: GradientDrawable
+    private val padH = dp(10f)
+    private val padV = dp(6f)
+    private var navLeft = 0
+    private var navRight = 0
+    private var navBottom = 0
     private var dark: Boolean = ThemeManager.isDark(context)
+
+    /** 当前避让的系统导航栏底部高度（px），供 IME 裁剪可触区。 */
+    val navInsetBottomPx: Int get() = navBottom
+    /** 当前避让的系统导航栏左侧宽度（px），横屏三键导航时非零。 */
+    val navInsetLeftPx: Int get() = navLeft
+    /** 当前避让的系统导航栏右侧宽度（px），横屏三键导航时非零。 */
+    val navInsetRightPx: Int get() = navRight
 
     /** 候选点击回调：序号是当前页 1..10。 */
     var onCandidateClick: ((Int) -> Unit)? = null
@@ -39,13 +52,12 @@ internal class HardwareCandidateBar(context: Context) : LinearLayout(context) {
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
 
-        val pad = dp(10f)
         backgroundDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(14f).toFloat()
         }
         background = backgroundDrawable
-        setPadding(pad, dp(6f), pad, dp(6f))
+        setPadding(padH, padV, padH, padV)
 
         pinyinLine = TextView(context).apply {
             gravity = Gravity.CENTER
@@ -91,6 +103,30 @@ internal class HardwareCandidateBar(context: Context) : LinearLayout(context) {
         dark = value
         applyColors()
         invalidate()
+    }
+
+    /**
+     * 三键导航栏避让：把候选条的底色与内容统一向上抬出系统导航栏区域。
+     *
+     * 只加 inset / padding，不改窗口位置与 `onComputeInsets` 给宿主的整屏高；
+     * 导航栏图标绘制在下层系统栏里，候选条透明留出区域不拦截触摸。
+     * 全面屏手势下导航栏 inset 为 0 ⇒ 行为与原先一致。
+     */
+    fun setNavInsets(left: Int, right: Int, bottom: Int) {
+        val l = left.coerceAtLeast(0)
+        val r = right.coerceAtLeast(0)
+        val b = bottom.coerceAtLeast(0)
+        if (l == navLeft && r == navRight && b == navBottom) return
+        navLeft = l
+        navRight = r
+        navBottom = b
+        background = if (l > 0 || r > 0 || b > 0) {
+            InsetDrawable(backgroundDrawable, l, 0, r, b)
+        } else {
+            backgroundDrawable
+        }
+        setPadding(padH + l, padV, padH + r, padV + b)
+        requestLayout()
     }
 
     /** 刷新候选条。无候选（无拼音）时 visible=false，由调用方 setCandidatesViewShown(false)。 */

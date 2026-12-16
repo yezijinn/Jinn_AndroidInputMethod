@@ -10120,6 +10120,40 @@ class RecentFixesRegressionTest {
     }
 
     @Test
+    fun `硬件候选条避让系统导航栏_只抬底色与内容且可触区避开导航栏`() {
+        fun src(rel: String): String {
+            val f = listOf(File(rel), File("app/$rel")).firstOrNull { it.isFile }
+                ?: error("找不到 $rel")
+            return TestSources.codeOf(f.readText())
+        }
+        val ime = src("src/main/java/com/jinn/inputmethod/JinnIme.kt")
+        val bar = src("src/main/java/com/jinn/inputmethod/HardwareCandidateBar.kt")
+
+        val navInsets = TestSources.blockAfter(ime, "private fun hardwareCandidateNavInsets(): Triple<Int, Int, Int> {")
+        assertTrue(
+            "候选条避让只在沉浸且非悬浮态生效（手势导航 / 关闭沉浸不额外抬）",
+            "if (!prefs.ignoreSystemInsets || floatingActive) return Triple(0, 0, 0)" in navInsets,
+        )
+        assertTrue("避让尺寸必须取系统导航栏 insets", "WindowInsets.Type.navigationBars()" in navInsets)
+
+        val update = TestSources.blockAfter(ime, "private fun updateHardwareCandidates() {")
+        assertTrue("候选条显示前必须按当前导航栏 insets 避让", "applyHardwareCandidateNavInsets(bar)" in update)
+        val ensure = TestSources.window(ime, "private fun ensureHardwareCandidateBar()", "override fun onCreateInputView()")
+        assertTrue("候选条首次创建也必须同步导航栏避让", "applyHardwareCandidateNavInsets(bar)" in ensure)
+
+        val compute = TestSources.blockAfter(ime, "override fun onComputeInsets")
+        assertTrue(
+            "可触区必须扣除导航栏避让区域（交给系统导航栏接收）",
+            "bar.navInsetBottomPx" in compute && "bar.navInsetLeftPx" in compute && "bar.navInsetRightPx" in compute,
+        )
+
+        val setNav = TestSources.blockAfter(bar, "fun setNavInsets(left: Int, right: Int, bottom: Int) {")
+        assertTrue("背景用 InsetDrawable 留出导航栏透明区", "InsetDrawable(backgroundDrawable, l, 0, r, b)" in setNav)
+        assertTrue("内容 padding 底部随导航栏抬高", "setPadding(padH + l, padV, padH + r, padV + b)" in setNav)
+        assertTrue("无导航栏 inset 时恢复原背景", "backgroundDrawable\n" in setNav || "? backgroundDrawable" in setNav)
+    }
+
+    @Test
     fun `投屏注入键接管_无物理键盘时字母走虚拟硬件会话且软键盘路径不回归`() {
         fun src(rel: String): String {
             val f = listOf(File(rel), File("app/$rel")).firstOrNull { it.isFile }
