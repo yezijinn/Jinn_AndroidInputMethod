@@ -8,8 +8,8 @@ read_when: 挑活 / 查全貌 / 改台账前
 id_range: L-01..L-1562
 active_entries: 299
 entries_with_detail: 299
-excluded_items: 510
-history_records: 323
+excluded_items: 507
+history_records: 322
 risk_values: [高, 中, 低]
 sections: [0-协议, 0.3-待办视图, 1-索引, 2-中风险, 3-低风险, 4-已排除, 5-附录A, 6-附录B, 7-附录C]
 parts_dir: .wwlia-handoff/ledger/

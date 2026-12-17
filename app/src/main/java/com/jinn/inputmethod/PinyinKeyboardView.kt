@@ -5201,8 +5201,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
         append(if (translateInFlight) 'F' else '-')
         append(if (prefs.toolbarDirectionEnabled) 'D' else '-')
         append(if (prefs.toolbarSelectAllEnabled) 'L' else '-')
+        append(if (prefs.toolbarCopyEnabled) 'O' else '-')
+        append(if (prefs.toolbarPasteEnabled) 'P' else '-')
         append(if (prefs.toolbarHideEnabled) 'H' else '-')
-        append(if (prefs.toolbarSpeakEnabled) 'V' else '-')
+        append(if (prefs.voiceInputEnabled) 'V' else '-')
         append('|').append(skin.id)
         append('|').append(keyFaceAlpha)
         append('|').append(reuseBlockMinPx())
@@ -5318,16 +5320,20 @@ class PinyinKeyboardView @JvmOverloads constructor(
                 onClick = { listener?.onSelectAll() },
             ))
         }
-        viewCandidateList.addView(buildFunctionButton(
-            label = "复制",
-            hint = "编辑",
-            onClick = { listener?.onCopy() },
-        ))
-        viewCandidateList.addView(buildFunctionButton(
-            label = "粘贴",
-            hint = "文本",
-            onClick = { listener?.onPasteClipboard() },
-        ))
+        if (prefs.toolbarCopyEnabled) {
+            viewCandidateList.addView(buildFunctionButton(
+                label = "复制",
+                hint = "编辑",
+                onClick = { listener?.onCopy() },
+            ))
+        }
+        if (prefs.toolbarPasteEnabled) {
+            viewCandidateList.addView(buildFunctionButton(
+                label = "粘贴",
+                hint = "文本",
+                onClick = { listener?.onPasteClipboard() },
+            ))
+        }
         // 「图库」键（2026-10-07 图库快贴）：只在宿主声明可接收图片时出现 —— 实测 QQ/TIM/抖音/
         // 邮箱/笔记的输入框声明为空且拒收，露键只会白点；声明逐输入框变化，由 IME 每次会话推送。
         // 面板打开时这一键变成红色粗体「返回」（与剪贴板键、方向键同一套口径，2026-10-07 定）：
@@ -5392,7 +5398,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         } else {
             translateButtonBox = null
         }
-        if (prefs.toolbarSpeakEnabled) {
+        if (prefs.voiceInputEnabled) {
             val speakBtn = buildFunctionButton(
                 label = "说话",
                 hint = "按住",

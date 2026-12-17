@@ -479,7 +479,7 @@
                     android:textSize="14sp" />
 
                 <TextView
-                    android:id="@+id/btn_toolbar_hide"
+                    android:id="@+id/btn_toolbar_copy"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -489,7 +489,17 @@
                     android:textSize="14sp" />
 
                 <TextView
-                    android:id="@+id/btn_toolbar_speak"
+                    android:id="@+id/btn_toolbar_paste"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:minHeight="40dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btn_toolbar_hide"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
