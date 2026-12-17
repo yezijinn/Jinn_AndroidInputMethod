@@ -4494,8 +4494,8 @@ class JinnIme : InputMethodService() {
      * 本输入法原先把实体键盘的字母全部让给宿主，中文用户只能靠软键盘；而硬件键盘接入时
      * 系统默认连软键盘都不弹（闸门在 [onShowInputRequested]），于是表现为「打不了字」。
      * 开关打开后（默认开）：
-     *  - 字母 → [PinyinKeyboardView.onHardwareLetter]（与点按字母同一套拼音 / 英文 / 搜索路由；
-     *    中文模式只收小写，Shift 不污染拼音串）
+     *  - 字母 → [HardwareInputCore.typeLetter]（与软键盘同一套英文 / 拼音路由，英文模式 Shift 出大写；
+     *    中文模式只收小写，Shift 不污染拼音串；映射见 [PhysicalKeyMap.letterOf]）
      *  - 主数字 1..9 → 当前屏第 1..9 个候选，0 → 第 10 个（翻页后从新一屏开头数）；没有候选 / 不在字母层时交还宿主
      *  - `-` / `=`（以及 PageUp / PageDown）→ 候选栏整屏翻页，末尾继续渲染下一批；Shift 时改出 `_` / `+`
      *  - 标点 `[ ] \ ; ' , . /` → 中文模式出中文标点（引号左右交替，Shift 出 `{ } | ： “/” 《 》 ？`），
@@ -4577,14 +4577,18 @@ class JinnIme : InputMethodService() {
 
     /**
      * 把通用内核的配置与当前 IME 状态对齐（每次按键前调用，便宜）。
-     * 英文态取当前拼音键盘状态，没建视图时退回偏好设置。
+     * 英文态取当前拼音键盘状态，没建视图（纯硬件，系统不调 onCreateInputView）时
+     * 退回偏好设置或 26 键英文默认模式。
      */
     private fun configureHardwareCore() {
         hwCore.configure(
             HardwareInputCore.Config(
                 shuangpin = prefs.useShuangpin,
                 scheme = prefs.effectiveShuangpinScheme,
-                english = pinyinKeyboard?.isEnglishMode() ?: prefs.keyboardEnglish,
+                // 没建视图（纯硬件场景）时按偏好 + 默认模式兜底：与 onCreateInputView 的
+                // configure 同源，否则默认 26 键英文下纯硬件路径会退化成中文拼音。
+                english = pinyinKeyboard?.isEnglishMode()
+                    ?: (prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN),
                 suppressLearning = suppressLearningForSession,
                 userPhrases = prefs.userPhraseEnabled,
             )
