@@ -10385,4 +10385,34 @@ class RecentFixesRegressionTest {
         )
     }
 
+    @Test
+    fun `硬件会话中英覆盖态_优先于视图与偏好_六处边界复位`() {
+        val ime = TestSources.codeSource("JinnIme.kt")
+        // ① 覆盖态置最左，且原有两段兜底子串仍在（守卫不回退）
+        val coreCfg = TestSources.blockAfter(ime, "private fun configureHardwareCore()")
+        assertTrue("覆盖态须优先于视图态与偏好", "english = hwEnglishOverride ?: (pinyinKeyboard?.isEnglishMode()" in coreCfg)
+        assertTrue("原视图态兜底子串仍在", "pinyinKeyboard?.isEnglishMode()" in coreCfg)
+        assertTrue(
+            "原偏好与默认英文兜底子串仍在",
+            "prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN" in coreCfg,
+        )
+        // ② 六个会话边界都必须显式清覆盖态（不能只挂 resetInjectedHardwareMode，它有早退）
+        val points = listOf(
+            "override fun onFinishInput() {" to "onFinishInput",
+            "override fun onStartInput(info: EditorInfo?, restarting: Boolean) {" to "onStartInput",
+            "override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {" to "onConfigurationChanged",
+            "if (injectedHwActive && !prefs.hardwareKeyboardEnabled) {" to "开关关闭",
+            "override fun onFinishInputView(finishingInput: Boolean) {" to "onFinishInputView",
+            "override fun onWindowHidden() {" to "onWindowHidden",
+        )
+        points.forEach { (anchor, name) ->
+            val body = TestSources.blockAfter(ime, anchor)
+            assertTrue("$name 边界必须清硬件中英覆盖态", "clearHardwareEnglishOverride()" in body)
+        }
+        // ③ 字段存在且初值为 null（跟随既有判据），翻转只动会话字段不写偏好
+        assertTrue("覆盖字段初值为 null", "private var hwEnglishOverride: Boolean? = null" in ime)
+        assertTrue("翻转只写会话字段", "hwEnglishOverride = !current" in ime)
+        assertTrue("不得写偏好键", "prefs.keyboardEnglish =" !in ime)
+    }
+
 }
