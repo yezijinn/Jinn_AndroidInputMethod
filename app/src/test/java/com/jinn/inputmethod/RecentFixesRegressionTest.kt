@@ -9917,6 +9917,22 @@ class RecentFixesRegressionTest {
         assertTrue("onKeyDown 必须委托内核", ime.contains("if (handleHardwareCoreKey(keyCode, event))"))
         assertTrue("内核分发函数必须存在", ime.contains("private fun handleHardwareCoreKey("))
         assertTrue("内核配置函数必须存在", ime.contains("private fun configureHardwareCore()"))
+        // 纯硬件重进会话不创建输入视图，英文态只能靠 configureHardwareCore 的兜底：
+        // 必须同时认用户偏好与 26 键英文默认模式，否则默认英文下硬件路径退化成中文拼音
+        val coreCfg = TestSources.blockAfter(ime, "private fun configureHardwareCore()")
+        assertTrue(
+            "纯硬件英文兜底须读当前键盘态",
+            "pinyinKeyboard?.isEnglishMode()" in coreCfg,
+        )
+        assertTrue(
+            "纯硬件英文兜底须含偏好与默认英文模式",
+            "prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN" in coreCfg,
+        )
+        // 字母大小写已由物理内核按模式决定，注释不得再引用不执行的死路径
+        val imeRawKb = TestSources.rawSourceOfShortName("JinnIme.kt")
+        val pkRawKb = TestSources.rawSourceOfShortName("PhysicalKeyMap.kt")
+        assertFalse("IME KDoc 不得再引用死路径 onHardwareLetter", "PinyinKeyboardView.onHardwareLetter" in imeRawKb)
+        assertFalse("映射表 KDoc 不得再引用死路径 onHardwareLetter", "onHardwareLetter" in pkRawKb)
         assertTrue("内核产出必须经统一入口上屏", ime.contains("private fun applyHardwareResult("))
         val finishView = TestSources.window(ime, "override fun onFinishInputView", "override fun onWindowShown")
         assertTrue("收起输入视图时必须清硬件内核状态", finishView.contains("hwCore.clear()"))
