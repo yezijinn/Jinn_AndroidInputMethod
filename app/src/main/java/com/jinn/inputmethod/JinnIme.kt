@@ -3879,6 +3879,7 @@ class JinnIme : InputMethodService() {
         ui.removeCallbacks(injectedHwIdleTimeout)
         consumedKeys.clear()
         hwCore.clear()
+        clearHardwareEnglishOverride()
         updateHardwareCandidates()
         if (hideWindow) runCatching { requestHideSelf(0) }
     }

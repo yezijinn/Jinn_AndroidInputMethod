@@ -10409,6 +10409,8 @@ class RecentFixesRegressionTest {
             val body = TestSources.blockAfter(ime, anchor)
             assertTrue("$name 边界必须清硬件中英覆盖态", "clearHardwareEnglishOverride()" in body)
         }
+        val resetBody = TestSources.blockAfter(ime, "private fun resetInjectedHardwareMode(")
+        assertTrue("虚拟硬件会话结束（空闲超时 / 软键盘显示请求）也要清覆盖态", "clearHardwareEnglishOverride()" in resetBody)
         // ③ 字段存在且初值为 null（跟随既有判据），翻转只动会话字段不写偏好
         assertTrue("覆盖字段初值为 null", "private var hwEnglishOverride: Boolean? = null" in ime)
         assertTrue("翻转只写会话字段", "hwEnglishOverride = !current" in ime)
