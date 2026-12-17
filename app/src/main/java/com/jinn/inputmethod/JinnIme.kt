@@ -173,6 +173,13 @@ class JinnIme : InputMethodService() {
      */
     private val hwCore = HardwareInputCore()
 
+    /**
+     * 硬件路径的会话级中/英覆盖态（null = 跟随既有判据，不持久写偏好）。
+     * Shift+Space 只在硬件输入激活时翻转本字段；不写 [Prefs.keyboardEnglish]，
+     * 以免污染软键盘初始态与配置备份。会话边界一律清回 null。
+     */
+    private var hwEnglishOverride: Boolean? = null
+
     /** 硬件候选悬浮条（IME candidates 窗口，setCandidatesViewShown 控制显隐） */
     private var hwCandidateBar: HardwareCandidateBar? = null
 
@@ -3801,6 +3808,7 @@ class JinnIme : InputMethodService() {
         cancelTranslate(notify = true)
         // 硬件候选条：会话边界清内核状态并收起候选条（避免拼音串跨输入框残留）
         if (injectedHwActive) resetInjectedHardwareMode("onFinishInput")
+        clearHardwareEnglishOverride()
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
@@ -4118,6 +4126,7 @@ class JinnIme : InputMethodService() {
         // 不再主动唤起完整面板（revealForHardwareKeyboard 已从硬件链路移除）。
         // 内核状态在每个输入框边界重置，避免上一个输入框的拼音串残留到下一个。
         if (injectedHwActive) resetInjectedHardwareMode("onStartInput")
+        clearHardwareEnglishOverride()
         if (hwModeActive()) {
             hwCore.clear()
             updateHardwareCandidates()
@@ -4466,6 +4475,7 @@ class JinnIme : InputMethodService() {
         // 下面的硬件模式变化块不会执行。旋转 / 改分辨率必须独立复位注入会话并收候选条，
         // 否则候选条几何与触摸区停在旧朝向（部分 ROM 配置变更后不重发 onStartInput）。
         if (injectedHwActive) resetInjectedHardwareMode("配置变更")
+        clearHardwareEnglishOverride()
         if (prevHwMode != hwModeActiveCached) {
             // 进入 / 退出硬件模式都收干净面板（含待揭示请求）并作废旧按键配对：
             // updateInputViewShown 只切窗口可见性，不派发 onFinishInputView / onWindowHidden
@@ -4518,6 +4528,7 @@ class JinnIme : InputMethodService() {
         // 开关关闭即时退出虚拟会话：不接管后续键，并让候选条按软键盘口径复位
         if (injectedHwActive && !prefs.hardwareKeyboardEnabled) {
             resetInjectedHardwareMode("开关关闭")
+            clearHardwareEnglishOverride()
             updateInputViewShown()
         }
         // ① 返回键：全文覆盖层 → 剪贴板面板 → 图库面板 逐层先关掉，不落到宿主（否则按键一次就退回桌面）
@@ -4587,12 +4598,33 @@ class JinnIme : InputMethodService() {
                 scheme = prefs.effectiveShuangpinScheme,
                 // 没建视图（纯硬件场景）时按偏好 + 默认模式兜底：与 onCreateInputView 的
                 // configure 同源，否则默认 26 键英文下纯硬件路径会退化成中文拼音。
-                english = pinyinKeyboard?.isEnglishMode()
-                    ?: (prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN),
+                // 会话级 Shift+Space 覆盖态置最左：一旦翻转，优先于视图态与偏好。
+                english = hwEnglishOverride ?: (pinyinKeyboard?.isEnglishMode()
+                    ?: (prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN)),
                 suppressLearning = suppressLearningForSession,
                 userPhrases = prefs.userPhraseEnabled,
             )
         )
+    }
+
+    /**
+     * Shift+Space：翻转硬件路径的会话级中/英态。
+     * 先把未上屏拼音串按空格语义结算（有候选取首候选，不用 enter 原样落字），
+     * 再以「当前生效英文态取反」作为覆盖值，重配内核并刷新候选条。
+     * 覆盖值只存在本会话字段里，不写 [Prefs.keyboardEnglish]。
+     */
+    private fun toggleHardwareEnglish() {
+        if (hwCore.hasComposing()) applyHardwareResult(hwCore.space())
+        val current = hwEnglishOverride ?: (pinyinKeyboard?.isEnglishMode()
+            ?: (prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN))
+        hwEnglishOverride = !current
+        configureHardwareCore()
+        updateHardwareCandidates()
+    }
+
+    /** 会话边界清掉硬件中/英覆盖态，回到跟随视图/偏好的默认口径。 */
+    private fun clearHardwareEnglishOverride() {
+        hwEnglishOverride = null
     }
 
     /**
@@ -4633,7 +4665,10 @@ class JinnIme : InputMethodService() {
                 return true
             }
             KeyEvent.KEYCODE_SPACE -> {
-                applyHardwareResult(hwCore.space())
+                // Shift+Space 切硬件会话中/英（仅在硬件态内部可达；Ctrl/Meta/Alt 组合键已在
+                // onKeyDown 更上游直通宿主，软键盘路径不经过本函数）。普通空格语义不变。
+                if (event.isShiftPressed) toggleHardwareEnglish()
+                else applyHardwareResult(hwCore.space())
                 return true
             }
         }
@@ -4742,6 +4777,7 @@ class JinnIme : InputMethodService() {
         pinyinKeyboard?.commitComposing()
         // 硬件内核同会话边界：不把原始串 / 引号交替 / 词链带进下一个输入框
         if (injectedHwActive) resetInjectedHardwareMode("onFinishInputView")
+        clearHardwareEnglishOverride()
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
@@ -4823,6 +4859,7 @@ class JinnIme : InputMethodService() {
         pinyinKeyboard?.commitComposing()
         // 硬件内核同会话边界：窗口隐藏不保证派发 onFinishInputView（见 KDoc 上一段）
         if (injectedHwActive) resetInjectedHardwareMode("onWindowHidden")
+        clearHardwareEnglishOverride()
         consumedKeys.clear()
         hwCore.clear()
         updateHardwareCandidates()
