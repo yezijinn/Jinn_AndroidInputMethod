@@ -7,7 +7,8 @@
 
 | 文件 | 规模 | 说明 |
 |---|---|---|
-| `pinyin_index.bin.xz` | 29.9 万键 / 40 万条 | 短语索引第 1 部分（词长 ≤4 字，含四字成语） |
+| `pinyin_index.bin.xz` | 29.9 万键 / 40 万条 | 短语索引第 1 部分（按词频切分第 1 片，与 2~4 片两两不重叠） |
+| `pinyin_mix.txt.xz` | 60 键 / ~4KB | 单音节字词混排预设表 |
 | `pinyin_chars.txt.xz` | 9,373 字 / 10,080 条 | 单字表（一/二/三档并集） |
 | `{common,tier2,tier3}_chars.txt.xz` | 5,613 / 837 / 2,923 字 | 三档字表，设置页「加更多生僻字」按档放行 |
 | `pinyin_syllables.txt.xz` | 421 个 | 合法音节全集 |
@@ -45,24 +46,24 @@ Release 附件按需下载到 `filesDir/dicts/`，tag `dict-parts-20261010-v1`�
 | THUOCL | thunlp/THUOCL | MIT | 11 类词，pypinyin 注音（11,884 条） |
 | pypinyin | mozillazg/pypinyin | MIT | 多音字注音工具 |
 | 卡拉彼丘 / 游戏通用词库 | `docs/*_ime_dict.src.txt` | 自定义 | 游戏专名（165 / 528 新增） |
-| Chinese-Names-Corpus | wainshine/Chinese-Names-Corpus | Apache-2.0 | 成语分类词库 |
+| Chinese-Names-Corpus | wainshine/Chinese-Names-Corpus | Apache-2.0 | 中文人名词表 |
 | chinese-poetry 选集 | chinese-poetry/huajianji | 待确认 | 诗词常用度判据 |
 | 互联网黑话 | chinese-internet-jargon | 待确认 | 黑话分类词库（881 条） |
 
-扩充工具：`tools/dict_builder/extend_dict.py`、`merge_klbq.py`。
+扩充工具：`tools/dict_builder/extend_dict.py`、`merge_game_dicts.py`。
 
-## 5. 多音字与统一结构
+## 5. 多音字与统一结构（早期 `dict_builder.py` 建库口径）
 
 ```text
 word       = 人工智能
 pinyin     = ren gong zhi neng     # 全拼，音节空格分隔（多音字按词保存）
-ziranma    = rf gs vi ng           # 自然码双拼编码（本项目唯一方案）
+ziranma    = rf gs vi ng           # 早期单方案示例；现行库只存全拼，8 套双拼由 ShuangpinSchemes.kt 运行时映射
 frequency  = 123456                # 词频
 source     = rime-ice              # 数据源标识
 category   = common                # common/idiom/name/place/tech/internet…
 ```
 
-只存自然码，不存小鹤/微软/搜狗等双拼编码。多音字按「词」存完整拼音：`银行 yin hang` / `行业 hang ye` / `行走 xing zou`（行 = hang / hang / xing），不能只按单字生成。
+现行词库资产只存全拼（8 套双拼由 `ShuangpinSchemes.kt` 运行时映射）。多音字按「词」存完整拼音：`银行 yin hang` / `行业 hang ye` / `行走 xing zou`（行 = hang / hang / xing），不能只按单字生成。
 
 ## 6. 构建工具与合规
 

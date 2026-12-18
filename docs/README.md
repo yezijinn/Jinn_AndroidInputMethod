@@ -27,8 +27,8 @@
 | `设计-双拼/首道双拼接入-2026-10-31.md` | 首道双拼规格与接入点 | 路径锁定 |
 | `设计-其他/从librime可吸收的设计.md` | librime 采纳/否决取舍 | 路径锁定 |
 | `归档/2026-11/备份排除运行时验证.md` | 备份排除实测佐证（`BackupRulesTest` KDoc 引用） | 路径锁定·字节固定 |
-| `tools/dict_builder/README.md` | 词库构建流水线、脚本清单、注音规范 | 路径锁定 |
-| `tools/sound_preview/keyboard_sounds_manifest.md` | 键盘音效清单（`TapSoundTest` 解析） | 路径锁定·字节固定 |
+| `tools/dict_builder/README.md`（仓库根相对路径） | 词库构建流水线、脚本清单、注音规范 | 路径锁定 |
+| `tools/sound_preview/keyboard_sounds_manifest.md`（仓库根相对路径） | 键盘音效清单（`TapSoundTest` 解析） | 路径锁定·字节固定 |
 
 ## 3. 命名与引用硬规则
 
