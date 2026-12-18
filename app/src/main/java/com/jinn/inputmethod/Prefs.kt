@@ -750,13 +750,17 @@ class Prefs(private val appContext: Context) {
         get() = boolOr(KEY_TOOLBAR_SELECT_ALL, true)
         set(value) = sp.edit { putBoolean(KEY_TOOLBAR_SELECT_ALL, value) }
 
+    var toolbarCopyEnabled: Boolean
+        get() = boolOr(KEY_TOOLBAR_COPY, true)
+        set(value) = sp.edit { putBoolean(KEY_TOOLBAR_COPY, value) }
+
+    var toolbarPasteEnabled: Boolean
+        get() = boolOr(KEY_TOOLBAR_PASTE, true)
+        set(value) = sp.edit { putBoolean(KEY_TOOLBAR_PASTE, value) }
+
     var toolbarHideEnabled: Boolean
         get() = boolOr(KEY_TOOLBAR_HIDE, true)
         set(value) = sp.edit { putBoolean(KEY_TOOLBAR_HIDE, value) }
-
-    var toolbarSpeakEnabled: Boolean
-        get() = boolOr(KEY_TOOLBAR_SPEAK, false)
-        set(value) = sp.edit { putBoolean(KEY_TOOLBAR_SPEAK, value) }
 
     /**
      * 数字行 10 个按钮的文本（见 [NumberRowLabels]）。null = 从未自定义。
@@ -2209,8 +2213,9 @@ class Prefs(private val appContext: Context) {
         put(KEY_SYMBOL_GRID_EVEN, symbolGridEven)
         put(KEY_TOOLBAR_DIRECTION, toolbarDirectionEnabled)
         put(KEY_TOOLBAR_SELECT_ALL, toolbarSelectAllEnabled)
+        put(KEY_TOOLBAR_COPY, toolbarCopyEnabled)
+        put(KEY_TOOLBAR_PASTE, toolbarPasteEnabled)
         put(KEY_TOOLBAR_HIDE, toolbarHideEnabled)
-        put(KEY_TOOLBAR_SPEAK, toolbarSpeakEnabled)
         // 数字行文本：与收藏符号 / 拼音字号同款「只在改过时导出」—— 否则会把 10 个默认
         // 字面量固化成用户值，将来调默认顺序对老用户永久失效
         if (sp.contains(KEY_NUMBER_ROW_LABELS)) put(KEY_NUMBER_ROW_LABELS, numberRowLabels)
@@ -2474,8 +2479,9 @@ class Prefs(private val appContext: Context) {
                 KEY_SYMBOL_GRID_EVEN -> asBool(v)?.let { symbolGridEven = it; ok() } ?: bad(key)
                 KEY_TOOLBAR_DIRECTION -> asBool(v)?.let { toolbarDirectionEnabled = it; ok() } ?: bad(key)
                 KEY_TOOLBAR_SELECT_ALL -> asBool(v)?.let { toolbarSelectAllEnabled = it; ok() } ?: bad(key)
+                KEY_TOOLBAR_COPY -> asBool(v)?.let { toolbarCopyEnabled = it; ok() } ?: bad(key)
+                KEY_TOOLBAR_PASTE -> asBool(v)?.let { toolbarPasteEnabled = it; ok() } ?: bad(key)
                 KEY_TOOLBAR_HIDE -> asBool(v)?.let { toolbarHideEnabled = it; ok() } ?: bad(key)
-                KEY_TOOLBAR_SPEAK -> asBool(v)?.let { toolbarSpeakEnabled = it; ok() } ?: bad(key)
                 // 数字行文本：null（导出时未自定义）= 删键回落默认；脏 JSON 由 parse 归一，
                 // 归一后仍超上限才算坏键（长度闸比归一后，与 favoriteSymbols 同一条教训）
                 KEY_NUMBER_ROW_LABELS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL) {
@@ -2973,8 +2979,9 @@ class Prefs(private val appContext: Context) {
         private const val KEY_SYMBOL_GRID_EVEN = "symbol_grid_even"
         private const val KEY_TOOLBAR_DIRECTION = "toolbar_direction_enabled"
         private const val KEY_TOOLBAR_SELECT_ALL = "toolbar_select_all_enabled"
+        private const val KEY_TOOLBAR_COPY = "toolbar_copy_enabled"
+        private const val KEY_TOOLBAR_PASTE = "toolbar_paste_enabled"
         private const val KEY_TOOLBAR_HIDE = "toolbar_hide_enabled"
-        private const val KEY_TOOLBAR_SPEAK = "toolbar_speak_enabled"
 
         /** 数字行 10 个按钮的文本（JSON 数组恒 10 项，`""` = 默认；见 [NumberRowLabels]） */
         private const val KEY_NUMBER_ROW_LABELS = "number_row_labels"

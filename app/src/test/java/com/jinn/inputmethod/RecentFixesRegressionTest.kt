@@ -9917,6 +9917,22 @@ class RecentFixesRegressionTest {
         assertTrue("onKeyDown 必须委托内核", ime.contains("if (handleHardwareCoreKey(keyCode, event))"))
         assertTrue("内核分发函数必须存在", ime.contains("private fun handleHardwareCoreKey("))
         assertTrue("内核配置函数必须存在", ime.contains("private fun configureHardwareCore()"))
+        // 纯硬件重进会话不创建输入视图，英文态只能靠 configureHardwareCore 的兜底：
+        // 必须同时认用户偏好与 26 键英文默认模式，否则默认英文下硬件路径退化成中文拼音
+        val coreCfg = TestSources.blockAfter(ime, "private fun configureHardwareCore()")
+        assertTrue(
+            "纯硬件英文兜底须读当前键盘态",
+            "pinyinKeyboard?.isEnglishMode()" in coreCfg,
+        )
+        assertTrue(
+            "纯硬件英文兜底须含偏好与默认英文模式",
+            "prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN" in coreCfg,
+        )
+        // 字母大小写已由物理内核按模式决定，注释不得再引用不执行的死路径
+        val imeRawKb = TestSources.rawSourceOfShortName("JinnIme.kt")
+        val pkRawKb = TestSources.rawSourceOfShortName("PhysicalKeyMap.kt")
+        assertFalse("IME KDoc 不得再引用死路径 onHardwareLetter", "PinyinKeyboardView.onHardwareLetter" in imeRawKb)
+        assertFalse("映射表 KDoc 不得再引用死路径 onHardwareLetter", "onHardwareLetter" in pkRawKb)
         assertTrue("内核产出必须经统一入口上屏", ime.contains("private fun applyHardwareResult("))
         val finishView = TestSources.window(ime, "override fun onFinishInputView", "override fun onWindowShown")
         assertTrue("收起输入视图时必须清硬件内核状态", finishView.contains("hwCore.clear()"))
@@ -10367,6 +10383,38 @@ class RecentFixesRegressionTest {
             "trackPhrase 学习抑制早退必须先于自造词写入",
             phraseEarly >= 0 && phraseEarly < phraseOffer,
         )
+    }
+
+    @Test
+    fun `硬件会话中英覆盖态_优先于视图与偏好_六处边界复位`() {
+        val ime = TestSources.codeSource("JinnIme.kt")
+        // ① 覆盖态置最左，且原有两段兜底子串仍在（守卫不回退）
+        val coreCfg = TestSources.blockAfter(ime, "private fun configureHardwareCore()")
+        assertTrue("覆盖态须优先于视图态与偏好", "english = hwEnglishOverride ?: (pinyinKeyboard?.isEnglishMode()" in coreCfg)
+        assertTrue("原视图态兜底子串仍在", "pinyinKeyboard?.isEnglishMode()" in coreCfg)
+        assertTrue(
+            "原偏好与默认英文兜底子串仍在",
+            "prefs.keyboardEnglish || prefs.defaultKeyboardMode == DefaultKeyboardMode.PINYIN_EN" in coreCfg,
+        )
+        // ② 六个会话边界都必须显式清覆盖态（不能只挂 resetInjectedHardwareMode，它有早退）
+        val points = listOf(
+            "override fun onFinishInput() {" to "onFinishInput",
+            "override fun onStartInput(info: EditorInfo?, restarting: Boolean) {" to "onStartInput",
+            "override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {" to "onConfigurationChanged",
+            "if (injectedHwActive && !prefs.hardwareKeyboardEnabled) {" to "开关关闭",
+            "override fun onFinishInputView(finishingInput: Boolean) {" to "onFinishInputView",
+            "override fun onWindowHidden() {" to "onWindowHidden",
+        )
+        points.forEach { (anchor, name) ->
+            val body = TestSources.blockAfter(ime, anchor)
+            assertTrue("$name 边界必须清硬件中英覆盖态", "clearHardwareEnglishOverride()" in body)
+        }
+        val resetBody = TestSources.blockAfter(ime, "private fun resetInjectedHardwareMode(")
+        assertTrue("虚拟硬件会话结束（空闲超时 / 软键盘显示请求）也要清覆盖态", "clearHardwareEnglishOverride()" in resetBody)
+        // ③ 字段存在且初值为 null（跟随既有判据），翻转只动会话字段不写偏好
+        assertTrue("覆盖字段初值为 null", "private var hwEnglishOverride: Boolean? = null" in ime)
+        assertTrue("翻转只写会话字段", "hwEnglishOverride = !current" in ime)
+        assertTrue("不得写偏好键", "prefs.keyboardEnglish =" !in ime)
     }
 
 }

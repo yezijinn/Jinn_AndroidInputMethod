@@ -906,6 +906,10 @@ class DocsReferenceTest {
         // 两个条件键的开关：自动化要算键数只能靠这两处，换判据等于换合同
         assertTrue("「图库」键的存在条件必须是宿主声明（if (hostImageCapable)）", "if (hostImageCapable)" in body)
         assertTrue("「翻译」键的存在条件必须是总开关（if (prefs.translateEnabled)）", "if (prefs.translateEnabled)" in body)
+        // 复制 / 粘贴分别受各自显隐开关控制；说话键随语音总开关显隐，旧的独立开关已移除
+        assertTrue("「复制」键必须受 toolbarCopyEnabled 控制", "if (prefs.toolbarCopyEnabled)" in body)
+        assertTrue("「粘贴」键必须受 toolbarPasteEnabled 控制", "if (prefs.toolbarPasteEnabled)" in body)
+        assertTrue("「说话」键必须随语音总开关显隐（if (prefs.voiceInputEnabled)）", "if (prefs.voiceInputEnabled)" in body)
     }
 
     /**
