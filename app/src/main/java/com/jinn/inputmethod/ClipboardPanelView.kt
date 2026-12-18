@@ -101,6 +101,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
     /** [tabButton] 创建的全部按钮（顶栏 / 操作条 / 确认条）：换皮肤时统一重设文字与面 */
     private val tabButtons = mutableListOf<TextView>()
 
+    /** 全文覆盖层按钮：与顶栏同款方角样式，关闭覆盖层时从 [tabButtons] 注销 */
+    private val fullTextButtons = mutableListOf<TextView>()
+
     /** 危险语义按钮（清空 / 删除 / 确定）：文字保持 danger 红，不随皮肤换色 */
     private val dangerButtons = mutableListOf<TextView>()
 
@@ -1198,22 +1201,24 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
             isClickable = true
         }
 
-        // 标题行：左侧「全文」，右侧「关闭」（与面板其它键同一套面色）
-        val header = LinearLayout(context).apply { orientation = HORIZONTAL }
-        val title = TextView(context).apply {
-            text = TEXT_FULL_TEXT
-            textSize = 15f
-            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            setTextColor(skinColor(context, skin.functionGlyph, R.color.text_primary))
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(6), 0, 0, 0)
+        // 按钮行：全文 / 复制全文 / 粘贴到输入框 / 关闭，四格同一行，复刻顶栏方角样式
+        val buttonRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        // 「全文」只作标题，不触发动作（去掉点击反馈，纯展示）
+        val btnFullTextLabel = tabButton(TEXT_FULL_TEXT) { }.apply { isClickable = false }
+        val btnCopy = tabButton(TEXT_FULL_COPY) { copyFullText() }
+        val btnPaste = tabButton(TEXT_FULL_PASTE) { pasteFullText() }
+        val btnClose = tabButton(TEXT_FULL_CLOSE) { hideFullText() }
+        val rowButtons = listOf(btnFullTextLabel, btnCopy, btnPaste, btnClose)
+        fullTextButtons += rowButtons
+        // 权重按标签字数分配：粘贴到输入框（6 字）拿最宽，面板宽度下不截断；其余按比例，不留大空隙
+        val weights = listOf(2f, 4f, 6f, 2f)
+        for ((i, btn) in rowButtons.withIndex()) {
+            btn.textSize = CATEGORY_TAB_TEXT_SP
+            buttonRow.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weights[i]))
         }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(36), 1f))
-        header.addView(
-            tabButton(TEXT_FULL_CLOSE) { hideFullText() },
-            LinearLayout.LayoutParams(dp(96), dp(36)),
-        )
-        overlay.addView(header, lp())
+        // 方角面色：与顶栏同一套（isTopBarButton 认 fullTextButtons）
+        applyTabFaces()
+        overlay.addView(buttonRow, lp())
 
         // 正文：一段一个 TextView（分段规则见 ClipboardClassifier.SEGMENT_MAX_CHARS）
         val scroll = android.widget.ScrollView(context).apply {
@@ -1236,18 +1241,6 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         scroll.addView(column, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         overlay.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // 动作行：复制全文 / 粘贴到输入框（与条目点击同一份片段语义）
-        val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
-        actions.addView(
-            tabButton(TEXT_FULL_COPY) { copyFullText() },
-            LinearLayout.LayoutParams(0, dp(36), 1f),
-        )
-        actions.addView(
-            tabButton(TEXT_FULL_PASTE) { pasteFullText() },
-            LinearLayout.LayoutParams(0, dp(36), 1f),
-        )
-        overlay.addView(actions, lp())
-
         val host = parent as? ViewGroup ?: this
         host.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay.bringToFront()
@@ -1257,6 +1250,9 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
 
     /** 收起全文覆盖层（幂等；面板关闭 / 切分类 / 返回键都走这里） */
     fun hideFullText() {
+        // 注销覆盖层按钮，避免随面板常驻 / 换肤列表泄漏（无论覆盖层是否仍在）
+        for (b in fullTextButtons) tabButtons -= b
+        fullTextButtons.clear()
         val overlay = fullTextOverlay ?: return
         (overlay.parent as? ViewGroup)?.removeView(overlay)
         fullTextOverlay = null
@@ -1468,7 +1464,8 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
         if (skin.isToken) context.getColor(R.color.key_ripple) else KeyboardSkins.rippleOn(base)
 
     private fun isTopBarButton(b: TextView): Boolean =
-        b === btnCategoryAll ||
+        b in fullTextButtons ||
+            b === btnCategoryAll ||
             b === btnCategoryUrl ||
             b === btnCategoryNumber ||
             b === btnCategoryImage ||

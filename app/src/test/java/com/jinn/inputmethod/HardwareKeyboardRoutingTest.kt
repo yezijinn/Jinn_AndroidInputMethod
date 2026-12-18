@@ -210,4 +210,22 @@ class HardwareKeyboardRoutingTest {
         tracker.onConsumedDown(KeyEvent.KEYCODE_B)
         assertTrue("清空后新登记的键仍可配对", tracker.onKeyUp(KeyEvent.KEYCODE_B))
     }
+
+    @Test
+    fun `Shift空格切硬件中英_普通空格语义不变`() {
+        val ime = TestSources.codeSource("JinnIme.kt")
+        // ① Space 分支：Shift 走翻转函数，普通空格仍只按内核空格语义
+        val spaceBranch = TestSources.blockAfter(ime, "KeyEvent.KEYCODE_SPACE -> {")
+        assertTrue("Shift+Space 必须走中英翻转", "if (event.isShiftPressed) toggleHardwareEnglish()" in spaceBranch)
+        assertTrue("普通空格必须仍按内核空格", "else applyHardwareResult(hwCore.space())" in spaceBranch)
+        // ② 翻转函数：残留拼音按空格结算（首候选），不是 enter 原样落字
+        val toggle = TestSources.blockAfter(ime, "private fun toggleHardwareEnglish()")
+        assertTrue("翻转前须按空格结算未上屏串", "applyHardwareResult(hwCore.space())" in toggle)
+        assertTrue("结算不能用 enter 原样落字", "hwCore.enter()" !in toggle)
+        assertTrue("覆盖值取当前生效英文态取反", "hwEnglishOverride = !current" in toggle)
+        assertTrue("翻转后须重配内核", "configureHardwareCore()" in toggle)
+        assertTrue("翻转后须刷新候选条", "updateHardwareCandidates()" in toggle)
+        // ③ 只动会话字段，不得写偏好
+        assertTrue("不得污染软键盘偏好", "prefs.keyboardEnglish =" !in toggle)
+    }
 }

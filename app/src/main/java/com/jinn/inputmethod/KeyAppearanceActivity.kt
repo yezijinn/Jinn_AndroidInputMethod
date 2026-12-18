@@ -370,16 +370,22 @@ class KeyAppearanceActivity : Activity() {
             { prefs.toolbarSelectAllEnabled = it },
         )
         bindToolbarToggle(
+            R.id.btn_toolbar_copy,
+            TEXT_TOOLBAR_COPY,
+            { prefs.toolbarCopyEnabled },
+            { prefs.toolbarCopyEnabled = it },
+        )
+        bindToolbarToggle(
+            R.id.btn_toolbar_paste,
+            TEXT_TOOLBAR_PASTE,
+            { prefs.toolbarPasteEnabled },
+            { prefs.toolbarPasteEnabled = it },
+        )
+        bindToolbarToggle(
             R.id.btn_toolbar_hide,
             TEXT_TOOLBAR_HIDE,
             { prefs.toolbarHideEnabled },
             { prefs.toolbarHideEnabled = it },
-        )
-        bindToolbarToggle(
-            R.id.btn_toolbar_speak,
-            TEXT_TOOLBAR_SPEAK,
-            { prefs.toolbarSpeakEnabled },
-            { prefs.toolbarSpeakEnabled = it },
         )
 
         // 26 键常显大写：只改键面字形（拼音模式），不改上屏；文案同样走代码下发。
@@ -839,8 +845,9 @@ class KeyAppearanceActivity : Activity() {
 
     const val TEXT_TOOLBAR_DIRECTION = "方向"
     const val TEXT_TOOLBAR_SELECT_ALL = "全选"
+    const val TEXT_TOOLBAR_COPY = "复制"
+    const val TEXT_TOOLBAR_PASTE = "粘贴"
     const val TEXT_TOOLBAR_HIDE = "收起"
-    const val TEXT_TOOLBAR_SPEAK = "说话"
 
     /**
      * 「26 键常显大写」开关的标题与说明。

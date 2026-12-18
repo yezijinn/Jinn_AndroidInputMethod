@@ -8,8 +8,8 @@ import android.view.KeyEvent
  * 拆出来是为了让映射表能被 JVM 单测直接钉住（`HardwareKeyboardRoutingTest`），
  * 而不是只能靠读源码字符串；[JinnIme.onKeyDown] 只做闸门与分发。
  *
- * 字母只返回「小写形态」，大小写（Shift / 大写锁 / 英文模式）由
- * [PinyinKeyboardView.onHardwareLetter] 按当前模式决定 —— 中文模式下 Shift
+ * 字母只返回「小写形态」，大小写（Shift / 大写锁 / 英文模式）由调用方经
+ * [HardwareInputCore.typeLetter] 按当前模式决定 —— 中文模式下 Shift
  * 绝不能把大写字母塞进拼音串（会让全拼 / 双拼匹配整串失效）。
  *
  * 标点 / 小键盘按标准 108 键位（US 排布）映射：中文模式出中文标点，英文模式出
