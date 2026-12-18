@@ -275,9 +275,6 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
     }
 
-    private val localTaskCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
-    @Volatile
-    private var localTaskRunning = false
     private var installedLocalModels: List<InstalledLocalModel> = emptyList()
     private var bindingLocalSpinners = false
 
@@ -787,6 +784,17 @@ class VoiceSettingsActivity : ComponentActivity() {
         editDeepgramModel.setText(prefs.deepgramModel)
         editDeepgramLanguage.setText(prefs.deepgramLanguage)
         refreshLocalAsrUi()
+        if (!localTaskRunning.get()) {
+            pendingLocalTaskNotice?.let { notice ->
+                pendingLocalTaskNotice = null
+                renderLocalProgress(notice.finalMsg, busy = false, isError = notice.isError)
+                Toast.makeText(
+                    this,
+                    notice.toastMsg,
+                    if (notice.longToast) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
         applyBackendVisibility()
         val values = resources.getStringArray(R.array.language_values)
         languageAtLoad = values.indexOf(prefs.language).coerceAtLeast(0)
@@ -1040,7 +1048,8 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
         if (enabled) {
             applyServerLock()
-            setLocalTaskBusy(localTaskRunning)
+            val busy = localTaskRunning.get()
+            setLocalTaskBusy(busy, if (busy) localTaskLastMsg else null)
         }
     }
 
@@ -1332,10 +1341,15 @@ class VoiceSettingsActivity : ComponentActivity() {
      * 漏掉就是「退出页面后麦克风仍被占用」或线程泄漏。
      */
     override fun onDestroy() {
-        val hadLocalTask = localTaskRunning
+        val hadLocalTask = localTaskRunning.get()
+        if (activeHost === this) activeHost = null
         if (!isChangingConfigurations) {
+            expectingLocalTaskRecreate = false
+            pendingLocalTaskNotice = null
             localTaskCancelled.set(true)
             if (hadLocalTask) LocalAsrManager.cancelActiveDownload()
+        } else {
+            expectingLocalTaskRecreate = hadLocalTask
         }
         voiceSelfTest?.cancel()
         voiceSelfTest = null
@@ -1365,7 +1379,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             btnSave.isEnabled = true
             return
         }
-        if (localTaskRunning) {
+        if (localTaskRunning.get()) {
             textSaveHint.text = "离线引擎或模型正在下载 / 导入，请稍候或先取消"
             btnSave.isEnabled = true
             return
@@ -2022,24 +2036,27 @@ class VoiceSettingsActivity : ComponentActivity() {
 
         btnLocalDownloadRuntime.setOnClickListener { runLocalDownloadRuntime() }
         btnLocalImportRuntime.setOnClickListener {
-            if (localTaskRunning) return@setOnClickListener
+            if (localTaskRunning.get()) return@setOnClickListener
             runCatching { importRuntimeLauncher.launch(arrayOf("*/*")) }
                 .onFailure { Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show() }
         }
         btnLocalDownloadModel.setOnClickListener { showLocalModelDownloadDialog() }
         btnLocalImportModel.setOnClickListener {
-            if (localTaskRunning) return@setOnClickListener
+            if (localTaskRunning.get()) return@setOnClickListener
             runCatching { importModelLauncher.launch(arrayOf("*/*")) }
                 .onFailure { Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show() }
         }
         btnLocalDeleteModel.setOnClickListener { confirmDeleteCurrentLocalModel() }
         btnLocalCancelTask.setOnClickListener {
             localTaskCancelled.set(true)
+            localTaskLastMsg = "正在取消…"
             LocalAsrManager.cancelActiveDownload()
             textLocalProgress.text = "正在取消…"
         }
+        activeHost = this
+        expectingLocalTaskRecreate = false
         BackgroundIo.runLong {
-            if (!localTaskRunning) LocalAsrManager.cleanupStaleTemps(applicationContext)
+            if (!localTaskRunning.get()) LocalAsrManager.cleanupStaleTemps(applicationContext)
         }
     }
 
@@ -2086,7 +2103,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             }
             val selIdx = installedLocalModels.indexOfFirst { it.id == prefs.localAsrModel }.coerceAtLeast(0)
             spinnerLocalModel.setSelection(selIdx)
-            spinnerLocalModel.isEnabled = installedLocalModels.isNotEmpty() && !localTaskRunning
+            spinnerLocalModel.isEnabled = installedLocalModels.isNotEmpty() && !localTaskRunning.get()
 
             spinnerLocalThreads.setSelection((prefs.localAsrThreads - 1).coerceIn(0, 3))
             val langIdx = LOCAL_LANG_VALUES.indexOf(prefs.localAsrLang).coerceAtLeast(0)
@@ -2096,7 +2113,8 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
 
         refreshLocalModelStatusOnly()
-        setLocalTaskBusy(localTaskRunning)
+        val busy = localTaskRunning.get()
+        setLocalTaskBusy(busy, if (busy) localTaskLastMsg else null)
     }
 
     private fun refreshLocalModelStatusOnly() {
@@ -2111,7 +2129,7 @@ class VoiceSettingsActivity : ComponentActivity() {
             getColor(if (current != null) R.color.accent else R.color.text_primary),
         )
         btnLocalDeleteModel.visibility = if (current != null) View.VISIBLE else View.GONE
-        btnLocalDeleteModel.isEnabled = current != null && !localTaskRunning
+        btnLocalDeleteModel.isEnabled = current != null && !localTaskRunning.get()
     }
 
     private fun renderLocalProgress(msg: String?, busy: Boolean, isError: Boolean = false) {
@@ -2149,7 +2167,6 @@ class VoiceSettingsActivity : ComponentActivity() {
     }
 
     private fun setLocalTaskBusy(busy: Boolean, progressMsg: String? = null, isError: Boolean = false) {
-        localTaskRunning = busy
         btnLocalDownloadRuntime.isEnabled = !busy
         btnLocalImportRuntime.isEnabled = !busy
         btnLocalDownloadModel.isEnabled = !busy
@@ -2163,40 +2180,62 @@ class VoiceSettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun applyLocalTaskFinished(
+        finalMsg: String,
+        toastMsg: String,
+        isError: Boolean,
+        longToast: Boolean,
+    ) {
+        setLocalTaskBusy(false, finalMsg, isError = isError)
+        refreshLocalAsrUi()
+        renderLocalProgress(finalMsg, busy = false, isError = isError)
+        Toast.makeText(this, toastMsg, if (longToast) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    }
+
     private fun runLocalBackgroundTask(
         initialMsg: String,
         work: (isCancelled: () -> Boolean, report: (String) -> Unit) -> Result<String>,
     ) {
-        if (localTaskRunning) return
+        if (!localTaskRunning.compareAndSet(false, true)) return
+        pendingLocalTaskNotice = null
         localTaskCancelled.set(false)
+        localTaskLastMsg = initialMsg
         setLocalTaskBusy(true, initialMsg)
         Toast.makeText(this, initialMsg, Toast.LENGTH_SHORT).show()
         Thread({
             val res = runCatching {
                 work({ localTaskCancelled.get() }) { msg ->
-                    runOnUiThread {
-                        if (!isDestroyed && !isFinishing && !localTaskCancelled.get()) {
-                            renderLocalProgress(msg, busy = true)
+                    localTaskLastMsg = msg
+                    mainHandler.post {
+                        val host = activeHost
+                        if (host != null && !host.isDestroyed && !host.isFinishing && !localTaskCancelled.get()) {
+                            host.renderLocalProgress(msg, busy = true)
                         }
                     }
                 }
             }.getOrElse { Result.failure(it) }
-            runOnUiThread {
-                if (isDestroyed || isFinishing) return@runOnUiThread
+            mainHandler.post {
+                localTaskRunning.set(false)
+                localTaskLastMsg = null
                 val okMsg = res.getOrNull()
-                if (okMsg != null) {
-                    setLocalTaskBusy(false, "✓ $okMsg")
-                    refreshLocalAsrUi()
-                    renderLocalProgress("✓ $okMsg", busy = false)
-                    Toast.makeText(this, okMsg, Toast.LENGTH_SHORT).show()
+                val notice = if (okMsg != null) {
+                    LocalTaskNotice(finalMsg = "✓ $okMsg", toastMsg = okMsg, isError = false, longToast = false)
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "操作失败"
                     val cancelled = localTaskCancelled.get()
                     val msg = if (cancelled) "已取消" else "失败：$err"
-                    setLocalTaskBusy(false, msg, isError = !cancelled)
-                    refreshLocalAsrUi()
-                    renderLocalProgress(msg, busy = false, isError = !cancelled)
-                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    LocalTaskNotice(finalMsg = msg, toastMsg = msg, isError = !cancelled, longToast = true)
+                }
+                val host = activeHost
+                if (host != null && !host.isDestroyed && !host.isFinishing) {
+                    host.applyLocalTaskFinished(
+                        notice.finalMsg,
+                        notice.toastMsg,
+                        notice.isError,
+                        notice.longToast,
+                    )
+                } else if (expectingLocalTaskRecreate) {
+                    pendingLocalTaskNotice = notice
                 }
             }
         }, "jinn-local-asr-dl").apply {
@@ -2205,23 +2244,25 @@ class VoiceSettingsActivity : ComponentActivity() {
     }
 
     private fun runLocalDownloadRuntime() {
+        val appCtx = applicationContext
         runLocalBackgroundTask("开始下载离线引擎…") { cancelled, report ->
-            LocalAsrManager.downloadRuntime(applicationContext, cancelled, report)
+            LocalAsrManager.downloadRuntime(appCtx, cancelled, report)
                 .map { "离线引擎已就绪" }
         }
     }
 
     private fun runLocalImportRuntime(uri: Uri) {
+        val appCtx = applicationContext
         runLocalBackgroundTask("正在导入引擎包…") { cancelled, report ->
-            val stream = contentResolver.openInputStream(uri)
+            val stream = appCtx.contentResolver.openInputStream(uri)
                 ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
-            stream.use { LocalAsrManager.importRuntimeArchive(applicationContext, it, cancelled, report) }
+            stream.use { LocalAsrManager.importRuntimeArchive(appCtx, it, cancelled, report) }
                 .map { "离线引擎导入成功" }
         }
     }
 
     private fun showLocalModelDownloadDialog() {
-        if (localTaskRunning) return
+        if (localTaskRunning.get()) return
         val installedIds = installedLocalModels.map { it.id }.toSet()
         val presets = LocalAsrManager.PRESETS
         val density = resources.displayMetrics.density
@@ -2326,9 +2367,11 @@ class VoiceSettingsActivity : ComponentActivity() {
         sha256: String? = null,
         expectedBytes: Long = 0L,
     ) {
+        val appCtx = applicationContext
+        val appPrefs = Prefs(appCtx)
         runLocalBackgroundTask("正在准备下载 $label…") { cancelled, report ->
             LocalAsrManager.downloadModel(
-                applicationContext,
+                appCtx,
                 modelId,
                 urls,
                 cancelled,
@@ -2337,7 +2380,7 @@ class VoiceSettingsActivity : ComponentActivity() {
                 expectedBytes,
             )
                 .map { installed ->
-                    if (!cancelled()) prefs.localAsrModel = installed.id
+                    if (!cancelled()) appPrefs.localAsrModel = installed.id
                     "模型已安装：${installed.id}（${installed.archLabel}）"
                 }
         }
@@ -2345,28 +2388,32 @@ class VoiceSettingsActivity : ComponentActivity() {
 
     private fun runLocalImportModel(uri: Uri) {
         val displayName = queryUriDisplayName(uri) ?: "local_model"
+        val appCtx = applicationContext
+        val appPrefs = Prefs(appCtx)
         runLocalBackgroundTask("正在导入并解压 $displayName…") { cancelled, report ->
-            val stream = contentResolver.openInputStream(uri)
+            val stream = appCtx.contentResolver.openInputStream(uri)
                 ?: return@runLocalBackgroundTask Result.failure(java.io.IOException("无法打开所选文件"))
-            stream.use { LocalAsrManager.importModelArchive(applicationContext, displayName, it, cancelled, report) }
+            stream.use { LocalAsrManager.importModelArchive(appCtx, displayName, it, cancelled, report) }
                 .map { installed ->
-                    if (!cancelled()) prefs.localAsrModel = installed.id
+                    if (!cancelled()) appPrefs.localAsrModel = installed.id
                     "模型导入成功：${installed.id}（${installed.archLabel}）"
                 }
         }
     }
 
     private fun confirmDeleteCurrentLocalModel() {
-        if (localTaskRunning) return
+        if (localTaskRunning.get()) return
         val target = installedLocalModels.firstOrNull { it.id == prefs.localAsrModel } ?: return
+        val appCtx = applicationContext
+        val appPrefs = Prefs(appCtx)
         AlertDialog.Builder(this)
             .setTitle("删除离线模型")
             .setMessage("确定删除「${target.id}」（${formatLocalSize(target.bytes)}）？删除后可重新下载或导入。")
             .setPositiveButton("删除") { _, _ ->
                 runLocalBackgroundTask("正在删除模型…") { _, _ ->
-                    LocalAsrManager.deleteModel(applicationContext, target.id)
-                    val rem = LocalAsrManager.listInstalledModels(applicationContext)
-                    prefs.localAsrModel = rem.firstOrNull()?.id.orEmpty()
+                    LocalAsrManager.deleteModel(appCtx, target.id)
+                    val rem = LocalAsrManager.listInstalledModels(appCtx)
+                    appPrefs.localAsrModel = rem.firstOrNull()?.id.orEmpty()
                     Result.success("已删除模型：${target.id}")
                 }
             }
@@ -2386,8 +2433,22 @@ class VoiceSettingsActivity : ComponentActivity() {
         else -> "$bytes B"
     }
 
+    private data class LocalTaskNotice(
+        val finalMsg: String,
+        val toastMsg: String,
+        val isError: Boolean,
+        val longToast: Boolean,
+    )
+
     private companion object {
         const val TAG = "VoiceSettings"
+        private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val localTaskCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val localTaskRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile private var localTaskLastMsg: String? = null
+        @Volatile private var activeHost: VoiceSettingsActivity? = null
+        @Volatile private var expectingLocalTaskRecreate = false
+        @Volatile private var pendingLocalTaskNotice: LocalTaskNotice? = null
 
         /** 页面标题（= 设置页入口按钮上的那句） */
         const val TEXT_TITLE = "语音转为文字"
