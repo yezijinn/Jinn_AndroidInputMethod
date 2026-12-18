@@ -3659,6 +3659,7 @@ class JinnIme : InputMethodService() {
             Diagnostics.i(TAG, "语音输入已禁用：不创建语音组件、不连接服务端")
             return
         }
+        registerNetwork()
         if (asr != null) return
         // 后端选择（设置页「语音转为文字」→ 识别服务）：各后端对外都是同一个 [SpeechClient]。
         // 分叉一律交给 [SpeechClients.create]，与「语音测试」共用同一处，新增后端只改工厂。
@@ -5362,6 +5363,7 @@ class JinnIme : InputMethodService() {
 
     private fun registerNetwork() {
         if (!prefs.voiceInputEnabled) return
+        if (networkCallback != null) return
         // 无需再做 SDK_INT 判断：NetworkCallback 是 API 24 引入，而本应用 minSdk = 26，
         // 原先的 `if (SDK_INT < N) return` 恒为 false（Lint ObsoleteSdkInt）。
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -5378,6 +5380,7 @@ class JinnIme : InputMethodService() {
         networkCallback = cb
         runCatching { connectivity.registerDefaultNetworkCallback(cb) }
             .onFailure {
+                networkCallback = null
                 Log.w(TAG, "registerNetwork: ${it.message}")
                 Diagnostics.w(TAG, "registerNetwork: ${it.message}")
             }

@@ -9732,8 +9732,12 @@ class RecentFixesRegressionTest {
             assertBefore(fetch, "text/", "if (done > 0) part.delete()", "200 响应必须先检异常错误页再删旧 .part")
             assertTrue("下载客户端须在重定向每一跳校验 URL 安全策略", "addNetworkInterceptor" in mgr && "validateDownloadUrl(reqUrl)" in mgr)
             assertTrue("配置变更重建不得中止在途离线模型下载", "!isChangingConfigurations" in blockAfter(activity, "override fun onDestroy()"))
+            assertTrue("离线下载任务须使用进程级 AtomicBoolean 防并发重入", "private val localTaskRunning = java.util.concurrent.atomic.AtomicBoolean(false)" in activity)
+            assertTrue("离线下载进度须通过 activeHost 与 mainHandler 重挂新页面", "activeHost" in activity && "mainHandler.post" in activity)
             val imeSrc = codeOf("JinnIme.kt")
             assertTrue("语音关闭时不得注册默认网络监听", "if (!prefs.voiceInputEnabled) return" in blockAfter(imeSrc, "private fun registerNetwork()"))
+            assertTrue("registerNetwork 须具备 networkCallback 幂等守卫", "if (networkCallback != null) return" in blockAfter(imeSrc, "private fun registerNetwork()"))
+            assertTrue("热开启语音装配时须补调 registerNetwork", "registerNetwork()" in blockAfter(imeSrc, "private fun ensureVoiceReady()"))
             val pkvSrc = codeOf("PinyinKeyboardView.kt")
             assertTrue("切大写前须先提交未上屏拼音", "commitComposing()" in blockAfter(pkvSrc, "btnShift.setOnClickListener"))
         } finally {
