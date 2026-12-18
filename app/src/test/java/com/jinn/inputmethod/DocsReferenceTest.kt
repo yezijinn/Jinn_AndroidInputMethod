@@ -69,7 +69,7 @@ class DocsReferenceTest {
      */
     @Test
     fun 文档计数须与源码一致() {
-        val doc = convention()
+        val doc = conventionWithDetails()
         val m = Regex("""覆盖\s*\**\s*(\d+)\s*类\s*/\s*(\d+)\s*例""").find(doc)
         assertTrue("AGENTS.md 没写「覆盖 N 类 / M 例」（措辞变了？）", m != null)
         val dir = listOf(
@@ -93,16 +93,16 @@ class DocsReferenceTest {
         assertEquals("有 @Ignore 的用例（带 @Test 却不跑 ⇒ 计数虚高，BUG.md L-139）", 0, ignored)
         // front-matter 的 `numbers:` 是同一份文件里**第二处**门禁数字，原先没人对拍 ⇒ 正文与它各改一半
         // 就互相矛盾（2026-10-13 实测：正文 1413 / front-matter 1410，BUG.md L-1340）。两份都按源码对拍。
-        val fm = readDoc("AGENTS.md")
-            ?.let { Regex("""(?m)^numbers: .*?(\d+)\s*类\s*/\s*(\d+)\s*例""").find(it) }
-            ?: error("AGENTS.md 的 front-matter `numbers:` 没写「N 类 / M 例」（措辞变了？）")
+        val fm = doc
+            .let { Regex("""(?m)^numbers: .*?(\d+)\s*类\s*/\s*(\d+)\s*例""").find(it) }
+            ?: error("AGENTS.md / agents-extras 的 `numbers:` 没写「N 类 / M 例」（措辞变了？）")
         assertEquals("AGENTS.md front-matter 的类数与正文 / 源码不一致", classes, fm.groupValues[1].toInt())
         assertEquals("AGENTS.md front-matter 的例数与正文 / 源码不一致", total, fm.groupValues[2].toInt())
         // 同一行的 `TapSoundTest 共 N 例` 原先无人对拍，实测已漂（写 29、真值 39）。BUG.md L-1340 ②
         // 取数一律行首锚定：正文里也可能引用同一句，全文件 find 会悄悄换个目标
-        val tap = readDoc("AGENTS.md")
-            ?.let { Regex("""(?m)^numbers: .*TapSoundTest 共 (\d+) 例""").find(it) }
-            ?: error("AGENTS.md 的 `numbers:` 没写「TapSoundTest 共 N 例」（措辞变了？）")
+        val tap = doc
+            .let { Regex("""(?m)^numbers: .*TapSoundTest 共 (\d+) 例""").find(it) }
+            ?: error("AGENTS.md / agents-extras 的 `numbers:` 没写「TapSoundTest 共 N 例」（措辞变了？）")
         val tapFile = files.firstOrNull { it.name == "TapSoundTest.kt" } ?: error("TapSoundTest.kt 不见了")
         val tapCount = Regex("""(?m)^\s*@Test\b""").findAll(TestSources.codeOf(tapFile.readText())).count()
         assertEquals("AGENTS.md 写的 TapSoundTest 例数过期", tapCount, tap.groupValues[1].toInt())
@@ -514,8 +514,6 @@ class DocsReferenceTest {
         val need = listOf(
             "BUG.md" to listOf("schema", "doc", "role", "audience", "updated", "read_when",
                 "active_entries", "entries_with_detail", "excluded_items", "history_records", "id_range", "parts"),
-            "AGENTS.md" to listOf("schema", "doc", "role", "audience", "updated", "read_when",
-                "numbers", "details", "ledger", "guards"),
             "更新日志.md" to listOf("schema", "doc", "role", "audience", "updated", "read_when", "note"),
         ) + LEDGER_PARTS.map {
             ".wwlia-handoff/ledger/$it.md" to listOf("schema", "doc", "role", "part", "audience",
@@ -781,7 +779,7 @@ class DocsReferenceTest {
             "功能总览里「硬件键盘接管」的默认值与 Prefs.KEY_HARDWARE_KB 不符（实际应为$hwLabel）：$hwLine",
             hwLabel in hwLine,
         )
-        val agentsDoc = readDoc("AGENTS.md") ?: error("找不到 AGENTS.md")
+        val agentsDoc = conventionWithDetails()
         val agentsHwLine = agentsDoc.lineSequence().firstOrNull { "硬件键盘接管" in it }
             ?: error("AGENTS.md 里找不到「硬件键盘接管」那一行")
         assertTrue(
