@@ -543,6 +543,13 @@ internal object LocalAsrManager {
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val reqUrl = chain.request().url.toString()
+                validateDownloadUrl(reqUrl).getOrElse {
+                    throw IOException(it.message ?: "下载地址不受支持")
+                }
+                chain.proceed(chain.request())
+            }
             .build()
     }
 

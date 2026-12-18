@@ -9730,6 +9730,12 @@ class RecentFixesRegressionTest {
             assertTrue("删除模型必须走后台任务避免主线程阻塞 installLock", "runLocalBackgroundTask(" in blockAfter(activity, "private fun confirmDeleteCurrentLocalModel()"))
             val fetch = TestSources.window(mgr, "private fun fetchToPart(", "private fun sha256OfCancellable")
             assertBefore(fetch, "text/", "if (done > 0) part.delete()", "200 响应必须先检异常错误页再删旧 .part")
+            assertTrue("下载客户端须在重定向每一跳校验 URL 安全策略", "addNetworkInterceptor" in mgr && "validateDownloadUrl(reqUrl)" in mgr)
+            assertTrue("配置变更重建不得中止在途离线模型下载", "!isChangingConfigurations" in blockAfter(activity, "override fun onDestroy()"))
+            val imeSrc = codeOf("JinnIme.kt")
+            assertTrue("语音关闭时不得注册默认网络监听", "if (!prefs.voiceInputEnabled) return" in blockAfter(imeSrc, "private fun registerNetwork()"))
+            val pkvSrc = codeOf("PinyinKeyboardView.kt")
+            assertTrue("切大写前须先提交未上屏拼音", "commitComposing()" in blockAfter(pkvSrc, "btnShift.setOnClickListener"))
         } finally {
             base.deleteRecursively()
         }

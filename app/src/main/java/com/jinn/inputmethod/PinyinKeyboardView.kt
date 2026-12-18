@@ -1808,12 +1808,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
             // 大写锁定切换的是「字母直通」模式，与切中英文同理：
             // 不清残留拼音的话，切回小写后按退格会先删这些看不见的拼音，
             // 而用户想删的是刚打出来的大写字母。
-            if (composing.isNotEmpty() || lastPredictions.isNotEmpty()) {
-                composing.clear()
-                t9LockedSyllables.clear()
-                t9KeySpanByCandidate = emptyMap()
-                t9PinyinByCandidate = emptyMap()
-                lastT9DisplayPinyin = ""
+            if (composing.isNotEmpty()) {
+                commitComposing()
+            }
+            if (lastPredictions.isNotEmpty()) {
                 lastPredictions = emptyList()
                 refreshCandidateBar()
             }
