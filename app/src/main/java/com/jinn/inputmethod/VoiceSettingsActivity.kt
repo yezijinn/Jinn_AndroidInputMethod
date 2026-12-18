@@ -1333,8 +1333,10 @@ class VoiceSettingsActivity : ComponentActivity() {
      */
     override fun onDestroy() {
         val hadLocalTask = localTaskRunning
-        localTaskCancelled.set(true)
-        if (hadLocalTask) LocalAsrManager.cancelActiveDownload()
+        if (!isChangingConfigurations) {
+            localTaskCancelled.set(true)
+            if (hadLocalTask) LocalAsrManager.cancelActiveDownload()
+        }
         voiceSelfTest?.cancel()
         voiceSelfTest = null
         // 页面销毁后任何排队任务都不该再碰 Prefs
