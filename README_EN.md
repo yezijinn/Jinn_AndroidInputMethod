@@ -20,7 +20,8 @@ English ｜ [中文](README.md)
 - "Traditional Chinese only" (Settings): candidates are replaced with their traditional forms on commit (爱 → 愛, 碍 → 礙), applied instantly; learning is still stored in simplified form, shared by both modes
 - Incomplete-pinyin completion (`ni m` / `nim` → 你们) and lexicon-constrained segmentation (`xuni` → `xu+ni`)
 - Candidate bar: the pinyin line sits across the top (keys pressed, or optionally the expanded pinyin, e.g. `vsgo` → `zhongguo`) with candidates below; single or double row layout (in double row the pinyin bar sits between the two rows); next-word prediction (off by default); one-tap CN/EN
-- Corner radius / gap / key height / bottom-bar height / candidate text size / candidate spacing / transparency in Settings → Keyboard appearance (0~48dp / 0~16dp / 40~90dp / 30~99dp / 14~42sp / 5~55dp / 0~100%), applied instantly while dragging; the whole candidate bar grows or shrinks with the text size
+- Corner radius / gap / key height / bottom-bar height / bottom spacer / candidate text size / candidate spacing / transparency in Settings → Keyboard appearance (0~48dp / 0~16dp / 40~90dp / 30~99dp / 0~50dp / 14~42sp / 5~55dp / 0~100%), applied instantly while dragging; includes sink-to-bottom and even symbol grid (3×8 / 4×5 variables) toggles; the whole candidate bar grows or shrinks with the text size
+- Hardware keyboard takeover (on by default): external/Bluetooth/cast keyboards type pinyin directly (`1..0` pick candidate, `-` / `=` page, `Shift+Space` toggle CN/EN, pass-through when idle)
 - 32 keyboard skins (original dark / original light + 30 colour schemes; 16 light, 16 dark) — colours and texture only, drawn entirely in code, independent of the three sliders
 - Light/dark switching: follow system / light / dark / scheduled; each of the two slots keeps its own chosen skin, and the keyboard skin follows the switch
 - Fuzzy pinyin (off by default): 11 optional accent equivalence groups (zh⇄z, n⇄l, en⇄eng, …); when a sound misses, its alternative readings are added as extra candidates (precise candidates stay untouched and in their original order)
@@ -61,14 +62,14 @@ English ｜ [中文](README.md)
 **Voice dictation** (optional: on-device offline / self-hosted / 7 cloud backends)
 - 9 backends in Settings → Voice to text: on-device offline (Sherpa-ONNX, no network/key needed, on-demand engine & model download/import with live progress), self-hosted CapsWriter, Xunfei, Aliyun Bailian, Tencent, Baidu, OpenAI-compatible, Azure and Deepgram (credentials encrypted, screenshot-blocked)
 - Slow or blocked offline downloads: each preset tries the gh-proxy.com and ghproxy.net mirrors before the GitHub URL (with SHA-256 verification); you can also download an archive yourself and use "Import model", or point to a private-LAN `http://192.168.x.x/…` URL
-- Hold space or mic to speak, release to transcribe, swipe up to cancel; includes 3s voice self-test and local VAD silence detection
+- Hold the candidate-bar "Speak" key or mic to speak (tap to toggle continuous recording), release/tap to transcribe, swipe up to cancel; includes 3s voice self-test and local VAD silence detection
 
 ## Architecture
 
 ```
-【On-device · no server】pinyin keyboard / clipboard panel / dictionary engine ← IME service JinnIme
-【Optional · server】Mic → MicRecorder (16kHz PCM16) → AsrClient (WebSocket)
-                            → CapsWriter Offline on your NAS → cumulative text (overwrite-displayed)
+【On-device · no server】pinyin keyboard / clipboard panel / dictionary engine / offline ASR (Sherpa-ONNX) ← JinnIme
+【Optional · 9 voice backends】Mic → MicRecorder (16kHz PCM16) → AsrClient / LocalAsrClient
+                                → Offline Sherpa-ONNX / Self-hosted CapsWriter / 7 cloud providers → text
 ```
 
 | Module | Responsibility |

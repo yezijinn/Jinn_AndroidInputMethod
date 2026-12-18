@@ -3,7 +3,7 @@ schema: agents-conventions/1
 doc: 项目约定（精灵输入法 · Android IME）
 role: conventions
 audience: maintainer
-updated: 2026-12-16
+updated: 2026-12-18
 read_when: 开工前（先读 .wwlia-handoff 里时间戳最大的交接包，再读本文件「硬约束」）
 numbers: 测试 **145 类 / 2228 例**（复算 2026-12-17，真值以源码 `@Test` 数为准；TapSoundTest 共 39 例）；简繁词级表 **9,139 条**、反查覆盖度 **1,843**（复算 2026-10-01）
 guards: ReviewFixClipboardTest（收藏淘汰按文本与图片两本账 / 图片预算只淘汰最旧图片 / 条数额度仍最旧优先）、ReviewFixImeCoreTest（敏感框复制打系统标记 / 剪贴板图片落回当前输入框）、ReviewFixKeyboardTest（双拼消费按全拼字符反推键数 / 数字行滑出不越界）、ReviewFixLedgerTest（旧明文留原位移交迁移 / 自造词表写盘用 REPLACE_EXISTING / 首行标识补回）、ReviewFixVoiceTest（讯飞 rg 闭区间 / WebSocket 对端关闭 / 批量取消不丢结果）、ClipboardLossGuardTest（不得连收藏清空 / 清空只删非收藏 / 不可读空态不可点 / 刷新起点复位 / 历史页总数先于扫描 / 无文件图片行只记录不删 / 库重建留痕 / 探针只数文本行 / 文案不承诺后续行为 / 条数额度只按非收藏 / 图片同口径 / 收藏软上限先于字节裁剪 / 重建表逐列兜 NULL / 视图重建复位载入态 / 点击防重入 finally 复位 / 重算解密在事务外、裁剪失败文案不得承诺自动重试且提示不随页面消失）、ClipboardKeyPolicyTest（建钥判据真值表 / 建钥前探测库内密文 / 探测必须在监视器之外 / 解密路径禁建钥 / 探针装在库唯一构造点 / 重算失败计数上报）、DocsReferenceTest（文档计数 / 提到的测试类 / 冷启动节 / 台账计数 / 块与索引行的编号唯一 / 分册页眉块数 / 需拍板条目必须列入待办视图 / 附录 A 去向表（形态·与在册不矛盾）/ 用户可见计数（皮肤·动作·上限·容量·页面数）/ 字表与资产条数 / 可选词库包条数 / README 体积声明 / front-matter 字段）、SimpTradWordBackTest（简繁数字）、BuildToolGatesTest（工具链纪律）、BackupRulesTest（备份/迁移排除：索引缓存 · 台账中间件 · 词库中间件 · 日志目录；反向：`dicts/` 不得被顺手排除）、PowerResidencyTest（省电链路：禁系统级唤醒入口 / 收尾撤自我续排定时器 / 兜底装载前台闸门 / 缩略图缓存的进程级让位入口 / onLowMemory 释放空闲识别连接）、ClipboardImageTest（剪贴板图片：哈希 / 预算分离 / 孤儿 GC / 源码形态 / 低内存释放空闲识别连接）、ClipboardDbMigrationTest（库重建表：列清单交集 / 旧表缺列不照搬 / 分支接线）、PunctOutputPageTest（底栏标点输出页接线 / 入口按钮 / 旧页无残留 / 清单注册）、CandidateSyllablePriorityTest（候选按输入音节数分组，用户词频只在组内重排）、SelectionLedgerTest（选择台账：行格式 / 残缺行 / 同词同音合并 / 挂点）、FavoriteSymbolsTest（预置态 / 原始条目数按未过滤计数 / 导入忽略数含被滤符号）、UserPhrasesTest（自造词组：往返 / 开关 / 闸门 / 查询前注入 / 同键上限 / 简繁归一 / 密钥恢复自愈）、PlainExportTest（明文导出：产物纯文本 / 与加密包内层同源 / 文件名只差外壳后缀 / 确认词逐字）、UserDictCryptoTest（台账逐行加密 / 明文迁移 / 缺头台账只补首行 / 密钥件缺失 fail-closed / 词频整份加密 / 导出加密包往返 / 密码规则复用 / 密码不留 String 副本 / 导入流守卫）、CharPrefixCapTest（前缀联想收集端上限：截断不改变结果 / 全集远超上限 / 去重不占名额）、FloatingKeyboardTest（悬浮键盘：绑定白名单 / 几何夹取 / 竖横各一套 / 关闭态不改行为 / 四角拉伸 / 新旧几何格式）、SentenceComposerTest（词图整句：与独立参考实现逐例对拍 / 多字标记沿路径累计 / 平局取起点更靠后 / 音节判定记忆化）、PinyinKeyTest（键面绘制：无障碍朗读含绘制同源提示 / 提示拆行边界 / 双拼提示合计 ≤2 行 / 布局后按真实键宽补算字号 / 每个视觉属性 setter 必须重绘）、ClipboardRestoreBatchTest（备份导入批量写入：按块事务 / 加密在锁外 / 备忘批末一次 / 分账不变式）、ClipboardImportBatchTest（文件导入块事务：攒块边界 / 中止尾巴照写 / 分账不漏 / 与单条入口同一实现）、VoiceSettingsPageTest（语音转为文字页：服务商目录链接与分类自洽 / 主页无语音控件只剩入口 / 新页控件齐全 / 清单注册与跳转 / 新文案不进 strings.xml 且链接失败有兜底 / 目录按分类折叠且默认只展开国内云 / 折叠状态随重建保持 / 脏状态与未保存退出确认 / 保存防连点 / 识别后端切换与凭据必填 / 凭据页防截屏 / 凭据可切换显示 / 总开关标题逐字与语音测试卡接线 / 凭据掩码不被写回且聚焦才揭示真值且不被密码转换盖掉 / 凭据解不开要在页面上如实说清）、LocalCredentialCipherTest（凭据软件密钥兜底：往返 / 同一密钥件可反复解密 / v2 前缀识别 / 缺密钥件与篡改都不重建 / 损坏密钥件自愈重建 / 读路径不删密钥件 / 密钥件四态含暂时读不出）、CredentialMaskTest（掩码：前三位 + 固定八点不泄露长度 / 掩码形态识别不误伤真值）、VoiceSelfTestTest（语音测试：结论三态 / 总开关关闭时注明 / 前置校验点名缺件与地址非法 / 链路中途结束点名原因 / 整体超时兜底 / 定稿后迟到回调不改写结论 / 麦克风失败保留真因）、OpenAiAsrClientTest（OpenAI 兼容转写客户端：WAV 头逐字段 / multipart 字段与文件名 / 地址策略四类 / 响应解析 / 错误分支带状态码 / 工厂分发 / Key 掩码不写回）、TencentAsrClientTest（腾讯云一句话识别：TC3 签名固定输入可复算 / UTC 日期不随本地时区漂移 / DataLen 为原始字节数 / 请求头动作与版本 / 回包 Error 原样带出 / 前置校验 / 工厂与备份白名单 / 掩码不写回）、AzureAsrClientTest（Azure 短音频识别：端点去尾斜杠与语言转义 / 地址策略复用 / 请求头与裸音频体 / 状态分流给可读原因 / 前置校验 / 工厂六分支 / 备份白名单 / 掩码不写回）、BaiduAsrClientTest（百度短语音：token 换取与缓存 / 请求体字段 / err_no 映射）、DeepgramAsrClientTest（Deepgram：端点与鉴权头 / 查询参数 / transcript 取法）、SpeechClientLifecycleTest（语音后端跨实现契约：收尾之后再取消仍要关采纳闸门 / 讯飞与阿里的建连拆连互斥 / 讯飞握手 401·403·404 归因 / 会话切换不丢在途结果的归属快照 / 兜底超时按 isOnline 分开作废 / 百度换凭据作废 token 缓存 / 失败文案刮掉凭据 / 状态条出口必刮凭据 / 异常兜底先刮再截 / 批量基类缓冲有上限 / 断连两路也要撤空闲关闭兜底 / 空闲关闭不得抹掉失败结论（自建 · 批量）/ 握手被明确拒绝不再自动重连）、XfIatClientTest（讯飞听写客户端接线：未就绪返回 null 并建连 / 一次会话一条连接且结果送达断旧连并预连下一条 / 收尾先冲余量再发末帧且取消同路 / code≠0 落状态条与空闲关闭 / 凭据不进日志且 URL 不整条落盘 / 后端选择与 58s 只作用于讯飞且 HOLD 也收尾 / 待发缓冲按帧切不丢字节）、AliAsrClientTest（阿里百炼实时识别：run-task / finish-task 帧字段 / 定句追加非定句覆盖 / heartbeat 过滤 / task-failed 取错误码 / 地址策略只放行 wss 与本机 ws / 3200 字节帧不丢字节 / 一条连接只跑一个任务且取消也等 task-finished / 四家后端各有一支主界面标签 / 工厂分发与备份白名单）、XfIatProtocolTest（讯飞听写协议层：签名 URL 可按文档公式复算且 query 顺序固定 / GMT 日期不随时区漂移 / 首中末帧字段齐全 / 回包 base64 与 ws 拼接解析 / 文本累积 apd·rpl·rg 越界·空结果 / 真实 16 帧会话逐步等同整句 / rg 为 1 基闭区间 / 末帧空文本不清空 / vgap 第二句不抹掉第一句 / float32→PCM16 边界与饱和钳位）、GalleryInsertTest（图库空态也必须露出重绑入口）、ClipboardSearchTest（搜索扫描上限只数文本行 / 空形态查询不走扫描（面板·历史页） / 历史页无匹配空态与面板同源 / 搜索词截到 256 字符）、RecentFixesRegressionTest（符号分组标签自报名字与选中态 / 凭据迁移不删盘上明文 / 提示词红字随编辑与预设重算 / 导入两文件各自校验落盘 / 隐藏方向面板早退也回传 / 多选按钮显示已选条数 / 收藏写库在途拦住连点 / 到末尾截断留 W / 导入成功分支必须同步四个即时生效入口 / 说话键短按切连续录音模式 / 硬件 BACK 图库·总闸 / 候选条主题同步 / 投屏注入键虚拟硬件会话：字母激活、GONE 隐藏态与 insets、空闲恢复软键盘、生命周期复位 / 口令直通与学习抑制分别维护 / 候选条避让系统导航栏（三键导航抬升 / 可触区扣除））、NavInsetsMathTest（负数归一 / 透明区判据 / 四边 padding 叠加）、OptionalDictJunkTest（残留临时件保护窗 / 正在写的固定名临时件豁免）、SettingsSavePolicyTest（导入在途离页撤任务 / 翻译页回填抑制空跑）、ExplicitSaveTest（导入在途显式保存拦住 / 两页文案一致）、SourceEncodingTest（主源码与资源不得残留替换字符）、UpdateCheckerTest（截断读取判据 / 截断即作废本源）、AsrClientLogTest（建连日志脱敏：查询串与 userinfo 截掉）、T9SideSymbolsTest（9 键拼音左右 9 槽符号归一与限长）、HardwareKeyboardRoutingTest（硬件键映射：数字 1..0 选候选 / 按键配对重叠与生命周期 / `-` `=` 翻页方向 / Unicode 取字母 / 非拉丁不吞）、HardwareInputCoreTest（硬件输入内核：字母进串才显候选 / 数字选词 1 与 0 / 退格删空发 DEL / 翻页纯逻辑 / 空格取首候选 / 回车原样上屏 / 标点引号交替 / 英文大写 / 双拼 / 无拼音不出预测候选 / 文本直出结算首候选 / 标点清残余拼音 / 越界候选不污染串 / 免学习不阻断选词上屏但不写用户词频）
@@ -38,12 +38,10 @@ ledger: BUG.md（台账入口）+ .wwlia-handoff/ledger/（详情六册）
 `CustomDicts` 归一后**原子写** `filesDir/dicts/custom_user.txt.xz`（与可选包同装载通道）；硬闸 8MB / 5 万条 / 单键 100 词 /
 键长 255B，**词组不受字表限制**、单字按「加更多生僻字」档位放行。逐条说明见 `.wwlia-handoff/memory/agents-extras-2.md`。
 
-可选的**语音听写**（作者自用，非通用功能）：麦克风音频经 WebSocket 上传到自建家用 NAS 上的 CapsWriter Offline
-（`ws://<host>:6016`，子协议 `binary`）完成识别，本机不含识别数据、需用户自行部署服务端；源码在本地
-`docs/CapsWriter-Offline-master/`（不入库，协议对齐其 `core/protocol.py`）。**设置入口是设置页 →「语音转为文字」
-子页（`VoiceSettingsActivity`）**：总开关 / 授权麦克风 / 地址端口 / 语言与默认键盘样式 / 提示词 / 两个识别开关
-都在那里，设置页只剩一个入口按钮 + 一行状态（2026-11-01 搬出）；该页另附常见在线服务商的官方文档目录
-（`VoiceProviders`，本输入法**只内置** CapsWriter 协议）。
+可选的**语音听写**：共 **9 路后端** —— 本地离线 Sherpa-ONNX（按需下载/导入模型，免网络免密钥）、自建 CapsWriter Offline
+（`ws://<host>:6016`）、以及讯飞 / 阿里百炼 / 腾讯 / 百度 / OpenAI 兼容 / Azure / Deepgram 七家在线服务。
+**设置入口是设置页 →「语音转为文字」子页（`VoiceSettingsActivity`）**：总开关 / 授权麦克风 / 后端切换与凭据 / 离线模型管理 /
+3 秒语音自测都在那里，设置页只剩入口与状态。
 
 可选的**在线翻译**（BYOK 自带凭据；服务方：阿里云 / Azure / 百度 / 百度大模型 / DeepL / OpenAI 兼容）：候选栏功能面板
 第 6 键（关掉即不出现）。**选中文字就翻选中的那段、原地替换选区；没选中才按「翻译原文范围」取原文，译文追加在下一行、
@@ -130,14 +128,14 @@ Shift+Space 在会话内切换硬件中 / 英（覆盖态不写偏好，会话�
 | `app/src/main/assets/` | 随包资产：词库索引、字表、简繁表、音节表（全部由 `tools/dict_builder/` 生成，**别手改**） |
 | `app/src/test/java/com/jinn/inputmethod/` | 单元测试（守卫主战场；`DocsReferenceTest` 专盯文档与源码的一致性） |
 | `tools/dict_builder/` | 词库与映射生成脚本（改生成逻辑前先读「词库来源与生成」一节） |
-| `.github/` | 在线构建通道：`workflows/build-apk.yml`（网页一键编译 / 可选发版，**Gitee 先发、GitHub 后同步**）+ `scripts/sync_gitee.py`（Gitee Release 同步；本地 `tools/release_dual.py` 复用同一份） |
+| `.github/` | 在线构建通道：`workflows/build-apk.yml`（网页一键编译 / 可选发版，**Gitee 先发、GitHub 后同步**）+ `.github/scripts/sync_gitee.py`（Gitee Release 同步；本地 `tools/release_dual.py` 复用同一份） |
 | 仓库里被忽略的数据目录 | 会话记录 / 记忆 / 真机截图 —— **是数据不是缓存**，清理由用户决定 |
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
-| 语言 / 构建 | Kotlin（官方风格）；AGP 8.5.2 + Kotlin 1.9.24，Gradle Wrapper 8.9 |
+| 语言 / 构建 | Kotlin（官方风格）；AGP 8.7.3 + Kotlin 1.9.24，Gradle Wrapper 8.9 |
 | JDK / SDK | JDK 17（compileOptions 与 jvmTarget 均 17）；compileSdk 34 / minSdk 26 / targetSdk 34 |
 | 依赖 | 仅 core-ktx、activity-ktx、okhttp 4.12、xz（词库解压）、junit+org.json（测试） |
 
@@ -231,12 +229,13 @@ Shift+Space 在会话内切换硬件中 / 英（覆盖态不写偏好，会话�
   Cookie，且它惰性加载）—— 真机实测「检查更新」正常，**别随手加回**
 - 本机 SDK：`(Android SDK)`（`local.properties` 已写 `sdk.dir`），JDK 17 在 PATH
 
-## 键盘外观参数（设置页 →「键盘按钮调整」`KeyAppearanceActivity`）
+## 键盘外观参数（设置页 →「键盘外观自选」`KeyAppearanceActivity`）
 
-- 定义域 **0~48dp / 0~16dp / 40~90dp / 40~84dp / 14~42sp / 5~55dp / 0~100%**；真值只写在
-  `KeyAppearance.kt` / `CandidateText.kt` / `KeyTransparency.kt`。本页共**九组**控件：七个滑杆
-  （圆角 / 间隙 / 键高 / 底栏高度 / 字距 / 面透明度 / 候选字号）+ 拼音字号（0 = 自动派生）+ 拼音占高，
-  另有「输入与显示」七项开关（候选行数 / 内显韵母 / 双拼全音 / 明暗与定时 / 大写键不锁定 / 小写长按变大 / 数字行）。
+- 定义域 **0~48dp / 0~16dp / 40~90dp / 30~99dp / 0~50dp / 14~42sp / 5~55dp / 0~100%**；真值只写在
+  `KeyAppearance.kt` / `CandidateText.kt` / `KeyTransparency.kt`。本页含 **10 个滑杆**
+  （圆角 / 间隙 / 键高 / 底栏高度 / 增高鞋垫 / 字距 / 候选字号 / 拼音字号 / 拼音占高 / 面透明度）、
+  **功能面板按钮 5 项显隐开关**（方向 / 全选 / 复制 / 粘贴 / 收起），以及「输入与显示」开关
+  （候选行数 / 键盘内显韵母 / 双拼全音 / 符号面板均分 / 面板下沉置底 / 小写长按变大 / 大写键不锁定 / 数字行 / 界面明暗）。
 - **候选字号是栏高的自变量**（行高 = 字号 × 1.4、拼音条 = 拼音字号 × 1.3，栏高与复用块最小高一起跟随）：
   渲染侧**不许写死** 20sp / 28dp；26 键走 `PinyinKey.setKeyAppearance` 自绘，任一处置写死圆角 / 间距都会让同行错位。
 - **固定数字行**（默认关）：`Prefs.numberRowEnabled` 控制显隐，键面文本取 `NumberRowLabels`（恒 10 槽），
