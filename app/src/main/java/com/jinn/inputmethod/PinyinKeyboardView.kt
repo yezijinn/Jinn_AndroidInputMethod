@@ -2441,7 +2441,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 图标键：回车 / 删除（布局里是 ImageButton，字段声明为 View，故用 as?）；
         // 大写键单独处理 —— 锁定态底色会换成强调色，图标色需随之切换（见 [refreshShiftTint]）
         for (v in listOf(btnEnter, btnBackspace)) {
-            (v as? ImageButton)?.imageTintList = ColorStateList.valueOf(glyph)
+            val tint = if (v === btnEnter && skin.id == KeyboardSkins.SONGYAN_ID) {
+                KeyboardSkins.accentOnColor(skinToken(skin.accent, R.color.accent))
+            } else {
+                glyph
+            }
+            (v as? ImageButton)?.imageTintList = ColorStateList.valueOf(tint)
         }
         refreshShiftTint()
         // 底部次级功能键（符号 / 数字 / 逗号 / 句号 / 中英）：面随皮肤变深 / 变浅（见
@@ -2599,7 +2604,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
         functionBgAlpha = keyFaceAlpha
         val keyFill = KeyTransparency.withAlpha(skinToken(skin.functionFill, R.color.key_bg), keyFaceAlpha)
         btnSpace.background = buildKeyBackground(keyFill, dpFloat(KEY_BG_CORNER_DP))
-        btnEnter.background = buildKeyBackground(keyFill, dpFloat(KEY_BG_CORNER_DP))
+        val enterFill = if (skin.id == KeyboardSkins.SONGYAN_ID) {
+            KeyTransparency.withAlpha(skinToken(skin.accent, R.color.accent), keyFaceAlpha)
+        } else {
+            keyFill
+        }
+        btnEnter.background = buildKeyBackground(enterFill, dpFloat(KEY_BG_CORNER_DP))
         // 次级功能键（符号 / 数字 / 逗号 / 句号 / 中英）的「面」：默认皮肤回落 btn_secondary_bg
         // （历史观感），其余皮肤用功能面色 —— 磨砂等深色皮肤下若仍是白底，与周围深色键面形成刺眼对比
         val fill = KeyTransparency.withAlpha(
@@ -3728,7 +3738,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 下一次同内容刷新因此仍能命中、不整棵重建。
         val appearanceKey = rows * 7L + spacingHalfPx * 13 +
             (colorToken?.hashCode()?.toLong() ?: 0L) + colorRes + sizeSp.toInt() * 17 +
-            fontScaleToken * 23
+            fontScaleToken * 23 + skin.id.hashCode().toLong() * 29
         candidateRenderArgs = CandidateRenderArgs(
             items, rows, rowHeightPx, colorToken, colorRes, sizeSp, spacingHalfPx, appearanceKey, onClick,
         )
@@ -3768,20 +3778,27 @@ class PinyinKeyboardView @JvmOverloads constructor(
             for (text in shown) {
                 viewCandidateList.addView(build(text), itemLp)
             }
+            if (shown.isNotEmpty()) {
+                (viewCandidateList.getChildAt(0) as? TextView)?.let { applyFirstCandidatePill(it, rowHeightPx) }
+            }
             return
         }
         // 行高与候选栏高度同源（[applyCandidateRows] 已按同一密度/字号算过），两排各贴上下边、
         // 中缝恰好 = 拼音条高；这里直接用本帧传进来的值，不重复计算
         val rowHeight = rowHeightPx
-        for ((top, bottom) in CandidateRows.columnsOf(shown)) {
+        for ((colIdx, colPair) in CandidateRows.columnsOf(shown).withIndex()) {
+            val (top, bottom) = colPair
             // 列用 FrameLayout + gravity 定位置，添加顺序因此可以先「下排」后「上排」：
             // 无障碍遍历默认按视图树顺序，这样 TalkBack 的朗读 / 焦点顺序是 1、2、3、4…，
             // 与语义一致（第 1 个候选在下排首列，空格取的就是它）；视觉位置由 gravity 决定，
             // 不随添加顺序变化。原先用垂直 LinearLayout 只能先加上排，顺序成了 2、1、4、3…。
             val column = FrameLayout(context)
             // 下排（第 1/3/5… 个候选）：列宽取上下两条的较宽者，列内水平居中 ⇒ 相邻序号的候选中线对齐
+            val bottomView = build(bottom).also {
+                if (colIdx == 0) applyFirstCandidatePill(it, rowHeight)
+            }
             column.addView(
-                build(bottom),
+                bottomView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, rowHeight,
                     android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM),
@@ -3844,6 +3861,22 @@ class PinyinKeyboardView @JvmOverloads constructor(
             KeyFeedback.fire(TapSound.G_TEXT)
             onClick(text)
         }
+    }
+
+    /** 松烟皮肤专用：给首个候选词叠加柔和的琥珀胶囊底（不改变行高与单行几何） */
+    private fun applyFirstCandidatePill(tv: TextView, rowHeightPx: Int) {
+        if (skin.id != KeyboardSkins.SONGYAN_ID) return
+        val accent = skinToken(skin.accent, R.color.kb_candidate_sel_text)
+        tv.setTextColor(accent)
+        val radius = (rowHeightPx * 0.28f).coerceAtLeast(dpFloat(8f))
+        val pill = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(KeyboardSkins.withAlpha(accent, 0.16f))
+        }
+        val vInset = dpFloat(4f).toInt().coerceAtMost((rowHeightPx / 5).coerceAtLeast(0))
+        val hInset = dpFloat(2f).toInt()
+        tv.background = android.graphics.drawable.InsetDrawable(pill, hInset, vInset, hInset, vInset)
     }
 
     /** 把候选容器里的子项全部回收进 [candidateViewPool]（整棵重建前调用） */

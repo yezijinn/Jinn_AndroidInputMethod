@@ -148,30 +148,46 @@ data class KeyVisual(
  */
 object KeyboardSkins {
 
-    /** 原黑：暗色档的令牌基线（全空覆盖 + 固定暗色板） */
-    const val LEGACY_DARK_ID = "legacy_dark"
+    /** 暗色档首位兼出厂预设：松烟（松烟墨韵） */
+    const val SONGYAN_ID = "songyan"
 
     /** 原白：亮色档的令牌基线（全空覆盖 + 固定亮色板） */
     const val LEGACY_LIGHT_ID = "legacy_light"
 
     /**
-     * 新用户两档槽位的缺省皮肤（2026-09-24 定「雪原 / 紫晶」）。
-     *
-     * 与令牌基线（[LEGACY_LIGHT] / [LEGACY_DARK]）刻意分开，两者语义不同：
-     *  - 令牌基线是「全空覆盖 + 沿用历史令牌」的兜底皮肤，也是 [byId] 对未知 / 跨档脏值的回退点；
-     *  - 这里的两个 id 只是 `Prefs.skinLightId` / `Prefs.skinDarkId` 的缺省值，
-     *    决定**从未选过皮肤**的用户看到哪两套。
-     * 两者合并会让「坏值回退」也落到雪原 / 紫晶上，并破坏清单的 id 唯一性。
+     * 新用户两档槽位的缺省皮肤：亮色雪原、暗色松烟。
      */
     const val INITIAL_LIGHT_ID = "snow"
-    const val INITIAL_DARK_ID = "amethyst"
+    const val INITIAL_DARK_ID = SONGYAN_ID
 
     /** 彩虹皮肤：HSV 饱和度与明度（固定值，保证键面文字对比度达标） */
     private const val RAINBOW_SATURATION = 0.62f
     private const val RAINBOW_VALUE = 0.96f
 
-    /** 原黑：暗色令牌基线（历史 `values-night` 观感），全空覆盖，靠 [tokenPaletteDark] 定档 */
-    val LEGACY_DARK = KeyboardSkin(id = LEGACY_DARK_ID, label = "原黑", tone = SkinTone.DARK)
+    /** 松烟：暗色档首位兼出厂预设（暖炭墨背板 + 微立体暖岩灰键帽 + 琥珀金强调） */
+    val SONGYAN = KeyboardSkin(
+        id = SONGYAN_ID,
+        label = "松烟",
+        tone = SkinTone.DARK,
+        keyFill = 0xFF282522.toInt(),
+        keyFill2 = 0xFF211F1C.toInt(),
+        gradientAngle = 90f,
+        keyPressed = 0xFF36322D.toInt(),
+        strokeWidthDp = 0.8f,
+        strokeColor = 0x1FFFFFFF.toInt(),
+        bottomThicknessDp = 1.5f,
+        bottomThicknessColor = 0xFF0D0C0B.toInt(),
+        glyph = 0xFFF2EDE4.toInt(),
+        functionGlyph = 0xFFEAE5DC.toInt(),
+        functionHint = 0xA8B5ACA0.toInt(),
+        hint = 0xB39B948A.toInt(),
+        hintRed = 0xFFE8835C.toInt(),
+        functionFill = 0xFF1C1A18.toInt(),
+        functionStroke = 0x1AFFFFFF.toInt(),
+        candidateBar = 0xFF181615.toInt(),
+        plate = 0xFF141312.toInt(),
+        accent = 0xFFD99B43.toInt(),
+    )
 
     /** 原白：亮色令牌基线（历史 `values` 观感），同上 */
     val LEGACY_LIGHT = KeyboardSkin(id = LEGACY_LIGHT_ID, label = "原白", tone = SkinTone.LIGHT)
@@ -851,18 +867,18 @@ object KeyboardSkins {
      *
      * ```
      * 亮色（16）: 原白 柠檬 奶油 雪原 樱花 蜜桃 青瓷 雾灰 · 天青 抹茶 沙丘 薄荷 藕荷 珊瑚 复古 彩虹
-     * 暗色（16）: 原黑 钛金 日落 皮革 磨砂 石墨 紫晶 海洋 · 岩浆 夜蓝 墨玉 极光 夜空 暗黑 午夜 霓虹
+     * 暗色（16）: 松烟 钛金 日落 皮革 磨砂 石墨 紫晶 海洋 · 岩浆 夜蓝 墨玉 极光 夜空 暗黑 午夜 霓虹
      * ```
      *
      * 外观页每行八个 ⇒ 每段恰两整行。新增皮肤要显式插进某一段的指定位置（顺序不再自动落位），
      * 并同步 `KeyboardSkinTest.展示顺序两段固定` 的期望值。
-     * 段内顺序由用户定、不按亮度排：令牌皮肤（原白 / 原黑）不覆盖键面色，亮度随色板漂，排不出稳定名次。
+     * 段内顺序由用户定、不按亮度排。
      * 标签一律两字（守卫见 `KeyboardSkinTest.皮肤标签一律两字`）。
      */
     val ALL: List<KeyboardSkin> = listOf(
         LEGACY_LIGHT, LEMON, CREAM, SNOW, SAKURA, PEACH, CELADON, MIST,
         SKY, MATCHA, DUNE, MINT, LILAC, CORAL, RETRO, RAINBOW,
-        LEGACY_DARK, TITANIUM, SUNSET, LEATHER, FROST, GRAPHITE, AMETHYST, OCEAN,
+        SONGYAN, TITANIUM, SUNSET, LEATHER, FROST, GRAPHITE, AMETHYST, OCEAN,
         MAGMA, NAVY, JADE, AURORA, NIGHT, DARK, MIDNIGHT, NEON,
     )
 
@@ -878,9 +894,9 @@ object KeyboardSkins {
     fun byId(id: String?, tone: SkinTone): KeyboardSkin =
         find(id)?.takeIf { it.tone == tone } ?: legacyOf(tone)
 
-    /** 该档的令牌基线皮肤 */
+    /** 该档的默认回退皮肤（亮档 → 原白，暗档 → 松烟） */
     fun legacyOf(tone: SkinTone): KeyboardSkin =
-        if (tone == SkinTone.DARK) LEGACY_DARK else LEGACY_LIGHT
+        if (tone == SkinTone.DARK) SONGYAN else LEGACY_LIGHT
 
     /**
      * 令牌皮肤该按哪一档色板解析 `R.color.*`：配色皮肤（自带色值）返回 null ——
