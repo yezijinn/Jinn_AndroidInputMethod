@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主题化单色图标（纯黑剪影，系统按 alpha 通道着色） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.84"
+        android:scaleY="0.84">
+
+        <!-- 软键轮廓 -->
+        <path
+            android:pathData="M34,21 L58,21 A15,15 0 0,1 73,36 L73,54 A15,15 0 0,1 58,69 L34,69 A15,15 0 0,1 19,54 L19,36 A15,15 0 0,1 34,21 Z"
+            android:strokeColor="#FF000000"
+            android:strokeLineJoin="round"
+            android:strokeWidth="3.2" />
+
+        <!-- 几何「中」 -->
+        <path
+            android:pathData="M35,34 L57,34 A5,5 0 0,1 62,39 L62,47 A5,5 0 0,1 57,52 L35,52 A5,5 0 0,1 30,47 L30,39 A5,5 0 0,1 35,34 Z"
+            android:strokeColor="#FF000000"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.6" />
+        <path
+            android:pathData="M46,27 L46,60"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeWidth="4.8" />
+
+        <!-- 三道声波弧 -->
+        <path
+            android:pathData="M74,30 A14,14 0 0,1 83,42"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeWidth="3" />
+        <path
+            android:pathData="M76,23 A21,21 0 0,1 89,41"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.5" />
+        <path
+            android:pathData="M78,16 A28,28 0 0,1 95,40"
+            android:strokeColor="#FF000000"
+            android:strokeLineCap="round"
+            android:strokeWidth="2" />
+
+        <!-- 26° 斜指点击手势 -->
+        <group
+            android:rotation="-26"
+            android:scaleX="0.95"
+            android:scaleY="0.95"
+            android:translateX="69"
+            android:translateY="69">
+            <path
+                android:fillColor="#FF000000"
+                android:pathData="M0,-13 C-3.2,-13 -5.5,-10.6 -5.5,-7.5 L-5.5,9.5 C-7,8.4 -9,8.2 -10.6,9.3 C-12.5,10.6 -12.8,13.4 -11.3,15.2 L-5.2,22.8 C-3.2,25.3 -0.2,26.8 3,26.8 L10.5,26.8 C15.2,26.8 19,23 19,18.3 L19,7.8 C19,5.3 17.1,3.3 14.7,3.3 C13.5,3.3 12.4,3.8 11.6,4.6 C11.1,2.7 9.4,1.3 7.3,1.3 C6.1,1.3 5,1.8 4.2,2.5 L4.2,-7.5 C4.2,-10.6 2,-13 0,-13 Z" />
+        </group>
+    </group>
+</vector>

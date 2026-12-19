@@ -1,17 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标前景：108dp 画布，安全区为中心 72dp -->
+<!-- 自适应图标前景：F1-F5 斜触三弧（108dp 画布，居中缩至 72dp 圆形安全区） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="2.6"
-        android:scaleY="2.6"
-        android:translateX="22.8"
-        android:translateY="22.8">
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.84"
+        android:scaleY="0.84">
+
+        <!-- 软键微落影 -->
         <path
-            android:fillColor="#FF4C8DFF"
-            android:pathData="M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.49 6,-3.31 6,-6.72h-1.7z" />
+            android:fillColor="#385E350B"
+            android:pathData="M34,24 L58,24 A15,15 0 0,1 73,39 L73,57 A15,15 0 0,1 58,72 L34,72 A15,15 0 0,1 19,57 L19,39 A15,15 0 0,1 34,24 Z" />
+
+        <!-- 瓷白「中」字软键 -->
+        <path
+            android:fillColor="#FFFDFBF7"
+            android:pathData="M34,21 L58,21 A15,15 0 0,1 73,36 L73,54 A15,15 0 0,1 58,69 L34,69 A15,15 0 0,1 19,54 L19,36 A15,15 0 0,1 34,21 Z" />
+
+        <!-- 定制几何「中」：外框 -->
+        <path
+            android:pathData="M35,34 L57,34 A5,5 0 0,1 62,39 L62,47 A5,5 0 0,1 57,52 L35,52 A5,5 0 0,1 30,47 L30,39 A5,5 0 0,1 35,34 Z"
+            android:strokeColor="#FF23201D"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.8" />
+
+        <!-- 定制几何「中」：竖笔 -->
+        <path
+            android:pathData="M46,27 L46,60"
+            android:strokeColor="#FF23201D"
+            android:strokeLineCap="round"
+            android:strokeWidth="5" />
+
+        <!-- 右上三道渐细声波弧 -->
+        <path
+            android:pathData="M74,30 A14,14 0 0,1 83,42"
+            android:strokeAlpha="0.95"
+            android:strokeColor="#FFFDFBF7"
+            android:strokeLineCap="round"
+            android:strokeWidth="3" />
+        <path
+            android:pathData="M76,23 A21,21 0 0,1 89,41"
+            android:strokeAlpha="0.65"
+            android:strokeColor="#FFFDFBF7"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.5" />
+        <path
+            android:pathData="M78,16 A28,28 0 0,1 95,40"
+            android:strokeAlpha="0.38"
+            android:strokeColor="#FFFDFBF7"
+            android:strokeLineCap="round"
+            android:strokeWidth="2" />
+
+        <!-- 朱砂敲击涟漪环 -->
+        <path
+            android:pathData="M62,48 A8,8 0 1,1 61.99,48 Z"
+            android:strokeAlpha="0.78"
+            android:strokeColor="#FFC84B31"
+            android:strokeWidth="2.2" />
+
+        <!-- 26° 斜指点击手势 -->
+        <group
+            android:rotation="-26"
+            android:scaleX="0.95"
+            android:scaleY="0.95"
+            android:translateX="69"
+            android:translateY="69">
+            <path
+                android:fillColor="#FF23201D"
+                android:pathData="M0,-13 C-3.2,-13 -5.5,-10.6 -5.5,-7.5 L-5.5,9.5 C-7,8.4 -9,8.2 -10.6,9.3 C-12.5,10.6 -12.8,13.4 -11.3,15.2 L-5.2,22.8 C-3.2,25.3 -0.2,26.8 3,26.8 L10.5,26.8 C15.2,26.8 19,23 19,18.3 L19,7.8 C19,5.3 17.1,3.3 14.7,3.3 C13.5,3.3 12.4,3.8 11.6,4.6 C11.1,2.7 9.4,1.3 7.3,1.3 C6.1,1.3 5,1.8 4.2,2.5 L4.2,-7.5 C4.2,-10.6 2,-13 0,-13 Z"
+                android:strokeColor="#FFFDFBF7"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="2.2" />
+        </group>
     </group>
 </vector>
