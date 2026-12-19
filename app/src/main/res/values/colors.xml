@@ -1,92 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    亮白主题色板（默认目录，跟随系统浅色时取这些值）。
+    亮白主题色板（宣纸素笺，默认目录，跟随系统浅色时取这些值）。
 
-    排序：键盘底与键面 → 拼音键盘 → 文字 → 麦克风 → 连接状态 → 强调与状态 → 设置页
-          → 键盘外观页 → 按钮与字段 → 系统栏。
-
-    注释规范：每节只写一行节名注释；补充信息只写「为什么是这个值」这类必要事实，
-    不写日期、不写改动缘由、不写历史叙事。
-
-    硬约束（全文件仅此三条）：
-      ① 暗黑主题在 values-night/colors.xml，两套**逐名对齐**：少一个名字，该令牌在暗色下
-         会静默退回亮色值（ThemeColorParityTest 机械对拍）。
-      ② 明暗**同值**是有意为之的令牌（当前只有 mic_glyph_active）：该名字在两套色板里
-         保持一致，测试白名单显式列出，不许「顺手改成不同值」。
-      ③ 颜色一律进色令牌，页面与代码里不许再写硬编码色值。
+    硬约束：
+      ① 暗黑主题在 values-night/colors.xml，两套逐名对齐（ThemeColorParityTest 机械对拍）。
+      ② 明暗同值令牌仅允许白名单项（key_appearance_fg、mic_glyph_active）。
+      ③ 参与透明度合成的色令牌必须为 6 位不透明 #RRGGBB。
 -->
 <resources>
     <!-- 键盘底与键面 -->
-    <color name="kb_bg">#EDF1F9</color>
-    <color name="kb_divider">#DCE3F0</color>
-    <color name="key_bg">#FFFFFF</color>
-    <!-- 浅色键面上的涟漪必须用黑：白色涟漪在近白键面上不可见 -->
+    <color name="kb_bg">#F2EEE4</color>
+    <color name="kb_divider">#DFD8C8</color>
+    <color name="key_bg">#FDFBF7</color>
     <color name="key_ripple">#1A000000</color>
-    <color name="surface_hi">#FFFFFF</color>
+    <color name="surface_hi">#FDFBF7</color>
 
     <!-- 拼音键盘 -->
-    <color name="kb_candidate_bg">#F7F9FD</color>
-    <color name="kb_key">#FFFFFF</color>
-    <color name="kb_key_pressed">#D9E2F2</color>
-    <color name="kb_key_text">#1A1F2B</color>
-    <color name="kb_key_hint_red">#C62828</color>
-    <color name="kb_candidate_sel_text">#2F6BE0</color>
+    <color name="kb_candidate_bg">#F8F4EC</color>
+    <color name="kb_key">#FDFBF7</color>
+    <color name="kb_key_pressed">#E5DEC9</color>
+    <color name="kb_key_text">#23201D</color>
+    <color name="kb_key_hint_red">#B83B28</color>
+    <color name="kb_candidate_sel_text">#C4492F</color>
 
     <!-- 文字 -->
-    <color name="text_primary">#1A1F2B</color>
-    <color name="text_secondary">#5A6474</color>
+    <color name="text_primary">#23201D</color>
+    <color name="text_secondary">#6B6359</color>
 
     <!-- 麦克风按钮 -->
-    <color name="mic_idle">#E3E9F5</color>
-    <color name="mic_idle_center">#CFD8EA</color>
-    <color name="mic_active">#D93036</color>
-    <color name="mic_active_center">#E5484D</color>
-    <color name="mic_ring">#D93036</color>
-    <!-- 空闲与取消预警态图标：亮色档底盘是近白的（mic_idle / mic_idle_center），
-         白图标压上去只有 1.2~1.4:1（需 ≥3:1），与同面板编辑键的做法对齐（白键面 + 深字），
-         亮色档用深色图标 -->
-    <color name="mic_glyph">#1A1F2B</color>
-    <!-- 录音态图标：底盘是红色，两档都成立（亮 4.7:1 / 暗 3.9:1）⇒ 明暗同值令牌 -->
+    <color name="mic_idle">#E9E3D5</color>
+    <color name="mic_idle_center">#DDD5C4</color>
+    <color name="mic_active">#C83E2B</color>
+    <color name="mic_active_center">#D9513E</color>
+    <color name="mic_ring">#C83E2B</color>
+    <color name="mic_glyph">#23201D</color>
     <color name="mic_glyph_active">#FFFFFF</color>
 
     <!-- 连接状态 -->
-    <color name="dot_online">#157347</color>
-    <color name="dot_connecting">#8A5200</color>
-    <color name="dot_offline">#C62828</color>
+    <color name="dot_online">#2E7D52</color>
+    <color name="dot_connecting">#9A6310</color>
+    <color name="dot_offline">#B83B28</color>
 
     <!-- 强调与状态 -->
-    <color name="accent">#2F6BE0</color>
-    <!-- 主按钮文字：亮色主题的按钮是深渐变，用白字（实测 4.88~6.11:1），暗色主题反之用深墨字 -->
+    <color name="accent">#C4492F</color>
     <color name="text_on_accent">#FFFFFF</color>
-    <color name="danger">#C62828</color>
-    <color name="ok">#157347</color>
-    <color name="warn">#8A5200</color>
-    <color name="btn_disabled">#C9D2E0</color>
+    <color name="danger">#B83B28</color>
+    <color name="ok">#2E7D52</color>
+    <color name="warn">#9A6310</color>
+    <color name="btn_disabled">#D4CCBC</color>
 
-    <!-- 设置页 -->
-    <color name="app_bg">#F5F7FB</color>
-    <color name="aurora_bg_top">#E7EDFA</color>
-    <color name="aurora_bg_mid">#F1F4FC</color>
-    <color name="aurora_bg_bottom">#FBFCFE</color>
-    <color name="card_bg">#FFFFFF</color>
-    <color name="card_stroke">#D9E1F2</color>
-    <color name="aurora_cyan">#0A7A90</color>
-    <color name="aurora_blue">#2F6BE0</color>
-    <color name="aurora_purple">#6D3FE0</color>
-    <color name="launcher_bg">#F5F7FB</color>
+    <!-- 设置页：宣纸素笺 -->
+    <color name="app_bg">#F4F0E6</color>
+    <color name="aurora_bg_top">#ECE6D8</color>
+    <color name="aurora_bg_mid">#F4F0E6</color>
+    <color name="aurora_bg_bottom">#FAF7F0</color>
+    <color name="card_bg">#FDFBF7</color>
+    <color name="card_stroke">#DFD7C8</color>
+    <color name="aurora_cyan">#B53D26</color>
+    <color name="aurora_blue">#C84B31</color>
+    <color name="aurora_purple">#D65D42</color>
+    <color name="launcher_bg">#F4F0E6</color>
 
-    <!-- 键盘外观页：压在固定背景上，背景不随主题变化，故与 values-night 写同样的值 -->
+    <!-- 键盘外观页：压在固定背景上，两档同值 -->
     <color name="key_appearance_fg">#F3F6FF</color>
 
     <!-- 按钮与字段 -->
     <color name="ripple_on_accent">#33FFFFFF</color>
     <color name="ripple_on_surface">#1A000000</color>
-    <color name="btn_secondary_bg">#FFFFFF</color>
-    <color name="field_bg">#F1F4FC</color>
-    <color name="grip">#B9C2D2</color>
+    <color name="btn_secondary_bg">#FAF7F0</color>
+    <color name="field_bg">#EFEAE0</color>
+    <color name="grip">#C4BBA9</color>
 
-    <!-- 系统栏 -->
-    <!-- 亮色下想要浅底就得同时点亮 windowLightNavigationBar，而那是 API 27+ 属性：26 上标志被忽略、
-         浅底会配浅色图标，所以这一档用深底，27+ 由 values-v27/colors.xml 覆盖成页面同色 -->
-    <color name="nav_bar">#1A1F2B</color>
+    <!-- 系统栏：API 26 深底回退，API 27+ 由 values-v27/colors.xml 覆盖成 app_bg -->
+    <color name="nav_bar">#23201D</color>
 </resources>

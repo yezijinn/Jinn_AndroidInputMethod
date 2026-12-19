@@ -75,7 +75,7 @@ internal class GalleryPanelView(context: Context) : LinearLayout(context) {
     var listener: Listener? = null
 
     /** 当前皮肤（键盘侧经 [applySkin] 推送）；面板内所有配色都由它派生 */
-    private var skin: KeyboardSkin = KeyboardSkins.LEGACY_LIGHT
+    private var skin: KeyboardSkin = KeyboardSkins.XUANZHI
 
     /** 面透明度档（键盘侧经 [applySurfaceAlpha] 推送，重建键面时要一起用） */
     private var surfaceAlpha = 1f

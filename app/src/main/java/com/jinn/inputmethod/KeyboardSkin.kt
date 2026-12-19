@@ -151,13 +151,13 @@ object KeyboardSkins {
     /** 暗色档首位兼出厂预设：松烟（松烟墨韵） */
     const val SONGYAN_ID = "songyan"
 
-    /** 原白：亮色档的令牌基线（全空覆盖 + 固定亮色板） */
-    const val LEGACY_LIGHT_ID = "legacy_light"
+    /** 亮色档首位兼出厂预设：宣纸（宣纸素笺） */
+    const val XUANZHI_ID = "xuanzhi"
 
     /**
-     * 新用户两档槽位的缺省皮肤：亮色雪原、暗色松烟。
+     * 新用户两档槽位的缺省皮肤：亮色宣纸、暗色松烟。
      */
-    const val INITIAL_LIGHT_ID = "snow"
+    const val INITIAL_LIGHT_ID = XUANZHI_ID
     const val INITIAL_DARK_ID = SONGYAN_ID
 
     /** 彩虹皮肤：HSV 饱和度与明度（固定值，保证键面文字对比度达标） */
@@ -189,8 +189,30 @@ object KeyboardSkins {
         accent = 0xFFD99B43.toInt(),
     )
 
-    /** 原白：亮色令牌基线（历史 `values` 观感），同上 */
-    val LEGACY_LIGHT = KeyboardSkin(id = LEGACY_LIGHT_ID, label = "原白", tone = SkinTone.LIGHT)
+    /** 宣纸：亮色档首位兼出厂预设（暖白宣纸底 + 瓷白微立体键帽 + 朱砂强调） */
+    val XUANZHI = KeyboardSkin(
+        id = XUANZHI_ID,
+        label = "宣纸",
+        tone = SkinTone.LIGHT,
+        keyFill = 0xFFFDFBF7.toInt(),
+        keyFill2 = 0xFFF6F1E7.toInt(),
+        gradientAngle = 90f,
+        keyPressed = 0xFFE6DEC9.toInt(),
+        strokeWidthDp = 0.8f,
+        strokeColor = 0x24000000.toInt(),
+        bottomThicknessDp = 1.5f,
+        bottomThicknessColor = 0xFFD5CCB9.toInt(),
+        glyph = 0xFF23201D.toInt(),
+        functionGlyph = 0xFF2A2622.toInt(),
+        functionHint = 0xA86B6359.toInt(),
+        hint = 0xB36B6359.toInt(),
+        hintRed = 0xFFB83B28.toInt(),
+        functionFill = 0xFFE8E1D3.toInt(),
+        functionStroke = 0x1F000000.toInt(),
+        candidateBar = 0xFFF8F4EC.toInt(),
+        plate = 0xFFF2EEE4.toInt(),
+        accent = 0xFFC84B31.toInt(),
+    )
 
     /** 磨砂：深灰蓝渐变键面 + 半透明高光描边（模拟磨砂面受光） */
     val FROST = KeyboardSkin(
@@ -876,7 +898,7 @@ object KeyboardSkins {
      * 标签一律两字（守卫见 `KeyboardSkinTest.皮肤标签一律两字`）。
      */
     val ALL: List<KeyboardSkin> = listOf(
-        LEGACY_LIGHT, LEMON, CREAM, SNOW, SAKURA, PEACH, CELADON, MIST,
+        XUANZHI, LEMON, CREAM, SNOW, SAKURA, PEACH, CELADON, MIST,
         SKY, MATCHA, DUNE, MINT, LILAC, CORAL, RETRO, RAINBOW,
         SONGYAN, TITANIUM, SUNSET, LEATHER, FROST, GRAPHITE, AMETHYST, OCEAN,
         MAGMA, NAVY, JADE, AURORA, NIGHT, DARK, MIDNIGHT, NEON,
@@ -894,9 +916,9 @@ object KeyboardSkins {
     fun byId(id: String?, tone: SkinTone): KeyboardSkin =
         find(id)?.takeIf { it.tone == tone } ?: legacyOf(tone)
 
-    /** 该档的默认回退皮肤（亮档 → 原白，暗档 → 松烟） */
+    /** 该档的默认回退皮肤（亮档 → 宣纸，暗档 → 松烟） */
     fun legacyOf(tone: SkinTone): KeyboardSkin =
-        if (tone == SkinTone.DARK) SONGYAN else LEGACY_LIGHT
+        if (tone == SkinTone.DARK) SONGYAN else XUANZHI
 
     /**
      * 令牌皮肤该按哪一档色板解析 `R.color.*`：配色皮肤（自带色值）返回 null ——
