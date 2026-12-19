@@ -322,8 +322,9 @@ class RareCharsFilterTest {
     /** 取 `const val KEY = "...：甲 乙 丙 一类..."` 里「：」与「 一类」之间的例字 */
     private fun examplesOf(src: String, key: String): List<String> {
         val line = src.lineSequence().firstOrNull { it.contains("const val $key =") } ?: return emptyList()
-        return TestSources.window(line, "：", " 一类")
-            .split(" ").filter { it.isNotBlank() }
+        val after = line.substringAfter("：", "").substringBefore("\"")
+            .substringBefore(" 一类").substringBefore(" ...")
+        return after.split(" ").filter { it.isNotBlank() && it.length == 1 }
     }
 
     /**
@@ -336,8 +337,9 @@ class RareCharsFilterTest {
     @Test
     fun 档位页写的常用字数必须等于档1资产字数() {
         val src = codeOf("RareCharsActivity.kt")
-        val m = Regex("""（([\d,]+) 字）""").find(src)
-            ?: error("TEXT_DESC 里没有「（N 字）」（文案格式变了？）")
+        val descLine = src.lineSequence().firstOrNull { it.contains("const val TEXT_DESC =") } ?: ""
+        val m = Regex("""(\d[\d,]*)\s*字""").find(descLine)
+            ?: error("TEXT_DESC 里没有「N 字」（文案格式变了？）")
         val declared = m.groupValues[1].replace(",", "").toInt()
         val actual = charsOf(asset("common_chars.txt")).size
         assertEquals("档位页写的常用字数与档 1 资产不符", actual, declared)

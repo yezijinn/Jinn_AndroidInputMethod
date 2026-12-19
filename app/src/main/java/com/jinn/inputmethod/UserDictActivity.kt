@@ -1386,8 +1386,7 @@ class UserDictActivity : ComponentActivity() {
 
         // ── 导出 / 导入的密码与加密包文案 ──
         const val TEXT_EXPORT_PWD_TITLE = "设置导出密码"
-        const val TEXT_EXPORT_PWD_DESC = "导出件是加密压缩包：整个包体加密，包内的词表是明文。" +
-            "密码只能用汉字，本机不保存，忘记后无法解开。"
+        const val TEXT_EXPORT_PWD_DESC = "加密压缩包，仅用汉字密码\n本机不保存，遗忘永久丢失"
         const val TEXT_PWD_HINT = "导出密码（4~64 个不相同的汉字）"
         const val TEXT_PWD_HINT_CONFIRM = "再输一次导出密码"
         const val TEXT_PWD_MISMATCH = "两次输入的密码不一致"
@@ -1412,9 +1411,7 @@ class UserDictActivity : ComponentActivity() {
         const val TEXT_FORMAT_TITLE = "选择导出格式"
         const val TEXT_FORMAT_ENCRYPTED = "加密包（需密码，外部不可读）"
         const val TEXT_FORMAT_PLAIN = "明文文件（任何编辑器可读）"
-        const val TEXT_FORMAT_HINT =
-            "加密包整个文件加密，只能用本 App 输入密码后导入。\n" +
-                "明文文件就是纯文本，任何编辑器、任何应用都能直接打开。"
+        const val TEXT_FORMAT_HINT = "加密包：全文件加密，仅本应用可读\n明文包：纯文本格式，任意工具可开"
 
         const val TEXT_PLAIN_WARN_TITLE = "导出明文词库"
         const val TEXT_PLAIN_WARN_BODY = """这份词库，记录你打过的汉字，涉及个人隐私，当心泄密。

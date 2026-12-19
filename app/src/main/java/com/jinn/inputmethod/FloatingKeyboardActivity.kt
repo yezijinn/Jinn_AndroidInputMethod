@@ -223,9 +223,7 @@ class FloatingKeyboardActivity : Activity() {
 
         // 页面文案来自下方 TEXT_* 常量，代码下发；strings.xml 默认不改动（与设置页 / 生僻字页同做法）
         const val TEXT_TITLE = "悬浮键盘"
-        const val TEXT_DESC = "开启后，只有下面勾选的应用弹出键盘时使用可拖动的浮层：\n" +
-            "按住顶部把手可移动，长按把手切换大小。\n" +
-            "浮层的宽高与位置竖屏、横屏各记一套。"
+        const val TEXT_DESC = "勾选应用，自动悬浮"
         const val TEXT_ENABLE = "启用悬浮键盘（默认关闭）"
         const val TEXT_CLEAR = "清空全部绑定"
         const val TEXT_EMPTY = "没有可列出的应用（应用列表查询为空）"

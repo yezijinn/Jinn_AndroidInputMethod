@@ -280,7 +280,7 @@ class GallerySettingsActivity : ComponentActivity() {
         const val TAG = "GallerySettings"
 
         const val TEXT_TITLE = "图库快贴功能"
-        const val TEXT_DESC = "图库目录:图库会读取这个位置的图片\n清除绑定:不再读取任何目录,可新增目录\n自动返回:开启时,点一张图后直接回到打字键盘"
+        const val TEXT_DESC = "绑定目录：读取图库图片\n清除绑定：解除并可重选\n自动返回：点图直回键盘"
         const val TEXT_DIR_PICK = "选择图库目录"
         const val TEXT_DIR_CHANGE = "更换图库目录"
         const val TEXT_DIR_CLEAR = "清除图库绑定"

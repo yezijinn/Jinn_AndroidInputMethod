@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -124,7 +125,10 @@ class FavoriteSymbolsActivity : Activity() {
             contentDescription = PageChrome.CLOSE_DESC
             setOnClickListener { finish() }
         }
-        findViewById<TextView>(R.id.text_favorite_desc).text = TEXT_DESC
+        findViewById<TextView>(R.id.text_favorite_desc).apply {
+            text = TEXT_DESC
+            visibility = if (TEXT_DESC.isBlank()) View.GONE else View.VISIBLE
+        }
         findViewById<Button>(R.id.btn_favorite_add).apply {
             text = TEXT_ADD
             setOnClickListener { showAddDialog() }
@@ -149,7 +153,7 @@ class FavoriteSymbolsActivity : Activity() {
         // ⚠ 标题**不在**这里：`favorite_title` 同时是 `AndroidManifest` 里本 activity 的
         //   `android:label`（任务切换器显示的名字），必须与 `app_name` / `settings_title` 一样
         //   留在 strings.xml，所以标题由布局直接引用那条 string（与设置页各入口按钮同做法）。
-        const val TEXT_DESC = "按键盘面板分区自定义符号输出，改完即时保存、返回键盘生效。"
+        const val TEXT_DESC = ""
         const val TEXT_ADD = "＋ 添加符号到符号面板「收藏」"
 
         // ── 26 键键盘 · 顶部数字行（2026-10-21 起并入本页）──
@@ -157,7 +161,7 @@ class FavoriteSymbolsActivity : Activity() {
         const val TEXT_NUMBER_ROW_SECTION = "26 键键盘 · 顶部数字行"
 
         /** 分区说明 */
-        const val TEXT_NUMBER_ROW_HINT = "仅用于 26 键顶部的数字行：点格子改输出内容（最多 4 字），留空恢复默认数字"
+        const val TEXT_NUMBER_ROW_HINT = "仅用于 26 键顶部的数字行：留空恢复默认数字"
 
         /** 单槽编辑对话框标题 */
         const val TEXT_LABEL_TITLE = "26 键数字行输出"
@@ -173,7 +177,7 @@ class FavoriteSymbolsActivity : Activity() {
 
         // ── 9 键拼音面板 · 左右符号 ──
         const val TEXT_T9_SIDE_SECTION = "9 键拼音面板 · 左右符号"
-        const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘两侧：左列 5 格、右列首位固定删除键 ⌫ + 下方 4 格；点格子改输出（最多 3 字），留空恢复默认"
+        const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘，留空恢复默认"
         const val TEXT_T9_SIDE_LEFT = "左列（5 格）"
         const val TEXT_T9_SIDE_RIGHT = "右列（首位固定 ⌫，下方 4 格可自定义）"
         const val TEXT_T9_SIDE_TITLE = "9 键符号输出"

@@ -135,7 +135,7 @@ class ClipboardDraftPolicyTest {
         )
         assertTrue(
             "提示须覆盖回锁丢弃",
-            "参数已锁定：改动先记草稿，解锁后可保存；锁定态（含回锁）返回将丢弃所有未保存改动" in s,
+            "已锁定：回退将弃草稿\\n解锁后方可保存" in s,
         )
         assertTrue("开关改动仍记草稿", "draft = draft.copy(enabled = v)" in s)
     }
