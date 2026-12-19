@@ -23,27 +23,29 @@ import java.io.File
  */
 class KeyboardSkinTest {
 
+    private val tokenLight = KeyboardSkin(id = "token_light", label = "测试", tone = SkinTone.LIGHT)
+
     private fun skin(id: String): KeyboardSkin =
         KeyboardSkins.find(id) ?: error("清单里没有皮肤 $id")
 
     @Test
     fun 令牌皮肤是全空覆盖() {
-        for (d in listOf(KeyboardSkins.LEGACY_LIGHT)) {
-            assertTrue("${d.id} 必须走历史令牌路径", d.isToken)
-            assertNull(d.keyFill)
-            assertNull(d.keyFill2)
-            assertNull(d.glyph)
-            assertNull(d.functionFill)
-            assertNull(d.candidateBar)
-            assertNull(d.plate)
-            assertNull(d.rainbowHue)
-        }
+        assertTrue("${tokenLight.id} 必须走历史令牌路径", tokenLight.isToken)
+        assertNull(tokenLight.keyFill)
+        assertNull(tokenLight.keyFill2)
+        assertNull(tokenLight.glyph)
+        assertNull(tokenLight.functionFill)
+        assertNull(tokenLight.candidateBar)
+        assertNull(tokenLight.plate)
+        assertNull(tokenLight.rainbowHue)
+        assertFalse("宣纸为真实配色皮肤", KeyboardSkins.XUANZHI.isToken)
         assertFalse("松烟为真实配色皮肤", KeyboardSkins.SONGYAN.isToken)
     }
 
     @Test
     fun 令牌皮肤按档位吃色板() {
-        assertEquals("原白固定亮色板", false, KeyboardSkins.tokenPaletteDark(KeyboardSkins.LEGACY_LIGHT))
+        assertEquals("令牌亮皮肤固定亮色板", false, KeyboardSkins.tokenPaletteDark(tokenLight))
+        assertNull("宣纸自带色值，与色板无关", KeyboardSkins.tokenPaletteDark(KeyboardSkins.XUANZHI))
         assertNull("松烟自带色值，与色板无关", KeyboardSkins.tokenPaletteDark(KeyboardSkins.SONGYAN))
         for (s in KeyboardSkins.ALL) {
             if (s.isToken) continue
@@ -56,15 +58,16 @@ class KeyboardSkinTest {
 
     @Test
     fun byId_未知空值与跨档脏值回退本档基线() {
-        assertEquals(KeyboardSkins.LEGACY_LIGHT_ID, KeyboardSkins.byId(null, SkinTone.LIGHT).id)
+        assertEquals(KeyboardSkins.XUANZHI_ID, KeyboardSkins.byId(null, SkinTone.LIGHT).id)
+        assertEquals(KeyboardSkins.XUANZHI_ID, KeyboardSkins.byId("legacy_light", SkinTone.LIGHT).id)
         assertEquals(KeyboardSkins.SONGYAN_ID, KeyboardSkins.byId("", SkinTone.DARK).id)
         assertEquals(KeyboardSkins.SONGYAN_ID, KeyboardSkins.byId("legacy_dark", SkinTone.DARK).id)
         assertEquals(
-            KeyboardSkins.LEGACY_LIGHT_ID,
+            KeyboardSkins.XUANZHI_ID,
             KeyboardSkins.byId("no_such_skin", SkinTone.LIGHT).id,
         )
-        // 跨档脏值（备份可被外部构造）：暗色皮肤塞进亮色槽 → 回退原白，否则浅色页面配深色键盘
-        assertEquals(KeyboardSkins.LEGACY_LIGHT_ID, KeyboardSkins.byId("midnight", SkinTone.LIGHT).id)
+        // 跨档脏值（备份可被外部构造）：暗色皮肤塞进亮色槽 → 回退宣纸，否则浅色页面配深色键盘
+        assertEquals(KeyboardSkins.XUANZHI_ID, KeyboardSkins.byId("midnight", SkinTone.LIGHT).id)
         assertEquals(KeyboardSkins.SONGYAN_ID, KeyboardSkins.byId("snow", SkinTone.DARK).id)
         // 同档取值必须原样返回（别把合规配置吞掉）
         for (s in KeyboardSkins.ALL) assertEquals(s.id, KeyboardSkins.byId(s.id, s.tone).id)
@@ -104,9 +107,9 @@ class KeyboardSkinTest {
     /** 分组规模：亮色 16（含原白）、暗色 16（含原黑）—— 两档数量对等，槽位才不会缺货 */
     @Test
     fun 亮色与暗色各十六套() {
-        assertEquals("亮色系应含原白在内共 16 套", 16, KeyboardSkins.ALL.count { it.tone == SkinTone.LIGHT })
+        assertEquals("亮色系应含宣纸在内共 16 套", 16, KeyboardSkins.ALL.count { it.tone == SkinTone.LIGHT })
         assertEquals("暗色系应含松烟在内共 16 套", 16, KeyboardSkins.ALL.count { it.tone == SkinTone.DARK })
-        assertEquals(KeyboardSkins.LEGACY_LIGHT_ID, KeyboardSkins.legacyOf(SkinTone.LIGHT).id)
+        assertEquals(KeyboardSkins.XUANZHI_ID, KeyboardSkins.legacyOf(SkinTone.LIGHT).id)
         assertEquals(KeyboardSkins.SONGYAN_ID, KeyboardSkins.legacyOf(SkinTone.DARK).id)
     }
 
@@ -224,14 +227,14 @@ class KeyboardSkinTest {
         assertEquals(KeyboardSkins.keyFill(frost, 0, 0), KeyboardSkins.keyFill(frost, 25, 0))
         assertNotEquals(
             "磨砂键面必须与令牌皮肤不同",
-            KeyboardSkins.keyFill(KeyboardSkins.LEGACY_LIGHT, 0, 0x123456),
+            KeyboardSkins.keyFill(tokenLight, 0, 0x123456),
             KeyboardSkins.keyFill(frost, 0, 0x123456),
         )
     }
 
     @Test
     fun 未给次色时键面退化为纯色() {
-        val plain = KeyboardSkins.LEGACY_LIGHT.copy(
+        val plain = tokenLight.copy(
             id = "plain",
             label = "纯色",
             keyFill = 0xFF112233.toInt(),
@@ -247,7 +250,7 @@ class KeyboardSkinTest {
 
     @Test
     fun 按压色未覆盖时由首色压暗() {
-        val plain = KeyboardSkins.LEGACY_LIGHT.copy(
+        val plain = tokenLight.copy(
             id = "x",
             label = "x",
             keyFill = 0xFF808080.toInt(),
@@ -275,7 +278,7 @@ class KeyboardSkinTest {
         assertEquals("彩虹按压态 = 首色压暗", KeyboardSkins.keyPressed(rainbow, rv.face), rv.pressed)
         // 令牌皮肤：同样无 keyFill / 无 keyPressed，但必须沿用历史令牌色（与上方互补，防判据写反）
         val dv = KeyboardSkins.visualFor(
-            KeyboardSkins.LEGACY_LIGHT, 0, 1f, 2.75f, 0xFFEFF1F5.toInt(), fallbackPressed,
+            tokenLight, 0, 1f, 2.75f, 0xFFEFF1F5.toInt(), fallbackPressed,
             0xFF1A1F2B.toInt(), 0xFF5A6474.toInt(), 0xFFC62828.toInt(),
         )
         assertEquals("令牌皮肤沿用令牌按压色", fallbackPressed, dv.pressed)
@@ -320,7 +323,7 @@ class KeyboardSkinTest {
         val glyph = 0xFFE6E9F0.toInt()
         val hintRed = 0xFFFF5A5F.toInt()
         val v = KeyboardSkins.visualFor(
-            KeyboardSkins.LEGACY_LIGHT, 3, 0.6f, 2.75f,
+            tokenLight, 3, 0.6f, 2.75f,
             face, pressed, glyph, KeyboardSkins.withAlpha(glyph, 160f / 255f), hintRed,
         )
         assertEquals(KeyboardSkins.withAlpha(face, 0.6f), v.face)
@@ -357,8 +360,10 @@ class KeyboardSkinTest {
             assertNotNull("皮肤 ${s.id} 必须定义 functionHint（空格键小字 / 页码 / 候选提示）", s.functionHint)
             assertEquals("functionGlyph 必须不透明", 0xFF, (glyph!! ushr 24) and 0xFF)
         }
-        assertNull("令牌皮肤不得覆盖功能键文字色", KeyboardSkins.LEGACY_LIGHT.functionGlyph)
-        assertNull("令牌皮肤不得覆盖功能键次要文字色", KeyboardSkins.LEGACY_LIGHT.functionHint)
+        assertNull("令牌皮肤不得覆盖功能键文字色", tokenLight.functionGlyph)
+        assertNull("令牌皮肤不得覆盖功能键次要文字色", tokenLight.functionHint)
+        assertNotNull("宣纸皮肤必须覆盖功能键文字色", KeyboardSkins.XUANZHI.functionGlyph)
+        assertNotNull("宣纸皮肤必须覆盖功能键次要文字色", KeyboardSkins.XUANZHI.functionHint)
         assertNotNull("松烟皮肤必须覆盖功能键文字色", KeyboardSkins.SONGYAN.functionGlyph)
         assertNotNull("松烟皮肤必须覆盖功能键次要文字色", KeyboardSkins.SONGYAN.functionHint)
     }
@@ -372,18 +377,18 @@ class KeyboardSkinTest {
     @Test
     fun 展示顺序两段固定() {
         val expected = listOf(
-            // 亮色段（16）：原白 柠檬 奶油 雪原 樱花 蜜桃 青瓷 雾灰 · 天青 抹茶 沙丘 薄荷 藕荷 珊瑚 复古 彩虹
-            "原白", "柠檬", "奶油", "雪原", "樱花", "蜜桃", "青瓷", "雾灰",
+            // 亮色段（16）：宣纸 柠檬 奶油 雪原 樱花 蜜桃 青瓷 雾灰 · 天青 抹茶 沙丘 薄荷 藕荷 珊瑚 复古 彩虹
+            "宣纸", "柠檬", "奶油", "雪原", "樱花", "蜜桃", "青瓷", "雾灰",
             "天青", "抹茶", "沙丘", "薄荷", "藕荷", "珊瑚", "复古", "彩虹",
             // 暗色段（16）：松烟 钛金 日落 皮革 磨砂 石墨 紫晶 海洋 · 岩浆 夜蓝 墨玉 极光 夜空 暗黑 午夜 霓虹
             "松烟", "钛金", "日落", "皮革", "磨砂", "石墨", "紫晶", "海洋",
             "岩浆", "夜蓝", "墨玉", "极光", "夜空", "暗黑", "午夜", "霓虹",
         )
         assertEquals("展示顺序必须与指定的 32 项逐项一致", expected, KeyboardSkins.ALL.map { it.label })
-        // 两段各 16 套（每段恰两整行，每行八个）：亮色段首是原白，暗色段首是松烟
+        // 两段各 16 套（每段恰两整行，每行八个）：亮色段首是宣纸，暗色段首是松烟
         assertEquals("亮色段", 16, KeyboardSkins.ofTone(SkinTone.LIGHT).size)
         assertEquals("暗色段", 16, KeyboardSkins.ofTone(SkinTone.DARK).size)
-        assertEquals("亮色段首必须是原白", KeyboardSkins.LEGACY_LIGHT_ID, KeyboardSkins.ofTone(SkinTone.LIGHT).first().id)
+        assertEquals("亮色段首必须是宣纸", KeyboardSkins.XUANZHI_ID, KeyboardSkins.ofTone(SkinTone.LIGHT).first().id)
         assertEquals("暗色段首必须是松烟", KeyboardSkins.SONGYAN_ID, KeyboardSkins.ofTone(SkinTone.DARK).first().id)
     }
 
@@ -438,7 +443,7 @@ class KeyboardSkinTest {
             0xFF101010.toInt(), 0xFF666666.toInt(), 0xFFFF0000.toInt(),
         )
 
-        assertEquals("令牌皮肤必须沿用历史令牌按压色", fallbackPressed, visual(KeyboardSkins.LEGACY_LIGHT).pressed)
+        assertEquals("令牌皮肤必须沿用历史令牌按压色", fallbackPressed, visual(tokenLight).pressed)
 
         val rainbow = skin("rainbow")
         assertTrue("取到的应是彩虹皮肤", !rainbow.isToken && rainbow.keyPressed == null)
@@ -501,7 +506,7 @@ class KeyboardSkinTest {
      */
     @Test
     fun 旧单值皮肤迁移到双槽位() {
-        val lightBase = KeyboardSkins.LEGACY_LIGHT_ID
+        val lightBase = KeyboardSkins.XUANZHI_ID
         val darkBase = KeyboardSkins.SONGYAN_ID
         assertEquals("旧默认（跟随主题）→ 双槽令牌基线", lightBase to darkBase, KeyboardSkins.migrateLegacySkin("default"))
         assertEquals("无旧配置 → 双槽令牌基线", lightBase to darkBase, KeyboardSkins.migrateLegacySkin(null))

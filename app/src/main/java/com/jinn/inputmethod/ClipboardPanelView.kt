@@ -96,7 +96,7 @@ class ClipboardPanelView(context: Context) : LinearLayout(context) {
      *
      * 必须在 [init] 之前声明：`buildUi()` 会读它取面板配色。
      */
-    private var skin: KeyboardSkin = KeyboardSkins.LEGACY_LIGHT
+    private var skin: KeyboardSkin = KeyboardSkins.XUANZHI
 
     /** [tabButton] 创建的全部按钮（顶栏 / 操作条 / 确认条）：换皮肤时统一重设文字与面 */
     private val tabButtons = mutableListOf<TextView>()
