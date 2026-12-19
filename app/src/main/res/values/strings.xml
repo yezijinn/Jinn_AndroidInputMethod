@@ -24,7 +24,7 @@
     <string name="app_name">精灵输入法</string>
     <string name="subtype_label">精灵输入法</string>
     <string name="settings_title">精灵输入法</string>
-    <string name="settings_subtitle">26 键全拼 + 8 套双拼方案</string>
+    <string name="settings_subtitle">26 键、9键全拼 + 8 套双拼方案</string>
 
     <!-- 键盘状态条 -->
     <string name="status_online">已连接 %1$s:%2$d</string>
@@ -80,10 +80,10 @@
     <!-- 顶部四句提示 -->
     <string name="dict_manager_title">分类词库</string>
     <string name="dict_entry_button">补充短语词库</string>
-    <string name="dict_manager_hint_line1">请务必下载2级/3级词库，之后能打的词更多</string>
-    <string name="dict_manager_hint_line2">下载完成，会自动重启输入法</string>
-    <string name="dict_load_timing">息屏/收起键盘，才会完成加载</string>
-    <string name="dict_startup_instant">以后启动都是瞬间就绪 不用等待</string>
+    <string name="dict_manager_hint_line1">建议下全二三级词库</string>
+    <string name="dict_manager_hint_line2">下完自动重启输入法</string>
+    <string name="dict_load_timing">请按一次手机的锁屏</string>
+    <string name="dict_startup_instant">此后启动即刻就绪</string>
     <!-- 卡片状态与操作 -->
     <string name="dict_status_installed">已安装（%1$s）</string>
     <string name="dict_status_installed_pending">已安装（%1$s）· 待输入法加载后生效</string>
@@ -209,7 +209,7 @@
     <string name="theme_card_desc">亮色:%1$s 暗色:%2$s</string>
     <string name="theme_light_at_tpl">亮起 %1$s</string>
     <string name="theme_dark_at_tpl">暗起 %1$s</string>
-    <string name="theme_schedule_hint">定时模式：到达设定时刻自动切换，停留在本页也会准点刷新</string>
+    <string name="theme_schedule_hint">到点自动切换</string>
     <string-array name="theme_mode_entries">
         <item>跟随系统</item>
         <item>亮色</item>

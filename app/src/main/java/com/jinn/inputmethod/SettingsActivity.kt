@@ -1807,7 +1807,7 @@ class SettingsActivity : ComponentActivity() {
 
         /** 硬件键盘接管（开关标题 + 说明小字；布局不写 android:text） */
         const val TEXT_HARDWARE_KEYBOARD = "硬件键盘接管"
-        const val TEXT_HARDWARE_KEYBOARD_DESC = "外接键盘直接输入中文：字母走拼音、数字选候选；密码框与组合键直通"
+        const val TEXT_HARDWARE_KEYBOARD_DESC = "适用场景：电脑软件投屏、手机直连键盘"
 
         /**
          * 系统「显示屏幕键盘」关着时的提示（长按接管开关也会直达该设置页）。

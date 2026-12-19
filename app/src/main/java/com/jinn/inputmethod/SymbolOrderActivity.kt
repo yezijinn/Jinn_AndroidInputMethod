@@ -96,7 +96,7 @@ class SymbolOrderActivity : Activity() {
         // ⚠ 标题**不在**这里：`symbol_order_title` 同时是 `AndroidManifest` 里本 activity 的
         //   `android:label`，必须与 `app_name` / `settings_title` 一样留在 strings.xml，
         //   所以标题由布局直接引用那条 string（设置页的入口按钮也用它）。
-        const val TEXT_DESC = "改变符号面板分组的排序，收起键盘即生效；点「X」可禁用某一分组"
+        const val TEXT_DESC = "上下排顺序，点 ✕ 可禁用"
         const val TEXT_RESET = "恢复默认顺序"
 
         /** 至少保留一个可用分组时的提示（不写死「最后一个」以外的细节） */

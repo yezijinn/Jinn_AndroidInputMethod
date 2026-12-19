@@ -289,11 +289,7 @@ class TranslationSourceActivity : Activity() {
         private const val STATE_PROVIDER_TOUCHED = "provider_touched"
 
         const val TEXT_TITLE = "翻译原文范围"
-        const val TEXT_DESC = "两件事各自独立保存：①「哪些内容算原文」② 单次翻译的字节上限（超出时" +
-            "从前面开始取、舍弃后面的）。\n" +
-            "没有选中内容时按①取原文；选中了内容就翻选中的那一段、译文原地替换选区（不补换行）。" +
-            "②对**两种模式都生效**：选中内容超出上限时**拒绝翻译**（不会只替换一半，原文不动；" +
-            "缩短选择或调大上限即可）。"
+        const val TEXT_DESC = "无选区：按范围取文，下行补译\n有选区：仅译所选段，原地替换\n超上限：无选区截断，有选区拒译"
         const val TEXT_PROVIDER = "翻译服务"
         const val TEXT_SCOPE = "哪些内容算翻译原文"
         /** 可填范围用常量插值：改 [TranslationText.MAX_MAX_BYTES] 时文案自动跟随，不会脱节 */

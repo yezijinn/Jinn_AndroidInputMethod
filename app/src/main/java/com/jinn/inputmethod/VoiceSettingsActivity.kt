@@ -302,8 +302,11 @@ class VoiceSettingsActivity : ComponentActivity() {
         Diagnostics.i(TAG, "onCreate: 语音设置页启动")
 
         findViewById<TextView>(R.id.text_voice_title).text = TEXT_TITLE
-        findViewById<TextView>(R.id.text_voice_desc).text = TEXT_DESC +
-            softwareKeyHint()
+        findViewById<TextView>(R.id.text_voice_desc).apply {
+            val desc = TEXT_DESC + softwareKeyHint()
+            text = desc
+            visibility = if (desc.isBlank()) View.GONE else View.VISIBLE
+        }
         findViewById<Button>(R.id.btn_voice_close).apply {
             text = PageChrome.CLOSE
             contentDescription = PageChrome.CLOSE_DESC
@@ -2459,7 +2462,7 @@ class VoiceSettingsActivity : ComponentActivity() {
          * 与默认键盘样式都是**改动即写盘**（原设置页的即时语义，见 `onCreate` 的四个监听器），
          * 保存只对总开关 / 后端 / 地址 / 端口 / 凭据 / 语言 / 提示词有意义。文案与行为必须一致。
          */
-        const val TEXT_DESC = "改动即保存；语音用候选栏「说话」键"
+        const val TEXT_DESC = ""
 
         /** 识别方式选择（九张配置卡互斥） */
         const val TEXT_BACKEND_LABEL = "识别方式"
@@ -2474,7 +2477,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_BACKEND_DEEPGRAM = "Deepgram"
 
         /** 本地完全离线模型卡文案（文案不进 strings.xml） */
-        const val TEXT_LOCAL_DESC = "本机离线识别，无需网络与密钥"
+        const val TEXT_LOCAL_DESC = "本机离线，无需网络"
         const val TEXT_LOCAL_DL_RUNTIME = "下载引擎 (~11MB)"
         const val TEXT_LOCAL_REDL_RUNTIME = "重下引擎"
         const val TEXT_LOCAL_IMPORT_RUNTIME = "本地导入"
@@ -2488,7 +2491,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         val LOCAL_LANG_LABELS = arrayOf("语种：自动", "中文", "英语", "粤语", "日语", "韩语")
 
         /** 百度短语音识别 */
-        const val TEXT_BAIDU_DESC = "百度短语音（≤60 秒），dev_pid 默认 1537 普通话"
+        const val TEXT_BAIDU_DESC = "百度短语音识别 · ≤60 秒"
         const val TEXT_BAIDU_API_KEY = "API Key (AK)"
         const val TEXT_BAIDU_SECRET_KEY = "Secret Key (SK)"
         const val TEXT_BAIDU_DEV_PID = "dev_pid（默认 1537）"
@@ -2497,7 +2500,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_BAIDU_SHOW = "显示 Secret Key"
 
         /** Deepgram */
-        const val TEXT_DEEPGRAM_DESC = "Deepgram 转写，默认 nova-3 / zh"
+        const val TEXT_DEEPGRAM_DESC = "Deepgram 转写 · nova-3 / zh"
         const val TEXT_DEEPGRAM_API_KEY = "API Key"
         const val TEXT_DEEPGRAM_MODEL = "模型（默认 nova-3）"
         const val TEXT_DEEPGRAM_LANGUAGE = "语言（默认 zh）"
@@ -2505,7 +2508,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_DEEPGRAM_SHOW = "显示 API Key"
 
         /** 腾讯云一句话识别 */
-        const val TEXT_TENCENT_DESC = "腾讯云一句话识别（≤60 秒），默认 16k_zh"
+        const val TEXT_TENCENT_DESC = "腾讯一句话识别 · ≤60 秒"
         const val TEXT_TENCENT_SECRET_ID = "SecretId"
         const val TEXT_TENCENT_SECRET_KEY = "SecretKey"
         const val TEXT_TENCENT_ENGINE = "引擎（默认 16k_zh）"
@@ -2513,7 +2516,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_TENCENT_SHOW = "显示 SecretKey"
 
         /** Azure 短音频识别 */
-        const val TEXT_AZURE_DESC = "Azure 语音 REST，填资源 Base URL 与密钥"
+        const val TEXT_AZURE_DESC = "Azure 语音接口 · 填址与密钥"
         const val TEXT_AZURE_BASE_URL = "Base URL（https://资源名.cognitiveservices.azure.com）"
         const val TEXT_AZURE_KEY = "订阅密钥"
         const val TEXT_AZURE_LANGUAGE = "语言（默认 zh-CN）"
@@ -2521,7 +2524,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_AZURE_SHOW = "显示订阅密钥"
 
         /** 阿里云百炼 */
-        const val TEXT_ALI_DESC = "百炼实时流式（Paraformer），wss:// 端点"
+        const val TEXT_ALI_DESC = "百炼实时流式 · wss:// 端点"
         const val TEXT_ALI_WS_URL = "WS 地址（默认 dashscope）"
         const val TEXT_ALI_MODEL = "模型（默认 paraformer-realtime-v2）"
         const val TEXT_ALI_API_KEY = "API Key"
@@ -2529,7 +2532,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_ALI_SHOW = "显示 API Key"
 
         /** OpenAI 兼容 */
-        const val TEXT_OAI_DESC = "兼容 /audio/transcriptions（OpenAI / Groq / 硅基流动等）"
+        const val TEXT_OAI_DESC = "OpenAI 兼容模式"
         const val TEXT_OAI_BASE = "Base URL（例 https://api.groq.com/openai/v1）"
         const val TEXT_OAI_MODEL = "模型（默认 whisper-1）"
         const val TEXT_OAI_API_KEY = "API Key"
@@ -2537,7 +2540,7 @@ class VoiceSettingsActivity : ComponentActivity() {
         const val TEXT_OAI_SHOW = "显示 API Key"
 
         /** 讯飞听写 */
-        const val TEXT_XF_DESC = "讯飞听写 V2 凭据，仅加密保存于本机"
+        const val TEXT_XF_DESC = "讯飞听写 V2"
         const val TEXT_XF_APP_ID = "APPID"
         const val TEXT_XF_API_KEY = "APIKey"
         const val TEXT_XF_API_SECRET = "APISecret"
@@ -2569,7 +2572,7 @@ class VoiceSettingsActivity : ComponentActivity() {
          * 只负责重启输入法进程让设置生效（语音组件在 IME 进程里，不重启改了也不生效）。
          */
         const val TEXT_SAVE = "重启输入法"
-        const val TEXT_SAVE_HINT_IDLE = "改动即保存，重启输入法后生效"
+        const val TEXT_SAVE_HINT_IDLE = "改动自动保存，但生效需重启"
         const val TEXT_RESTARTING = "正在重启输入法…"
 
         /** 凭据只写进了内存（Keystore 不可用的 fail-closed 分支）：如实说，别让用户以为保存成功 */
@@ -2615,7 +2618,7 @@ class VoiceSettingsActivity : ComponentActivity() {
 
         /** 总开关卡片的标题与副标题 */
         const val TEXT_VOICE_MASTER_TITLE = "启用语音转文字"
-        const val TEXT_VOICE_MASTER_DESC = "关闭后语音功能停用"
+        const val TEXT_VOICE_MASTER_DESC = "关闭后语音停用，完全不占内存"
 
         /** 语音测试卡 */
         const val TEXT_SECTION_TEST = "语音测试"

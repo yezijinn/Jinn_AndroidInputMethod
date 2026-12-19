@@ -295,7 +295,7 @@ class VoiceSettingsPageTest {
         // 只判「常量声明在」是自证式断言（声明了没人用照样绿）：这里一律钉**下发到控件**的那一行
         for (use in listOf(
             ".text = TEXT_TITLE",
-            ".text = TEXT_DESC",
+            "TEXT_DESC + softwareKeyHint()",
             "text = TEXT_SAVE",
             "textSaveHint.text = TEXT_SAVE_HINT_IDLE",
             ".text = TEXT_SECTION_SERVER",
@@ -334,7 +334,7 @@ class VoiceSettingsPageTest {
             "文案不许说「不点保存不生效」——勾选项与默认键盘样式是改动即写",
             "不点保存不生效" in code,
         )
-        assertTrue("页面说明必须交代哪些项改动即保存", "改动即保存" in code)
+        assertTrue("页面说明必须交代哪些项改动即保存", "改动自动保存" in code)
     }
 
     @Test
@@ -958,7 +958,7 @@ class VoiceSettingsPageTest {
         // 文案必须如实：空闲提示交代「改动即保存」，未落盘提示常量在
         assertTrue(
             "空闲文案必须交代改动即保存",
-            "const val TEXT_SAVE_HINT_IDLE = \"改动即保存，重启输入法后生效\"" in code,
+            "const val TEXT_SAVE_HINT_IDLE = \"改动自动保存，但生效需重启\"" in code,
         )
         assertTrue(
             "未落盘提示常量没定义",
@@ -1078,7 +1078,7 @@ class VoiceSettingsPageTest {
             "必须读原始存储值判 v2: 前缀",
             "LocalCredentialCipher.isLocal(" in scan && "strOr(" in scan,
         )
-        assertTrue("提示必须下发到页面说明控件", "R.id.text_voice_desc).text = TEXT_DESC +" in code)
+        assertTrue("提示必须下发到页面说明控件", "R.id.text_voice_desc).apply {" in code && "TEXT_DESC + softwareKeyHint()" in code)
         assertTrue("新增中文只放 TEXT_ 常量，不进 strings.xml", "const val TEXT_CRED_SOFTWARE_KEY" in code)
         // 翻译页同样是凭据入口：同一判据、同一常量，不能只在语音页提示
         val translate = TestSources.codeSource("TranslationSettingsActivity.kt")

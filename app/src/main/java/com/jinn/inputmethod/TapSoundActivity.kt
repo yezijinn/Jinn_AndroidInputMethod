@@ -479,20 +479,18 @@ class TapSoundActivity : Activity() {
 
         // 文案在代码里下发：strings.xml 默认不改动，与设置页的 TEXT_* 同做法
         const val TEXT_TITLE = "敲击音效反馈"
-        const val TEXT_DESC = "给按键配上声音与震动。\n" +
-            "六个分组可各选一个音色（取材真实键盘录音，部分为轻量变体）。\n" +
-            "手机静音或关闭系统触摸提示音时，按键音按系统口径不出声。"
+        const val TEXT_DESC = "手机的设置-声音与震动-触摸提示音"
         const val TEXT_SOUND_SWITCH = "敲击音效"
         const val TEXT_SILENT_SWITCH = "静音时仍播放"
         const val TEXT_SOUND_STRENGTH = "音效强度"
         const val TEXT_VIBRATE_SWITCH = "按键震动"
         const val TEXT_STRENGTH = "强度"
         const val TEXT_GROUP_TITLE = "分组音色"
-        const val TEXT_GROUP_HINT = "点一行即可换音色；右侧按钮可单独试听当前音色"
+        const val TEXT_GROUP_HINT = "下方六行，点击某行，可换音效"
         const val TEXT_PREVIEW = "试听"
         const val TEXT_NONE = "不播放"
 
         /** 闸门不放行时的说明：与页首口径一致，用户不必猜按钮为什么点不动 */
-        const val TEXT_GATE_HINT = "手机静音或系统「触摸提示音」关闭时，按键音不出声，这里也无法试听。"
+        const val TEXT_GATE_HINT = "系统静音、关触摸提示音，则无法发声"
     }
 }

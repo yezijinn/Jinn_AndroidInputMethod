@@ -724,7 +724,7 @@ class OpenAiSettingsActivity : Activity() {
          * 「已保存到本机」与一条红色 error —— 用户以为配置生效了。
          */
         const val TEXT_SAVE_FIELDS_INVALID = "已保存到本机；但有字段不合法（见输入框下方的提示）"
-        const val TEXT_DESC = "留空 = 用默认值或不发送该参数；提示词支持 {{text}} / {{target_language}} / {{source_language}} / {{date}}"
+        const val TEXT_DESC = "留空走默认，不发该参数\n支持 {{text}} 与语言/日期变量"
         const val SECTION_BASIC = "基础配置"
         const val SECTION_PROMPT = "翻译设置"
         const val SECTION_PARAMS = "模型参数"
