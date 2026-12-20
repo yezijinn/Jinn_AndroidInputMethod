@@ -2441,12 +2441,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 图标键：回车 / 删除（布局里是 ImageButton，字段声明为 View，故用 as?）；
         // 大写键单独处理 —— 锁定态底色会换成强调色，图标色需随之切换（见 [refreshShiftTint]）
         for (v in listOf(btnEnter, btnBackspace)) {
-            val tint = if (v === btnEnter && (skin.id == KeyboardSkins.SONGYAN_ID || skin.id == KeyboardSkins.XUANZHI_ID)) {
-                KeyboardSkins.accentOnColor(skinToken(skin.accent, R.color.accent))
-            } else {
-                glyph
-            }
-            (v as? ImageButton)?.imageTintList = ColorStateList.valueOf(tint)
+            (v as? ImageButton)?.imageTintList = ColorStateList.valueOf(glyph)
         }
         refreshShiftTint()
         // 底部次级功能键（符号 / 数字 / 逗号 / 句号 / 中英）：面随皮肤变深 / 变浅（见
@@ -2604,12 +2599,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         functionBgAlpha = keyFaceAlpha
         val keyFill = KeyTransparency.withAlpha(skinToken(skin.functionFill, R.color.key_bg), keyFaceAlpha)
         btnSpace.background = buildKeyBackground(keyFill, dpFloat(KEY_BG_CORNER_DP))
-        val enterFill = if (skin.id == KeyboardSkins.SONGYAN_ID || skin.id == KeyboardSkins.XUANZHI_ID) {
-            KeyTransparency.withAlpha(skinToken(skin.accent, R.color.accent), keyFaceAlpha)
-        } else {
-            keyFill
-        }
-        btnEnter.background = buildKeyBackground(enterFill, dpFloat(KEY_BG_CORNER_DP))
+        btnEnter.background = buildKeyBackground(keyFill, dpFloat(KEY_BG_CORNER_DP))
         // 次级功能键（符号 / 数字 / 逗号 / 句号 / 中英）的「面」：默认皮肤回落 btn_secondary_bg
         // （历史观感），其余皮肤用功能面色 —— 磨砂等深色皮肤下若仍是白底，与周围深色键面形成刺眼对比
         val fill = KeyTransparency.withAlpha(

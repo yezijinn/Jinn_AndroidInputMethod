@@ -322,9 +322,8 @@ class RareCharsFilterTest {
     /** 取 `const val KEY = "...：甲 乙 丙 一类..."` 里「：」与「 一类」之间的例字 */
     private fun examplesOf(src: String, key: String): List<String> {
         val line = src.lineSequence().firstOrNull { it.contains("const val $key =") } ?: return emptyList()
-        val after = line.substringAfter("：", "").substringBefore("\"")
-            .substringBefore(" 一类").substringBefore(" ...")
-        return after.split(" ").filter { it.isNotBlank() && it.length == 1 }
+        val m = Regex("""：([^"]+)""").find(line) ?: return emptyList()
+        return m.groupValues[1].split(" ").filter { it.length == 1 }
     }
 
     /**
