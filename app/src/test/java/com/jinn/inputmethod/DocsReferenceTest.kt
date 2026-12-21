@@ -887,26 +887,18 @@ class DocsReferenceTest {
         }.filterNot { it == "退出" }.toList()   // 「退出」属搜索态的早退分支，不是常驻键
 
         assertEquals(
-            "功能面板的常驻键序变了（历史/方向/全选/复制/粘贴 必须恒在最前且顺序不变）：$labels",
-            listOf("历史", "方向", "全选", "复制", "粘贴"),
-            labels.take(5),
-        )
-        assertEquals(
-            "「粘贴」必须恒为第 5 键（索引 4）：按序号定位不受键数影响，条件键插到它前面就会打偏：$labels",
-            4,
-            labels.indexOf("粘贴"),
+            "功能面板的前两键顺序变了（历史/方向 必须恒在最前且顺序不变）：$labels",
+            listOf("历史", "方向"),
+            labels.take(2),
         )
         assertEquals("「收起」必须恒为最右端（用户 2026-09-30 指定）：$labels", "收起", labels.last())
         assertTrue(
-            "面板按钮数只允许 6..9 态（5 个常驻 + 图库? + 翻译? + 说话? + 收起），实际 ${labels.size}：$labels",
-            labels.size in 6..9,
+            "面板按钮数只允许 3..6 态（历史 + 方向 + 图库? + 翻译? + 说话? + 收起），实际 ${labels.size}：$labels",
+            labels.size in 3..6,
         )
-        // 两个条件键的开关：自动化要算键数只能靠这两处，换判据等于换合同
-        assertTrue("「图库」键的存在条件必须是宿主声明（if (hostImageCapable)）", "if (hostImageCapable)" in body)
+        // 条件键的开关：自动化要算键数只能靠这几处，换判据等于换合同
+        assertTrue("「图库」键的存在条件必须是宿主声明且受 toolbarGalleryEnabled 控制", "if (hostImageCapable && prefs.toolbarGalleryEnabled)" in body)
         assertTrue("「翻译」键的存在条件必须是总开关（if (prefs.translateEnabled)）", "if (prefs.translateEnabled)" in body)
-        // 复制 / 粘贴分别受各自显隐开关控制；说话键随语音总开关显隐，旧的独立开关已移除
-        assertTrue("「复制」键必须受 toolbarCopyEnabled 控制", "if (prefs.toolbarCopyEnabled)" in body)
-        assertTrue("「粘贴」键必须受 toolbarPasteEnabled 控制", "if (prefs.toolbarPasteEnabled)" in body)
         assertTrue("「说话」键必须随语音总开关显隐（if (prefs.voiceInputEnabled)）", "if (prefs.voiceInputEnabled)" in body)
     }
 

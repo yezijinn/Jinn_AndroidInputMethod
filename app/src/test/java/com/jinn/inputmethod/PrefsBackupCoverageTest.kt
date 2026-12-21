@@ -128,7 +128,9 @@ class PrefsBackupCoverageTest {
         // 2026-12-14 起 145 → 146：新增硬件键盘接管 1 键（hardware_keyboard，换机保留）
         // 2026-12-17 起 146 → 147：移除工具栏说话开关 1 键（说话改随语音总开关）、
         //                       新增复制 / 粘贴 2 个显隐开关
-        assertEquals("提取到的键常量应是 147 个（改键数请同步本断言）", 147, keyConstants.size)
+        // 2026-12-21 起 147 → 145：全选 / 复制 / 粘贴迁入方向面板，移除对应 3 个开关，
+        //                       新增工具栏「图库」显隐开关（toolbar_gallery_enabled）
+        assertEquals("提取到的键常量应是 145 个（改键数请同步本断言）", 145, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -142,6 +144,9 @@ class PrefsBackupCoverageTest {
         // 说话键改随语音总开关（voiceInputEnabled）显隐，旧的独立开关不得残留为死键
         assertTrue("toolbarSpeakEnabled 已移除，不得再残留", "toolbarSpeakEnabled" !in source)
         assertTrue("KEY_TOOLBAR_SPEAK 已移除，不得再残留", "KEY_TOOLBAR_SPEAK" !in source)
+        assertTrue("toolbarSelectAllEnabled 已移除，不得再残留", "toolbarSelectAllEnabled" !in source)
+        assertTrue("toolbarCopyEnabled 已移除，不得再残留", "toolbarCopyEnabled" !in source)
+        assertTrue("toolbarPasteEnabled 已移除，不得再残留", "toolbarPasteEnabled" !in source)
     }
 
     @Test
@@ -181,10 +186,8 @@ class PrefsBackupCoverageTest {
             "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
             "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
             "KEY_TOOLBAR_DIRECTION" to "asBool(v)",
-            "KEY_TOOLBAR_SELECT_ALL" to "asBool(v)",
+            "KEY_TOOLBAR_GALLERY" to "asBool(v)",
             "KEY_TOOLBAR_HIDE" to "asBool(v)",
-            "KEY_TOOLBAR_COPY" to "asBool(v)",
-            "KEY_TOOLBAR_PASTE" to "asBool(v)",
             "KEY_USER_LEARNING" to "asBool(v)",
             "KEY_USER_PHRASE_ENABLED" to "asBool(v)",
             "KEY_RARE_TIER2" to "asBool(v)",
@@ -272,10 +275,8 @@ class PrefsBackupCoverageTest {
             "KEY_IGNORE_SYSTEM_INSETS" to "asBool(v)",
             "KEY_SYMBOL_GRID_EVEN" to "asBool(v)",
             "KEY_TOOLBAR_DIRECTION" to "asBool(v)",
-            "KEY_TOOLBAR_SELECT_ALL" to "asBool(v)",
+            "KEY_TOOLBAR_GALLERY" to "asBool(v)",
             "KEY_TOOLBAR_HIDE" to "asBool(v)",
-            "KEY_TOOLBAR_COPY" to "asBool(v)",
-            "KEY_TOOLBAR_PASTE" to "asBool(v)",
             // KEY_NUMBER_ROW_LABELS 走归一分支，与 KEY_FAVORITE_SYMBOLS 同款单列在下面，
             //   不进本表（本表的判据是 `-> asXxx(v)` 形态）
             // 大写仅一次 / 长按小写转大写：外观页两个开关

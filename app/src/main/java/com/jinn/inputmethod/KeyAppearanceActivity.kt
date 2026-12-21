@@ -364,22 +364,10 @@ class KeyAppearanceActivity : Activity() {
             { prefs.toolbarDirectionEnabled = it },
         )
         bindToolbarToggle(
-            R.id.btn_toolbar_select_all,
-            TEXT_TOOLBAR_SELECT_ALL,
-            { prefs.toolbarSelectAllEnabled },
-            { prefs.toolbarSelectAllEnabled = it },
-        )
-        bindToolbarToggle(
-            R.id.btn_toolbar_copy,
-            TEXT_TOOLBAR_COPY,
-            { prefs.toolbarCopyEnabled },
-            { prefs.toolbarCopyEnabled = it },
-        )
-        bindToolbarToggle(
-            R.id.btn_toolbar_paste,
-            TEXT_TOOLBAR_PASTE,
-            { prefs.toolbarPasteEnabled },
-            { prefs.toolbarPasteEnabled = it },
+            R.id.btn_toolbar_gallery,
+            TEXT_TOOLBAR_GALLERY,
+            { prefs.toolbarGalleryEnabled },
+            { prefs.toolbarGalleryEnabled = it },
         )
         bindToolbarToggle(
             R.id.btn_toolbar_hide,
@@ -844,9 +832,7 @@ class KeyAppearanceActivity : Activity() {
     const val TEXT_BOTTOM_INSET_TITLE = "增高鞋垫"
 
     const val TEXT_TOOLBAR_DIRECTION = "方向"
-    const val TEXT_TOOLBAR_SELECT_ALL = "全选"
-    const val TEXT_TOOLBAR_COPY = "复制"
-    const val TEXT_TOOLBAR_PASTE = "粘贴"
+    const val TEXT_TOOLBAR_GALLERY = "图库"
     const val TEXT_TOOLBAR_HIDE = "收起"
 
     /**

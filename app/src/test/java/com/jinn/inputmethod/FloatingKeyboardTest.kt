@@ -762,27 +762,26 @@ class FloatingKeyboardTest {
     @Test
     fun 方向面板也要算进可伸缩块() {
         val view = TestSources.codeSource("PinyinKeyboardView.kt")
-        // 面板在场上时字母行全 GONE；若「可伸缩块」按字母行计数就会算成 0，
-        // 窗口在配置变更后按自然高重排 ⇒ 拉高过的面板开一次方向就跳回 100%
+        // 方向面板顶替 3 行字母区总高（4 行均分），悬浮拉伸按 LETTER_ROW_COUNT 计算可伸缩块总高
         val rows = TestSources.blockAfter(view, "fun floatingLetterRowCount(")
         assertTrue(
-            "面板在场上要按它的行数计可伸缩块",
-            "if (directionPanelVisible) return DIRECTION_PANEL_ROWS" in rows,
+            "面板在场上要按字母区行数计可伸缩块总高",
+            "if (directionPanelVisible) return LETTER_ROW_COUNT" in rows,
         )
-        // 常量与九宫格实际行数必须对得上：写 4 行的常量会让窗口比内容多一条空白带
+        // 常量与实际行数必须对得上（第 1 行全选/复制/粘贴 + 下方 3×3 九宫格）
         val build = TestSources.blockAfter(view, "private fun ensureDirectionPanel(")
         assertEquals(
-            "DIRECTION_PANEL_ROWS 必须等于九宫格实际加进去的行数",
-            3,
+            "DIRECTION_PANEL_ROWS 必须等于方向面板实际加进去的行数",
+            4,
             Regex("panel\\.addView\\(directionRow\\(").findAll(build).count(),
         )
         assertTrue(
-            "常量本身要与九宫格同值",
-            "private val DIRECTION_PANEL_ROWS = 3" in view,
+            "常量本身要与方向面板同值",
+            "private val DIRECTION_PANEL_ROWS = 4" in view,
         )
-        // 面板每行总高 = letterRowPx：键高按 rowH - 4dp 落、行容器自带上下各 2dp 内边距
+        // 面板每行高 = 字母区总高 / 4 − 4dp（行容器自带上下各 2dp 内边距）
         assertTrue(
-            "面板行高的减法必须留在 directionRowHeightPx（否则总高对不上 letterRowPx）",
+            "面板行高的减法必须留在 directionRowHeightPx（否则总高对不上字母区总高）",
             "rowPx - dp(2) * 2" in TestSources.blockAfter(view, "private fun directionRowHeightPx("),
         )
     }

@@ -475,7 +475,7 @@ class GalleryInsertTest {
     @Test
     fun 图库面板的退出口落在图库键上() {
         val view = TestSources.codeSource("PinyinKeyboardView.kt")
-        val body = TestSources.blockAfter(view, "if (hostImageCapable) {")
+        val body = TestSources.blockAfter(view, "if (hostImageCapable && prefs.toolbarGalleryEnabled) {")
         assertTrue("构建后立即同步一次状态", "refreshGalleryButton()" in body)
         assertTrue("点击时收起面板", "hideGalleryPanel()" in body)
         val refresh = TestSources.blockAfter(view, "private fun refreshGalleryButton()")

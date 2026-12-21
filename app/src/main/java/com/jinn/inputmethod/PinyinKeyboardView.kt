@@ -410,7 +410,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 高度突然回到自然档（一次明显的跳变）。
      */
     fun floatingLetterRowCount(): Int {
-        if (directionPanelVisible) return DIRECTION_PANEL_ROWS
+        if (directionPanelVisible) return LETTER_ROW_COUNT
         if (!clipboardActive && !galleryActive && !passwordPad &&
             (layer == LAYER_DIGIT || (layer == LAYER_LETTER && isT9Mode && !englishMode && !capsMode))
         ) {
@@ -1153,7 +1153,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 面板在场上时它顶替字母区参与悬浮拉伸，行容器自带上下各 2dp 内边距、键高按
      * 「[letterRowPx] − 4dp」落（[directionRowHeightPx]）⇒ 一行的总高恰好等于 [letterRowPx]。
      */
-    private val DIRECTION_PANEL_ROWS = 3
+    /** 方向面板的行数（第 1 行 全选/复制/粘贴 + 下方 3×3 九宫格） */
+    private val DIRECTION_PANEL_ROWS = 4
 
     private val backspaceRepeatRunnable = object : Runnable {
         override fun run() {
@@ -2108,14 +2109,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 原先这条算式只写在构建处，改键高时面板停在旧行高。
      */
     private fun directionRowHeightPx(): Int {
-        // 与字母行**同源**（BUG.md L-1332）：字母行是「每行 round(键高 × density)」（见
-        // [applyLetterRowHeight]），而面板一行顶替字母一行、行内自带上下各 2dp 内边距
-        // （见 [directionRow]）⇒ 键高 = 行高 − 4dp。原先按「(总 dp − 12dp) / 3 截断 × density」算，
-        // 与逐行四舍五入不同源：默认档就差约 6px，展开 / 收起方向面板时键盘高度仍会跳
-        //（L-1290 修的是「行高锁死」，这条修的是「跟随出来的值不相等」）
-        // 读 [letterRowPx] 而不是 prefs：悬浮拉伸改了行高，面板必须跟着，否则拉伸状态下
-        // 开「方向」会看到键高突然回到未拉伸的尺寸
-        val rowPx = letterRowPx()
+        // 4 行均分字母区总高（LETTER_ROW_COUNT 行 × letterRowPx()），切进/切出方向面板总高不变。
+        // 悬浮拉伸改了 letterRowPx()，这里同源跟随。
+        val totalPx = letterRowPx() * LETTER_ROW_COUNT
+        val rowPx = totalPx / DIRECTION_PANEL_ROWS
         return (rowPx - dp(2) * 2).coerceAtLeast(1)
     }
 
@@ -5198,9 +5195,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         append(if (prefs.translateEnabled) 'T' else '-')
         append(if (translateInFlight) 'F' else '-')
         append(if (prefs.toolbarDirectionEnabled) 'D' else '-')
-        append(if (prefs.toolbarSelectAllEnabled) 'L' else '-')
-        append(if (prefs.toolbarCopyEnabled) 'O' else '-')
-        append(if (prefs.toolbarPasteEnabled) 'P' else '-')
+        append(if (prefs.toolbarGalleryEnabled) 'L' else '-')
         append(if (prefs.toolbarHideEnabled) 'H' else '-')
         append(if (prefs.voiceInputEnabled) 'V' else '-')
         append('|').append(skin.id)
@@ -5311,32 +5306,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         } else {
             directionButtonBox = null
         }
-        if (prefs.toolbarSelectAllEnabled) {
-            viewCandidateList.addView(buildFunctionButton(
-                label = "全选",
-                hint = "文本",
-                onClick = { listener?.onSelectAll() },
-            ))
-        }
-        if (prefs.toolbarCopyEnabled) {
-            viewCandidateList.addView(buildFunctionButton(
-                label = "复制",
-                hint = "编辑",
-                onClick = { listener?.onCopy() },
-            ))
-        }
-        if (prefs.toolbarPasteEnabled) {
-            viewCandidateList.addView(buildFunctionButton(
-                label = "粘贴",
-                hint = "文本",
-                onClick = { listener?.onPasteClipboard() },
-            ))
-        }
-        // 「图库」键（2026-10-07 图库快贴）：只在宿主声明可接收图片时出现 —— 实测 QQ/TIM/抖音/
-        // 邮箱/笔记的输入框声明为空且拒收，露键只会白点；声明逐输入框变化，由 IME 每次会话推送。
-        // 面板打开时这一键变成红色粗体「返回」（与剪贴板键、方向键同一套口径，2026-10-07 定）：
-        // 面板盖住字母区，退出口必须一眼可见，而且要落在用户刚点过的那一键上。
-        if (hostImageCapable) {
+        // 「图库」键（2026-10-07 图库快贴）：宿主声明可接收图片且开关开启时出现
+        if (hostImageCapable && prefs.toolbarGalleryEnabled) {
             galleryButtonBox = buildFunctionButton(
                 label = "图库",
                 hint = "快贴",
@@ -6910,13 +6881,19 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val rowH = directionRowHeightPx()
         if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "ensureDirectionPanel: rowH=$rowH")
 
-        // 行1：行首 上 行末
+        // 行1（新增）：全选 复制 粘贴（从候选栏迁入，占用最上面一行）
+        panel.addView(directionRow(rowH, listOf(
+            directionActionKey("全选") { listener?.onSelectAll() } to 1f,
+            directionActionKey("复制") { listener?.onCopy() } to 1f,
+            directionActionKey("粘贴") { listener?.onPasteClipboard() } to 1f,
+        )))
+        // 行2：行首 上 行末
         panel.addView(directionRow(rowH, listOf(
             directionKey("│←", DirectionAction.LINE_START) to 1f,
             directionKey("↑", DirectionAction.UP) to 1f,
             directionKey("→│", DirectionAction.LINE_END) to 1f,
         )))
-        // 行2：左 ●(拖选开关) 右
+        // 行3：左 ●(拖选开关) 右
         val center = directionKey("●", DirectionAction.TOGGLE_SELECTION, selectionKey = true)
         centerSelectionKey = center
         panel.addView(directionRow(rowH, listOf(
@@ -6924,7 +6901,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             center to 1f,
             directionKey("→", DirectionAction.RIGHT) to 1f,
         )))
-        // 行3：到开头 下 到末尾（「复制 / 粘贴」撤掉：功能面板各有一个，这里换成全文跳转）
+        // 行4：到开头 下 到末尾
         panel.addView(directionRow(rowH, listOf(
             directionKey("到开头", DirectionAction.DOC_START) to 1f,
             directionKey("↓", DirectionAction.DOWN) to 1f,
@@ -6956,6 +6933,23 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * onSelectionModeChanged(false) 回调回到该方法才会补上。新增不经该回调的创建路径
      * 须显式补设，否则读屏只念到 ●/◉ 符号，与视觉状态不同源。
      */
+    /** 构建方向面板顶行动作键（全选 / 复制 / 粘贴），复用功能键外观与音效 */
+    private fun directionActionKey(label: String, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(skinToken(skin.functionGlyph, R.color.text_primary))
+            background = xmlKeyBackground()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_FUNC)
+                Diagnostics.i(TAG, "方向动作键: $label")
+                onClick()
+            }
+        }
+
     private fun directionKey(
         label: String,
         action: DirectionAction,
