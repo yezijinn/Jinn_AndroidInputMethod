@@ -1258,7 +1258,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             row.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
                 val newW = right - left
                 if (newW > 0 && newW != oldRight - oldLeft) {
-                    applyBottomShift(prefs.bottomShiftDp, resources.displayMetrics.density)
+                    row.post { applyBottomShift(prefs.bottomShiftDp, resources.displayMetrics.density) }
                 }
             }
         }
@@ -3371,6 +3371,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 backspaceHeld = true
+                activeBackspaceView?.takeIf { it !== target }?.isPressed = false
                 activeBackspaceView = target
                 backspacePressStart = monotonicMs()
                 deleteOne()
@@ -7018,7 +7019,6 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * onSelectionModeChanged(false) 回调回到该方法才会补上。新增不经该回调的创建路径
      * 须显式补设，否则读屏只念到 ●/◉ 符号，与视觉状态不同源。
      */
-    /** 构建方向面板顶行动作键（全选 / 复制 / 粘贴），复用功能键外观与音效 */
     /** 构建方向面板顶行删除键：完全复用主面板删除键的点击 / 连删 / 滑出即停 / 双击长按清空逻辑 */
     private fun directionBackspaceKey(): android.widget.ImageButton =
         android.widget.ImageButton(context).apply {
@@ -7053,6 +7053,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             }
         }
 
+    /** 构建方向面板顶行动作键（全选 / 复制 / 粘贴），复用功能键外观与音效 */
     private fun directionActionKey(label: String, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
