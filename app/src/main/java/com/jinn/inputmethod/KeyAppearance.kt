@@ -108,6 +108,18 @@ object KeyAppearance {
     const val BOTTOM_INSET_STEP_DP = 1f
     const val DEFAULT_BOTTOM_INSET_DP = 0f
 
+    /** 底栏右移（符号/数字/空格/回车行左侧留白，避开类原生系统左下角收起键）定义域（dp）：默认 0dp，步进 1dp */
+    const val MIN_BOTTOM_SHIFT_DP = 0f
+    const val MAX_BOTTOM_SHIFT_DP = 120f
+    const val BOTTOM_SHIFT_STEP_DP = 1f
+    const val DEFAULT_BOTTOM_SHIFT_DP = 0f
+
+    /** 底栏右移最大占行宽比例（窄屏防挤压死键） */
+    const val MAX_BOTTOM_SHIFT_RATIO = 0.45f
+
+    /** 底栏文字与图标缩放下限（与悬浮模式同口径） */
+    const val MIN_BOTTOM_SHIFT_SCALE = 0.72f
+
     /** SeekBar 最大进度（高度：见 [MIN_KEY_HEIGHT_DP]~[MAX_KEY_HEIGHT_DP]，步进 [KEY_HEIGHT_STEP_DP]） */
     val KEY_HEIGHT_PROGRESS_MAX: Int = progressSteps(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP, KEY_HEIGHT_STEP_DP)
 
@@ -116,6 +128,9 @@ object KeyAppearance {
 
     /** SeekBar 最大进度（增高鞋垫：见 [MIN_BOTTOM_INSET_DP]~[MAX_BOTTOM_INSET_DP]，步进 [BOTTOM_INSET_STEP_DP]） */
     val BOTTOM_INSET_PROGRESS_MAX: Int = progressSteps(MIN_BOTTOM_INSET_DP, MAX_BOTTOM_INSET_DP, BOTTOM_INSET_STEP_DP)
+
+    /** SeekBar 最大进度（底栏右移：见 [MIN_BOTTOM_SHIFT_DP]~[MAX_BOTTOM_SHIFT_DP]，步进 [BOTTOM_SHIFT_STEP_DP]） */
+    val BOTTOM_SHIFT_PROGRESS_MAX: Int = progressSteps(MIN_BOTTOM_SHIFT_DP, MAX_BOTTOM_SHIFT_DP, BOTTOM_SHIFT_STEP_DP)
 
     /** 把任意输入钳到高度定义域内，并对齐到 [KEY_HEIGHT_STEP_DP] 的整数倍 */
     fun clampKeyHeightDp(dp: Float): Float =
@@ -155,6 +170,33 @@ object KeyAppearance {
     /** SeekBar 进度 → 增高鞋垫 dp */
     fun bottomInsetProgressToDp(progress: Int): Float =
         clampBottomInsetDp(MIN_BOTTOM_INSET_DP + progress.coerceIn(0, BOTTOM_INSET_PROGRESS_MAX) * BOTTOM_INSET_STEP_DP)
+
+    /** 把任意输入钳到底栏右移定义域内，并对齐到 [BOTTOM_SHIFT_STEP_DP] 的整数倍 */
+    fun clampBottomShiftDp(dp: Float): Float =
+        snap(dp, MIN_BOTTOM_SHIFT_DP, MAX_BOTTOM_SHIFT_DP, DEFAULT_BOTTOM_SHIFT_DP, BOTTOM_SHIFT_STEP_DP)
+
+    /** 底栏右移 dp → SeekBar 进度 */
+    fun bottomShiftDpToProgress(dp: Float): Int =
+        ((clampBottomShiftDp(dp) - MIN_BOTTOM_SHIFT_DP) / BOTTOM_SHIFT_STEP_DP).roundToInt()
+            .coerceIn(0, BOTTOM_SHIFT_PROGRESS_MAX)
+
+    /** SeekBar 进度 → 底栏右移 dp */
+    fun bottomShiftProgressToDp(progress: Int): Float =
+        clampBottomShiftDp(MIN_BOTTOM_SHIFT_DP + progress.coerceIn(0, BOTTOM_SHIFT_PROGRESS_MAX) * BOTTOM_SHIFT_STEP_DP)
+
+    /** 按行宽上限夹取实际右移像素，避免窄屏把按键挤成 0 */
+    fun effectiveBottomShiftPx(requestedShiftPx: Int, rowWidthPx: Int): Int {
+        if (requestedShiftPx <= 0 || rowWidthPx <= 0) return 0
+        val maxPx = (rowWidthPx * MAX_BOTTOM_SHIFT_RATIO).roundToInt().coerceAtLeast(0)
+        return requestedShiftPx.coerceAtMost(maxPx)
+    }
+
+    /** 右移后剩余宽度占内宽的比例（钳到 [MIN_BOTTOM_SHIFT_SCALE]..1f，用于缩放底排字号与图标内边距） */
+    fun bottomShiftWidthFactor(effectiveShiftPx: Int, innerWidthPx: Int): Float {
+        if (effectiveShiftPx <= 0 || innerWidthPx <= 0) return 1f
+        val remaining = (innerWidthPx - effectiveShiftPx).coerceAtLeast(1)
+        return (remaining.toFloat() / innerWidthPx.toFloat()).coerceIn(MIN_BOTTOM_SHIFT_SCALE, 1f)
+    }
 
     // ── 候选栏字距（dp）──
 

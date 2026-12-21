@@ -751,7 +751,7 @@ class FloatingKeyboardTest {
         val stretch = TestSources.blockAfter(view, "fun setFloatingStretch(")
         assertTrue(
             "底排缩放必须同时受宽度与行高倍率约束（只看宽度会让矮面板上的箭头消失）",
-            "applyFloatingTextScale(minOf(widthFactor, next ?: 1f))" in stretch,
+            "applyFloatingTextScale(minOf(floatingWidthFactor, next ?: 1f, lastBottomShiftFactor))" in stretch,
         )
         // 方向面板与字母行同源：拉伸改了行高，面板必须跟着（否则展开 / 收起会跳）
         val dir = TestSources.blockAfter(view, "private fun directionRowHeightPx(")

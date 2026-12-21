@@ -4181,6 +4181,7 @@ class JinnIme : InputMethodService() {
         ui.post { KeyFeedback.refreshSystemGates(this@JinnIme) }
         // 剪贴板开关可能在输入法进程外被改（自定义页不走「保存并重启」）：弹键盘时按偏好同步一次
         syncClipboardController()
+        clipboardController?.catchUpIfMissed()
         // 防御拦截：关闭开关时键盘可能正处于显示状态（窗口可见时才回调本方法），
         // 立即收起；此后一切显示请求都被 onShowInputRequested 拒绝，不会重新唤起。
         // 不显示输入视图，不初始化输入，键盘在本输入会话内完全不可用。
@@ -4824,6 +4825,7 @@ class JinnIme : InputMethodService() {
         // 面板在前台时 onStartInputView 不一定重发；窗口显示是第二个可靠的落地机会。
         // 传当前 EditorInfo，避免身份闸因 null 短路。
         flushPendingPaste(getCurrentInputEditorInfo())
+        clipboardController?.catchUpIfMissed()
         if (Diagnostics.KEY_TRACE) traceWindowShownLatency()
     }
 
@@ -7245,6 +7247,11 @@ class JinnIme : InputMethodService() {
         fun onBottomInsetPreview() {
             val ime = instance?.get() ?: return
             ime.ui.post { ime.pinyinKeyboard?.refreshBottomInset() }
+        }
+
+        fun onBottomShiftPreview() {
+            val ime = instance?.get() ?: return
+            ime.ui.post { ime.pinyinKeyboard?.refreshBottomShift() }
         }
 
         /**

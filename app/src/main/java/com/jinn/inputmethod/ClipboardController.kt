@@ -56,6 +56,14 @@ class ClipboardController(context: Context) {
     @Volatile
     private var listenerRegistered = false
 
+    /** 最近一次成功读到的系统剪贴板时间戳（API 26+）；用于弹出键盘补采时先比元数据、避免无谓读 primaryClip 与重复置顶 */
+    @Volatile
+    private var lastSeenTimestamp = 0L
+
+    /** 监听回调两次重试仍读空（典型场景：非编辑区系统复制时 IME 不在前台），下次弹键盘允许正常置顶补采 */
+    @Volatile
+    private var missedClipPending = false
+
     /**
      * 存量重算「已发起」的原子标记（BUG-05）。
      *
@@ -149,6 +157,7 @@ class ClipboardController(context: Context) {
         // 无条件先清队列：标志可能已为 false，但队列里仍压着上一条 retry。
         // 放在 early-return 之后会让「关→开」窗口里的旧回调继续投递。
         retryHandler.removeCallbacksAndMessages(null)
+        missedClipPending = false
         if (!listenerRegistered) return
         clipboard.removePrimaryClipChangedListener(listener)
         listenerRegistered = false
@@ -173,6 +182,7 @@ class ClipboardController(context: Context) {
         // 就不是触发这次回调的那一份，顺序与内容都对不上，日志里也看不出来。
         val clip = clipboard.primaryClip
         if (clip == null) {
+            missedClipPending = true
             // 等待用主线程 Handler，不能在 BackgroundIo 里 sleep：那是单线程串行队列，
             // 一睡就把入库、面板首屏、词频落盘全部堵住（同一条单线程队列）。
             retryHandler.postDelayed({
@@ -189,21 +199,62 @@ class ClipboardController(context: Context) {
                             // 两次都读不到：这是**静默失败**的常见形态（系统剪贴板访问限制：
                             // 非前台 IME 读 primaryClip 会直接给 null 而不抛异常）。
                             // 记 E 而不是 W：这条复制确实丢了，事后要能查到。
+                            missedClipPending = true
                             Diagnostics.e(TAG, "剪贴板读不到（两次重试仍为空）：该次复制未记录")
                             return@postDelayed
                         }
+                        recordTimestamp(last)
+                        missedClipPending = false
                         BackgroundIo.run { extractAndSave(last) }
                     }, RETRY_DELAY_2_MS)
                     return@postDelayed
                 }
+                recordTimestamp(retryClip)
+                missedClipPending = false
                 BackgroundIo.run { extractAndSave(retryClip) }
             }, RETRY_DELAY_MS)
             return
         }
+        recordTimestamp(clip)
+        missedClipPending = false
         // 取文本一律放后台：URI 型条目要打开 content:// 流（**带预算**读，见
         // `ClipboardStore.itemTextResult` 与 BUG.md L-171），在主线程上就是一次文件读，
         // 输入法键盘卡顿甚至 ANR 的来源。回调里只做开销极小的 ClipData 快照读取。
         BackgroundIo.run { extractAndSave(clip) }
+    }
+
+    /**
+     * 键盘弹出 / 窗口显示时的零权限补采入口：
+     * 非编辑区（如聊天记录）使用系统复制时，IME 不在前台常被 Android 10+ 拦截读空。
+     * 等输入法窗口重新获得焦点后再先比对 `primaryClipDescription.timestamp`（不触发 Android 13+ 读取提示），
+     * 仅在出现新时间戳或上次明确漏采时才读取 `primaryClip` 并入库。
+     */
+    fun catchUpIfMissed() {
+        if (!listenerRegistered) return
+        if (!ClipboardPrefs.of(appContext).enabled) return
+        val desc = runCatching { clipboard.primaryClipDescription }.getOrNull() ?: return
+        val ts = desc.timestamp
+        if (desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) {
+            if (ts > 0L) recordTimestampValue(ts)
+            missedClipPending = false
+            return
+        }
+        if (!missedClipPending && (ts <= 0L || ts <= lastSeenTimestamp)) return
+        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
+        val allowBump = missedClipPending
+        missedClipPending = false
+        retryHandler.removeCallbacksAndMessages(null)
+        recordTimestamp(clip)
+        BackgroundIo.run { extractAndSave(clip, skipIfExists = !allowBump) }
+    }
+
+    private fun recordTimestamp(clip: android.content.ClipData) {
+        val ts = runCatching { clip.description?.timestamp ?: 0L }.getOrDefault(0L)
+        if (ts > 0L) recordTimestampValue(ts)
+    }
+
+    private fun recordTimestampValue(ts: Long) {
+        if (ts > lastSeenTimestamp) lastSeenTimestamp = ts
     }
 
     /**
@@ -218,7 +269,7 @@ class ClipboardController(context: Context) {
      * 总开关同样在这里再查一次 —— 重试路径可以比入口晚 250ms 才跑，其间用户可能已关掉开关。
      */
     @SuppressLint("InlinedApi") // EXTRA_IS_SENSITIVE 是内联字符串常量，旧系统上读 extras 安全（见方法内注释）
-    private fun extractAndSave(clip: android.content.ClipData) {
+    private fun extractAndSave(clip: android.content.ClipData, skipIfExists: Boolean = false) {
         // 总开关在这条采集入口上再查一次（BUG.md L-1468）：入口 `onClipboardChanged`
         // 是采集的第一刻查的，而首次读不到时它安排了一次 250ms 重试 —— 用户在这段窗口里关掉开关，
         // 重试仍会把系统剪贴板的内容落库一条。图片路径早就在入口自查（见下 imageCaptureEnabled）。
@@ -247,7 +298,7 @@ class ClipboardController(context: Context) {
         // 兜底口径见 [handleImageClip]：回文本路径只看**声明类型**，不看嗅探结果
         // （嗅探在后台，判否时返回值早已回传，回调里没有回退的机会）。
         val hasText = !first.text.isNullOrEmpty() || !first.htmlText.isNullOrEmpty()
-        if (!hasText && handleImageClip(first)) return
+        if (!hasText && handleImageClip(first, skipIfExists)) return
         // 采集与粘贴共用同一个取文入口（BUG.md L-177 / L-178），失败**按原因**分流（L-183）：
         // 超限要留一条 W（原先这条会落到入库闸，现在读入即止，那一步到不了）；其余三种内部已记日志。
         // 时间预算：URI 型条目（复制文件）要开跨进程流读 ≤256KB，而本方法跑在短活池
@@ -280,6 +331,10 @@ class ClipboardController(context: Context) {
             Diagnostics.w(TAG, "剪贴板: 空白内容，跳过入库（长度 ${text.length}）")
             return
         }
+        if (skipIfExists && db.findIdByHash(ClipboardDb.stableHash(text)) != null) {
+            Diagnostics.v(TAG, "catchUp: 文本已在历史中，跳过置顶")
+            return
+        }
         // upsert 在库层按 content_hash 去重，不会重复写入
         ClipboardStore.save(appContext, db, text, resolveSourcePackage())
     }
@@ -302,7 +357,7 @@ class ClipboardController(context: Context) {
      * 会挡住同队列的面板首屏与粘贴。现在把声明类型原样传下去，由长活池在读到头部时
      * 就地判：同一次开流，短线程池零 IO。
      */
-    private fun handleImageClip(item: android.content.ClipData.Item): Boolean {
+    private fun handleImageClip(item: android.content.ClipData.Item, skipIfExists: Boolean = false): Boolean {
         val uri = item.uri ?: return false
         val declared = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
         // 声明为文本 ⇒ **交回文本路径**（`uriText` 自带字节预算 + 三态判定 + looksLikeText）。
@@ -319,7 +374,7 @@ class ClipboardController(context: Context) {
             Diagnostics.i(TAG, "跳过图片剪贴板条目（记录图片已关闭）")
             return true
         }
-        BackgroundIo.runLong { saveImageFromUri(uri, declared) }
+        BackgroundIo.runLong { saveImageFromUri(uri, declared, skipIfExists) }
         return true
     }
 
@@ -393,13 +448,13 @@ class ClipboardController(context: Context) {
      *
      * 失败一律按原因留 W 日志（超限 / 流打不开 / 解不出像素 / 入库失败），不静默吞。
      */
-    private fun saveImageFromUri(uri: android.net.Uri, declared: String?) {
+    private fun saveImageFromUri(uri: android.net.Uri, declared: String?, skipIfExists: Boolean = false) {
         val prefs = ClipboardPrefs.of(appContext)
         // 通配 `image/*` 不算可靠声明（BUG.md L-1302）：它恰恰是「provider 只知道是图、但不说哪种」
         // 的那一类，跳过字节判定就会把非图片内容按兜底 png 收下（永久脏记录，哈希去重还无法自愈）
         val reliable = declared != null && declared.startsWith("image/") && declared != "image/*"
         when (val read = readImageOnce(uri, prefs.imageMaxItemBytes.toInt(), sniff = !reliable)) {
-            is ImageRead.Ok -> saveReadImage(prefs, read, declared)
+            is ImageRead.Ok -> saveReadImage(prefs, read, declared, skipIfExists)
             ImageRead.NotImage -> Diagnostics.i(
                 TAG,
                 "跳过剪贴板条目：按字节嗅探不是图片（declared=${declared ?: "null"}）",
@@ -418,8 +473,17 @@ class ClipboardController(context: Context) {
     }
 
     /** [readImageOnce] 成功后的入库段：尺寸 → 缩略图 → 加密落盘 → 入库（拆开只为让上面的分流读得清） */
-    private fun saveReadImage(prefs: ClipboardPrefs, read: ImageRead.Ok, declared: String?) {
+    private fun saveReadImage(
+        prefs: ClipboardPrefs,
+        read: ImageRead.Ok,
+        declared: String?,
+        skipIfExists: Boolean = false,
+    ) {
         val bytes = read.bytes
+        if (skipIfExists && db.findIdByHash(ClipboardDb.imageHash(bytes)) != null) {
+            Diagnostics.v(TAG, "catchUp: 图片已在历史中，跳过置顶")
+            return
+        }
         // 尺寸读不出（HEIC / AVIF 一类）**不再整条丢弃**：与「缩略图写失败仍存原图」同一降级口径
         // （BUG.md L-1228）—— 原字节照存，网格显示灰块，复制 / 保存 / 转移到图库都还能用。
         val size = ClipboardImageCodec.bounds(bytes)

@@ -110,6 +110,7 @@ class KeyAppearanceTest {
         assertEquals(KeyAppearance.DEFAULT_SPACING_DP, KeyAppearance.clampSpacingDp(KeyAppearance.DEFAULT_SPACING_DP), 0f)
         assertEquals(KeyAppearance.DEFAULT_KEY_HEIGHT_DP, KeyAppearance.clampKeyHeightDp(KeyAppearance.DEFAULT_KEY_HEIGHT_DP), 0f)
         assertEquals(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(KeyAppearance.DEFAULT_BOTTOM_HEIGHT_DP), 0f)
+        assertEquals(KeyAppearance.DEFAULT_BOTTOM_SHIFT_DP, KeyAppearance.clampBottomShiftDp(KeyAppearance.DEFAULT_BOTTOM_SHIFT_DP), 0f)
     }
 
     /**
@@ -128,6 +129,23 @@ class KeyAppearanceTest {
         // 底栏高度定义域 30~99dp、步进 1 ⇒ (99-30)/1 = 69 格
         assertEquals(69, KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX)
         assertEquals(50, KeyAppearance.BOTTOM_INSET_PROGRESS_MAX)
+        assertEquals(120, KeyAppearance.BOTTOM_SHIFT_PROGRESS_MAX)
+        assertEquals(
+            KeyAppearance.MAX_BOTTOM_SHIFT_DP,
+            KeyAppearance.bottomShiftProgressToDp(KeyAppearance.BOTTOM_SHIFT_PROGRESS_MAX),
+            0f,
+        )
+        assertEquals(
+            KeyAppearance.DEFAULT_BOTTOM_SHIFT_DP,
+            KeyAppearance.bottomShiftProgressToDp(KeyAppearance.bottomShiftDpToProgress(KeyAppearance.DEFAULT_BOTTOM_SHIFT_DP)),
+            0f,
+        )
+        assertEquals(0, KeyAppearance.effectiveBottomShiftPx(0, 1080))
+        assertEquals(120, KeyAppearance.effectiveBottomShiftPx(120, 1080))
+        assertEquals(324, KeyAppearance.effectiveBottomShiftPx(500, 720))
+        assertEquals(1f, KeyAppearance.bottomShiftWidthFactor(0, 1000), 0.001f)
+        assertEquals(0.8f, KeyAppearance.bottomShiftWidthFactor(200, 1000), 0.001f)
+        assertEquals(KeyAppearance.MIN_BOTTOM_SHIFT_SCALE, KeyAppearance.bottomShiftWidthFactor(500, 1000), 0.001f)
         assertEquals(
             KeyAppearance.MAX_BOTTOM_HEIGHT_DP,
             KeyAppearance.bottomHeightProgressToDp(KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX),
@@ -277,6 +295,8 @@ class KeyAppearanceTest {
             "keyGapDp" to "KeyAppearance.clampGapDp",
             "keyHeightDp" to "KeyAppearance.clampKeyHeightDp",
             "bottomHeightDp" to "KeyAppearance.clampBottomHeightDp",
+            "bottomInsetDp" to "KeyAppearance.clampBottomInsetDp",
+            "bottomShiftDp" to "KeyAppearance.clampBottomShiftDp",
             "candidateTextSp" to "CandidateText.clampSp",
             "candidateSpacingDp" to "KeyAppearance.clampSpacingDp",
             "pinyinTextSp" to "CandidateText.clampPinyinSp",

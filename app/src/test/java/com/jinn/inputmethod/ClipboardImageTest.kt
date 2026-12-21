@@ -213,7 +213,7 @@ class ClipboardImageTest {
         // 声明类型（可能为 null）一并传下去：判定与嗅探都在后台同一处做（BUG.md L-1288）
         assertTrue(
             "图片采集走长活池（不占短活队列）",
-            "BackgroundIo.runLong { saveImageFromUri(uri, declared) }" in src,
+            "BackgroundIo.runLong { saveImageFromUri(uri, declared, skipIfExists) }" in src,
         )
         // 原子写不得先删目标：同一文件系统内 rename 直接替换已存在的目录项，先删会制造
         // 「目标不存在」的窗口，改名失败时旧图与新 tmp 同时失去（与索引缓存同一口径）。
@@ -253,7 +253,7 @@ class ClipboardImageTest {
     @Test
     fun 采集分支前置于文本取文() {
         val src = TestSources.codeSource("ClipboardController.kt")
-        val img = src.indexOf("handleImageClip(first)")
+        val img = src.indexOf("handleImageClip(first, skipIfExists)")
         val txt = src.indexOf("ClipboardStore.itemTextResult(")
         assertTrue("两个分支都要在（图片分支 + 共用取文入口）", img in 0 until txt && txt > 0)
         // URI 与 text 可同时非空（文件管理器复制文件、部分应用复制文本给 content://）：
@@ -262,12 +262,12 @@ class ClipboardImageTest {
         assertTrue(
             "有文本的条目不得进图片分支（文本优先）",
             "val hasText = !first.text.isNullOrEmpty() || !first.htmlText.isNullOrEmpty()" in src &&
-                "if (!hasText && handleImageClip(first)) return" in src,
+                "if (!hasText && handleImageClip(first, skipIfExists)) return" in src,
         )
         // 只有 uri 的条目（文件管理器「复制」一个 .txt / .md）：声明为文本必须**交回文本路径**，
         // 否则历史里一条都不进，而同一份内容用功能面板「粘贴」却读得到 —— 两个入口结论相反。
         // 判据是**顺序**：若这段落在「记录图片已关闭」之后，关掉图片记录时仍会吞掉文本条目。
-        val body = TestSources.blockAfter(src, "private fun handleImageClip(item: android.content.ClipData.Item)")
+        val body = TestSources.blockAfter(src, "private fun handleImageClip(item: android.content.ClipData.Item, skipIfExists: Boolean = false)")
         val textual = body.indexOf("ClipboardStore.textualMime(declared) == true")
         val disabled = body.indexOf("imageCaptureEnabled")
         assertTrue("声明为文本的 URI 条目要交回文本路径", textual >= 0)

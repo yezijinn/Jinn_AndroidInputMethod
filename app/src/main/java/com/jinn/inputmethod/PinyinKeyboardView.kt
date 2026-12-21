@@ -395,7 +395,13 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     /** 拉伸倍率（null = 用户设定的键高，与不受浮层影响时逐像素一致） */
     private var floatingStretch: Float? = null
+    private var floatingWidthFactor = 1f
     private var floatingMode = false
+    private var lastBottomShiftFactor = 1f
+    private var bottomRowBasePadStart = 0
+    private var bottomRowBasePadTop = 0
+    private var bottomRowBasePadEnd = 0
+    private var bottomRowBasePadBottom = 0
 
     /** 字母行高的覆盖值（px；[floatingStretch] 派生，null = 用用户键高） */
     private var letterRowHeightOverridePx: Int? = null
@@ -467,10 +473,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
      */
     fun setFloatingStretch(factor: Float?, widthFactor: Float = 1f) {
         val next = factor?.coerceIn(FloatingKeyboard.MIN_STRETCH, FloatingKeyboard.MAX_STRETCH)
+        floatingWidthFactor = widthFactor
         // 底排字与图标内边距受**两条轴**共同约束：宽度决定「两字标签会不会横向顶出键框」，
         // 高度决定「两行标签 / 回车箭头会不会被压成一条线」（100% × 60% 时行高只剩 33dp，
         // 而图标的 13dp 内边距不变 ⇒ 箭头只剩 7dp，实测已经看不见）。
-        applyFloatingTextScale(minOf(widthFactor, next ?: 1f))
+        applyFloatingTextScale(minOf(floatingWidthFactor, next ?: 1f, lastBottomShiftFactor))
         if (next == floatingStretch) return
         floatingStretch = next
         val density = resources.displayMetrics.density
@@ -550,14 +557,24 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /** 当前是否处于拉伸态（调试日志用） */
     fun floatingStretchFactor(): Float? = floatingStretch
 
+    private fun refreshBottomRowTextScale() {
+        applyFloatingTextScale(minOf(floatingWidthFactor, floatingStretch ?: 1f, lastBottomShiftFactor))
+    }
+
     fun setFloatingMode(active: Boolean) {
         if (floatingMode == active) return
         floatingMode = active
-        applyBottomInset(prefs.bottomInsetDp, resources.displayMetrics.density)
+        val density = resources.displayMetrics.density
+        applyBottomInset(prefs.bottomInsetDp, density)
+        applyBottomShift(prefs.bottomShiftDp, density)
     }
 
     fun refreshBottomInset() {
         applyBottomInset(prefs.bottomInsetDp, resources.displayMetrics.density)
+    }
+
+    fun refreshBottomShift() {
+        applyBottomShift(prefs.bottomShiftDp, resources.displayMetrics.density)
     }
 
     private fun bottomRowView(): View? = keyboardBody.getChildAt(1)
@@ -1232,6 +1249,18 @@ class PinyinKeyboardView @JvmOverloads constructor(
         keyboardRoot = root
         candidateBar = root.findViewById(R.id.candidate_bar)
         keyboardBody = root.findViewById(R.id.keyboard_body)
+        bottomRowView()?.let { row ->
+            bottomRowBasePadStart = row.paddingStart
+            bottomRowBasePadTop = row.paddingTop
+            bottomRowBasePadEnd = row.paddingEnd
+            bottomRowBasePadBottom = row.paddingBottom
+            row.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+                val newW = right - left
+                if (newW > 0 && newW != oldRight - oldLeft) {
+                    applyBottomShift(prefs.bottomShiftDp, resources.displayMetrics.density)
+                }
+            }
+        }
         bottomSpacer = View(context).apply {
             visibility = View.GONE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -2163,6 +2192,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         applyLetterRowHeight(p.keyHeightDp, density)
         applyBottomRowHeight(p.bottomHeightDp, density)
         applyBottomInset(p.bottomInsetDp, density)
+        applyBottomShift(p.bottomShiftDp, density)
         styleNineKeyPads()
         val desc = "圆角=${KeyAppearance.formatDp(p.keyCornerDp)} 间隙=${KeyAppearance.formatDp(p.keyGapDp)}" +
             " 键高=${KeyAppearance.formatDp(p.keyHeightDp)} 底栏=${KeyAppearance.formatDp(p.bottomHeightDp)}"
@@ -2229,6 +2259,52 @@ class PinyinKeyboardView @JvmOverloads constructor(
             )).apply { height = px }
         }
         if (bottomSpacer.visibility != View.VISIBLE) bottomSpacer.visibility = View.VISIBLE
+    }
+
+    /** 底栏右移：左侧增加留白，其余按钮随 weight 比例自然缩小并按剩余宽比例缩放字号与图标内边距；悬浮模式不生效 */
+    private fun applyBottomShift(bottomShiftDp: Float, density: Float) {
+        val row = bottomRowView() ?: return
+        if (floatingMode || bottomShiftDp <= 0f) {
+            if (row.paddingStart != bottomRowBasePadStart ||
+                row.paddingTop != bottomRowBasePadTop ||
+                row.paddingEnd != bottomRowBasePadEnd ||
+                row.paddingBottom != bottomRowBasePadBottom
+            ) {
+                row.setPaddingRelative(
+                    bottomRowBasePadStart,
+                    bottomRowBasePadTop,
+                    bottomRowBasePadEnd,
+                    bottomRowBasePadBottom,
+                )
+            }
+            if (lastBottomShiftFactor != 1f) {
+                lastBottomShiftFactor = 1f
+                refreshBottomRowTextScale()
+            }
+            return
+        }
+        val rowWidth = row.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val requestedPx = (bottomShiftDp * density).roundToInt().coerceAtLeast(0)
+        val shiftPx = KeyAppearance.effectiveBottomShiftPx(requestedPx, rowWidth)
+        val targetStart = bottomRowBasePadStart + shiftPx
+        if (row.paddingStart != targetStart ||
+            row.paddingTop != bottomRowBasePadTop ||
+            row.paddingEnd != bottomRowBasePadEnd ||
+            row.paddingBottom != bottomRowBasePadBottom
+        ) {
+            row.setPaddingRelative(
+                targetStart,
+                bottomRowBasePadTop,
+                bottomRowBasePadEnd,
+                bottomRowBasePadBottom,
+            )
+        }
+        val innerWidth = (rowWidth - bottomRowBasePadStart - bottomRowBasePadEnd).coerceAtLeast(1)
+        val factor = KeyAppearance.bottomShiftWidthFactor(shiftPx, innerWidth)
+        if (factor != lastBottomShiftFactor) {
+            lastBottomShiftFactor = factor
+            refreshBottomRowTextScale()
+        }
     }
 
     /**

@@ -130,7 +130,8 @@ class PrefsBackupCoverageTest {
         //                       新增复制 / 粘贴 2 个显隐开关
         // 2026-12-21 起 147 → 145：全选 / 复制 / 粘贴迁入方向面板，移除对应 3 个开关，
         //                       新增工具栏「图库」显隐开关（toolbar_gallery_enabled）
-        assertEquals("提取到的键常量应是 145 个（改键数请同步本断言）", 145, keyConstants.size)
+        // 2026-12-21 起 145 → 146：新增底栏右移 1 键（bottom_shift_dp）
+        assertEquals("提取到的键常量应是 146 个（改键数请同步本断言）", 146, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -269,6 +270,7 @@ class PrefsBackupCoverageTest {
             "KEY_KEY_HEIGHT_DP" to "asFloat(v)",
             "KEY_BOTTOM_HEIGHT_DP" to "asFloat(v)",
             "KEY_BOTTOM_INSET_DP" to "asFloat(v)",
+            "KEY_BOTTOM_SHIFT_DP" to "asFloat(v)",
             "KEY_KEY_LETTER_UPPERCASE" to "asBool(v)",
             // 数字行开关（26 键区第一行字母之上那排 1234567890，默认关）
             "KEY_NUMBER_ROW_ENABLED" to "asBool(v)",
@@ -440,6 +442,8 @@ class PrefsBackupCoverageTest {
         assertEquals(KeyAppearance.MAX_BOTTOM_HEIGHT_DP, KeyAppearance.clampBottomHeightDp(1_000f), 0.001f)
         assertEquals(KeyAppearance.MIN_BOTTOM_INSET_DP, KeyAppearance.clampBottomInsetDp(-1_000f), 0.001f)
         assertEquals(KeyAppearance.MAX_BOTTOM_INSET_DP, KeyAppearance.clampBottomInsetDp(1_000f), 0.001f)
+        assertEquals(KeyAppearance.MIN_BOTTOM_SHIFT_DP, KeyAppearance.clampBottomShiftDp(-1_000f), 0.001f)
+        assertEquals(KeyAppearance.MAX_BOTTOM_SHIFT_DP, KeyAppearance.clampBottomShiftDp(1_000f), 0.001f)
         assertEquals(KeyTransparency.MIN_PERCENT, KeyTransparency.clampPercent(-500))
         assertEquals(KeyTransparency.MAX_PERCENT, KeyTransparency.clampPercent(500))
         assertEquals(CandidateText.MIN_SP, CandidateText.clampSp(0f), 0.001f)
@@ -684,6 +688,7 @@ class PrefsBackupCoverageTest {
             "KEY_KEY_GAP_DP" to "key_gap_dp",
             "KEY_KEY_HEIGHT_DP" to "key_height_dp",
             "KEY_BOTTOM_HEIGHT_DP" to "bottom_height_dp",
+            "KEY_BOTTOM_SHIFT_DP" to "bottom_shift_dp",
             "KEY_CANDIDATE_SPACING_DP" to "candidate_spacing_dp",
             "KEY_CANDIDATE_TEXT_SP" to "candidate_text_sp",
             "KEY_PINYIN_TEXT_SP" to "pinyin_text_sp",

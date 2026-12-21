@@ -1376,8 +1376,8 @@ class RecentFixesRegressionTest {
             assertFalse("第二行说明必须整条删除：$gone", gone in layout)
         }
         assertEquals(
-            "十个滑杆与标题的间距必须都是 0dp（2026-12-07 新增「增高鞋垫」滑杆，九 → 十）",
-            10,
+            "十一个滑杆与标题的间距必须都是 0dp（2026-12-21 新增「底栏右移」滑杆，十 → 十一）",
+            11,
             "android:layout_marginStart=\"0dp\"".toRegex().findAll(layout).count(),
         )
         assertFalse(
@@ -4590,7 +4590,7 @@ class RecentFixesRegressionTest {
         // 把旧值写回 prefs 覆盖导入后的新设置（与 PunctOutputActivity 同口径）。
         val appearanceXml = TestSources.codeOf(layoutOf("activity_key_appearance.xml"))
         val writeBackIds = listOf(
-            "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_bottom_height", "seek_bottom_inset", "seek_candidate_spacing",
+            "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_bottom_height", "seek_bottom_inset", "seek_bottom_shift", "seek_candidate_spacing",
             "seek_candidate_text_size", "seek_pinyin_text_size", "seek_pinyin_line_gap", "seek_key_transparency",
             "switch_letter_uppercase", "switch_key_hint", "switch_pinyin_quanpin",
             "switch_longpress_lower_uppercase", "switch_ignore_system_insets", "switch_symbol_grid_even",
@@ -6133,7 +6133,7 @@ class RecentFixesRegressionTest {
         // L-1288：嗅探不得在剪贴板监听回调里开流（跨进程 IO 会拖主线程）——
         // 判定随声明类型交给长活池，同一次开流完成
         assertTrue("嗅探不在监听回调里开流", "sniffImageFromUri" !in ctrl)
-        assertTrue("声明类型传后台", "BackgroundIo.runLong { saveImageFromUri(uri, declared) }" in ctrl)
+        assertTrue("声明类型传后台", "BackgroundIo.runLong { saveImageFromUri(uri, declared, skipIfExists) }" in ctrl)
         // L-1289：「不是图片」与「读不到」必须分开记（否则排障会怀疑用户复制的不是图）
         assertTrue("读不到单独归因", "读剪贴板图片失败" in ctrl)
         assertTrue("一次开流读头部", "private fun readImageOnce" in ctrl)
