@@ -8167,7 +8167,7 @@ class RecentFixesRegressionTest {
         assertTrue("退格触摸必须有 ACTION_MOVE 分支", "MotionEvent.ACTION_MOVE ->" in body)
         assertTrue(
             "滑出键面即停（出界判定 + 停循环）",
-            "if (backspaceHeld && !isInsideKey(btnBackspace, event))" in body &&
+            "if (backspaceHeld && !isInsideKey(target, event))" in body &&
                 "stopBackspaceRepeat()" in body,
         )
         assertBefore(

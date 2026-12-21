@@ -177,6 +177,13 @@ internal class SelectionExpectations(private val cap: Int = 4) {
         return true
     }
 
+    /** 调用失败时回滚刚登记的那条期望，避免留下悬空记录把外部变化误放行 */
+    fun dropLast(start: Int, end: Int) {
+        if (pending.isNotEmpty() && pending.last() == pack(start, end)) {
+            pending.removeLast()
+        }
+    }
+
     /** 会话边界清空：上个会话的期望在本会话里毫无意义 */
     fun clear() = pending.clear()
 

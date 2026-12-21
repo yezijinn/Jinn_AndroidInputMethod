@@ -992,12 +992,13 @@ class JinnIme : InputMethodService() {
         start: Int,
         end: Int,
     ): Boolean {
+        // 必须在 setSelection 之前登记期望：同进程或快响应宿主会在 setSelection 返回前同步触发
+        // onUpdateSelection，晚登记会被误判成「宿主改动选区」并在按下第一下方向键时立刻退出拖选。
+        selectionExpectations.note(start, end)
         val ok = runCatching { connection.setSelection(start, end) }
             .onFailure { Diagnostics.w(TAG, "选区/光标移动调用失败 ${it.javaClass.simpleName}") }
             .isSuccess
-        // 期望值只在**调用真的落地**后才登记：失败那次若也登记，之后遇到同坐标的外部改动会被
-        // 当成自有动作（拖选不退出、Anchor 陈旧）（2026-10-01，L-242）
-        if (ok) selectionExpectations.note(start, end)
+        if (!ok) selectionExpectations.dropLast(start, end)
         return ok
     }
 
@@ -1012,16 +1013,12 @@ class JinnIme : InputMethodService() {
             selectionFocus = sel.end
             Diagnostics.i(TAG, "拖选激活: Anchor=$selectionAnchor Focus=$selectionFocus")
         } else {
-            // 取消：清除选区 + 退出拖选 + 光标停在当前 Focus（不跳回 Anchor）
-            val end = selectionFocus.coerceAtLeast(0)
+            // 结束拖选模式，但保留当前选区高亮不塌缩回光标
             selectionActive = false
             selectionAnchor = -1
             selectionFocus = -1
-            if (applySelection(connection, end, end)) {
-                Diagnostics.i(TAG, "拖选取消: 光标停在 Focus=$end")
-            } else {
-                Diagnostics.w(TAG, "拖选取消: 宿主未接受（目标 $end）")
-            }
+            selectionExpectations.clear()
+            Diagnostics.i(TAG, "拖选结束: 保持当前选区")
         }
         pinyinKeyboard?.setSelectionActive(selectionActive)
     }
@@ -3783,6 +3780,11 @@ class JinnIme : InputMethodService() {
         val ours = selectionExpectations.consumeIfOurs(newSelStart, newSelEnd)
         if (!selectionActive) return
         if (ours) return
+        if (selectionAnchor >= 0 && selectionFocus >= 0) {
+            val (curStart, curEnd) = TextSelection.normalizedSelection(selectionAnchor, selectionFocus)
+            // 部分宿主会重复回传同一选区，此时仍在我们预期的拖选范围内，保持持续拖选
+            if (newSelStart == curStart && newSelEnd == curEnd) return
+        }
         Diagnostics.i(TAG, "宿主改动选区[$newSelStart,$newSelEnd]，退出拖选（Anchor/Focus 已失效）")
         clearSelectionState()
     }

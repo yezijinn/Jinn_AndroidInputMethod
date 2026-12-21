@@ -309,6 +309,19 @@ class TextSelectionTest {
     }
 
     @Test
+    fun dropLast_仅回滚末尾匹配的失败期望() {
+        val e = SelectionExpectations()
+        e.note(10, 20)
+        e.note(12, 22)
+        e.dropLast(10, 20) // 不匹配末尾，不得误删
+        assertTrue(e.consumeIfOurs(10, 20))
+        e.note(14, 24)
+        e.dropLast(14, 24) // 匹配末尾，回滚
+        assertFalse(e.consumeIfOurs(14, 24))
+        assertTrue(e.consumeIfOurs(12, 22))
+    }
+
+    @Test
     fun 打包编码不串味() {
         // 用「拼接字符串」或简单异或实现打包时，(1,0) 与 (0,1) 会相撞
         val a = SelectionExpectations()

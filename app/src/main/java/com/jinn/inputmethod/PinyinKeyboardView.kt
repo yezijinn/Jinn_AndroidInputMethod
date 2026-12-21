@@ -1119,6 +1119,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
 
     private val backspaceHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
+    private var activeBackspaceView: View? = null
     private var backspacePressStart = 0L
     /** 双击计数（双击后长按触发清空） */
     private var backspaceTapCount = 0
@@ -3366,10 +3367,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
      *    连续两次短按（间隔 < [doubleTapWindowMs]）后，第三次按住超过 [longPressClearMs]。
      *    正常快速删除（点 3 下）第三次是短按即松，不会误触。
      */
-    private fun handleBackspaceTouch(event: MotionEvent): Boolean {
+    private fun handleBackspaceTouch(event: MotionEvent, target: View = btnBackspace): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 backspaceHeld = true
+                activeBackspaceView = target
                 backspacePressStart = monotonicMs()
                 deleteOne()
                 // 按下立即发声，**只有这一声**：按住不松手时连删循环不再发声
@@ -3389,7 +3391,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
                     // 双击态已过期（过了窗口才按下）：立即失效，杜绝后续误触
                     backspaceTapCount = 0
                 }
-                btnBackspace.isPressed = true
+                target.isPressed = true
                 return true
             }
 
@@ -3399,7 +3401,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             // 按住时手抖几 dp 不该中止；出键面才是用户表达的「我要停」。
             // 停掉后不恢复：手指滑回来再抬也不当一次点击（stopBackspaceRepeat 已清双击计数）。
             MotionEvent.ACTION_MOVE -> {
-                if (backspaceHeld && !isInsideKey(btnBackspace, event)) {
+                if (backspaceHeld && !isInsideKey(target, event)) {
                     stopBackspaceRepeat()
                     Diagnostics.i(TAG, "退格连删: 手指滑出键面，停止删除")
                 }
@@ -3407,7 +3409,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                btnBackspace.isPressed = false
+                target.isPressed = false
+                if (activeBackspaceView === target) activeBackspaceView = null
                 if (!backspaceHeld) return true
                 backspaceHeld = false
                 val held = monotonicMs() - backspacePressStart
@@ -5904,13 +5907,18 @@ class PinyinKeyboardView @JvmOverloads constructor(
         for (i in 0 until panel.childCount) {
             val row = panel.getChildAt(i) as? ViewGroup ?: continue
             for (j in 0 until row.childCount) {
-                val key = row.getChildAt(j) as? TextView ?: continue
-                val accent = key === centerSelectionKey && selectionActive
-                key.background = xmlKeyBackground(useAccent = accent)
-                key.setTextColor(
-                    if (accent) KeyboardSkins.accentOnColor(skinToken(skin.accent, R.color.accent))
-                    else glyph,
-                )
+                val child = row.getChildAt(j)
+                if (child is TextView) {
+                    val accent = child === centerSelectionKey && selectionActive
+                    child.background = xmlKeyBackground(useAccent = accent)
+                    child.setTextColor(
+                        if (accent) KeyboardSkins.accentOnColor(skinToken(skin.accent, R.color.accent))
+                        else glyph,
+                    )
+                } else if (child is android.widget.ImageButton) {
+                    child.background = xmlKeyBackground()
+                    child.imageTintList = ColorStateList.valueOf(glyph)
+                }
             }
         }
     }
@@ -6957,11 +6965,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val rowH = directionRowHeightPx()
         if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "ensureDirectionPanel: rowH=$rowH")
 
-        // 行1（新增）：全选 复制 粘贴（从候选栏迁入，占用最上面一行）
+        // 行1（新增）：全选 复制 粘贴 删除（从候选栏迁入，最右侧复用主面板删除键行为）
         panel.addView(directionRow(rowH, listOf(
             directionActionKey("全选") { listener?.onSelectAll() } to 1f,
             directionActionKey("复制") { listener?.onCopy() } to 1f,
             directionActionKey("粘贴") { listener?.onPasteClipboard() } to 1f,
+            directionBackspaceKey() to 1f,
         )))
         // 行2：行首 上 行末
         panel.addView(directionRow(rowH, listOf(
@@ -7010,6 +7019,40 @@ class PinyinKeyboardView @JvmOverloads constructor(
      * 须显式补设，否则读屏只念到 ●/◉ 符号，与视觉状态不同源。
      */
     /** 构建方向面板顶行动作键（全选 / 复制 / 粘贴），复用功能键外观与音效 */
+    /** 构建方向面板顶行删除键：完全复用主面板删除键的点击 / 连删 / 滑出即停 / 双击长按清空逻辑 */
+    private fun directionBackspaceKey(): android.widget.ImageButton =
+        android.widget.ImageButton(context).apply {
+            setImageResource(R.drawable.ic_backspace)
+            contentDescription = context.getString(R.string.cd_backspace)
+            minimumWidth = 0
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            background = xmlKeyBackground()
+            imageTintList = ColorStateList.valueOf(skinToken(skin.functionGlyph, R.color.text_primary))
+            setOnTouchListener { view, event ->
+                val consumed = handleBackspaceTouch(event, view)
+                if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
+                consumed
+            }
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = "android.widget.Button"
+                    info.isClickable = true
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                }
+
+                override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                    if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+                        deleteOne()
+                        KeyFeedback.fire(TapSound.G_ERASE)
+                        return true
+                    }
+                    return super.performAccessibilityAction(host, action, args)
+                }
+            }
+        }
+
     private fun directionActionKey(label: String, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
@@ -7126,6 +7169,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         // 按下态也要复位：清理点里的「键盘收起」不保证收到 ACTION_CANCEL（那条路径才会关掉它），
         // 不复位的话退格键会停在按下外观，直到用户再点它一次
         btnBackspace.isPressed = false
+        activeBackspaceView?.isPressed = false
+        activeBackspaceView = null
         // 字母键的按住态同理（BUG.md L-1442 的第二面）：本函数是「视图被换掉 / 窗口隐藏而
         // 平台没补发 ACTION_CANCEL」的**唯一共享清理点**，计数若留在这里，`hasPressedKey` 会
         // 一直为真 ⇒ 定时换肤每一拍都判「用户按着键」静默延后，直到视图哪天被 detach。
