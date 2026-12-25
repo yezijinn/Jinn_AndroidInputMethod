@@ -583,6 +583,8 @@ internal class T9PinyinPadView(
     private var lastTotalHeightPx = 0
 
     private var sideSymbols: List<String> = T9SideSymbols.DEFAULT_SYMBOLS
+    private var sideRows: Int = T9SideSymbols.DEFAULT_ROWS
+    private var sideInitialized = false
     private var lastComposingEmpty = true
     private var lastLocked: List<String> = emptyList()
     private var lastSidebar: List<String> = emptyList()
@@ -714,10 +716,13 @@ internal class T9PinyinPadView(
         }
     }
 
-    fun updateSideSymbols(symbols: List<String>) {
+    fun updateSideSymbols(symbols: List<String>, rows: Int = sideRows) {
         val normalized = if (symbols.size == T9SideSymbols.COUNT) symbols else T9SideSymbols.DEFAULT_SYMBOLS
-        if (normalized == sideSymbols) return
+        val nextRows = T9SideSymbols.clampRows(rows)
+        if (sideInitialized && normalized == sideSymbols && nextRows == sideRows) return
+        sideInitialized = true
         sideSymbols = normalized.toList()
+        sideRows = nextRows
         applyRightButtonTexts()
         if (lastComposingEmpty) rebuildSidebar()
     }
@@ -732,14 +737,21 @@ internal class T9PinyinPadView(
     }
 
     private fun applyRightButtonTexts() {
+        val activeRight = T9SideSymbols.rightIndices(sideRows)
         for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
-            val sym = sideSymbols.getOrElse(T9SideSymbols.LEFT_COUNT + i) {
-                T9SideSymbols.DEFAULT_RIGHT[i]
-            }
-            rightButtons[i].apply {
-                text = sym
-                contentDescription = sym
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
+            val slotIndex = T9SideSymbols.LEFT_COUNT + i
+            val visible = slotIndex in activeRight
+            val btn = rightButtons[i]
+            btn.visibility = if (visible) View.VISIBLE else View.GONE
+            if (visible) {
+                val sym = sideSymbols.getOrElse(slotIndex) {
+                    T9SideSymbols.DEFAULT_RIGHT[i]
+                }
+                btn.apply {
+                    text = sym
+                    contentDescription = sym
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
+                }
             }
         }
     }
@@ -815,8 +827,8 @@ internal class T9PinyinPadView(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            for (i in 0 until T9SideSymbols.LEFT_COUNT) {
-                val sym = sideSymbols.getOrElse(i) { T9SideSymbols.DEFAULT_LEFT[i] }
+            for (slotIndex in T9SideSymbols.leftIndices(sideRows)) {
+                val sym = sideSymbols.getOrElse(slotIndex) { T9SideSymbols.DEFAULT_LEFT[slotIndex] }
                 val tv = TextView(context).apply {
                     text = sym
                     contentDescription = sym

@@ -6549,8 +6549,23 @@ class JinnIme : InputMethodService() {
         // 导致用户复制的内容被误判为「自身操作」而跳过保存。
         // 兜底：宿主连接失效时裸调 commitText 会从主线程带走 IME 进程。**必须留痕** ——
         // 打字路径失败时用户只会看到「字没上去」，日志里得留下原因（2026-10-01，L-241）
-        runCatching { currentInputConnection?.commitText(text, 1) }
-            .onFailure { Diagnostics.w(TAG, "commit: 上屏失败 ${it.javaClass.simpleName}") }
+        val split = if (prefs.pairedSymbolCursorInside) PairedSymbols.centerSplitIndex(text) else null
+        runCatching {
+            val conn = currentInputConnection
+            if (split != null && conn != null) {
+                val left = text.substring(0, split)
+                val right = text.substring(split)
+                conn.beginBatchEdit()
+                try {
+                    conn.commitText(left, 1)
+                    conn.commitText(right, 0)
+                } finally {
+                    conn.endBatchEdit()
+                }
+            } else {
+                conn?.commitText(text, 1)
+            }
+        }.onFailure { Diagnostics.w(TAG, "commit: 上屏失败 ${it.javaClass.simpleName}") }
     }
 
     /**

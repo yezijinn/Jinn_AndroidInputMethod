@@ -795,6 +795,16 @@ class Prefs(private val appContext: Context) {
             }
         }
 
+    /** 9 键拼音左右侧边按钮行数档位（3 / 4 / 5，出厂预设 [T9SideSymbols.DEFAULT_ROWS] = 4） */
+    var t9SideRows: Int
+        get() = T9SideSymbols.clampRows(intOr(KEY_T9_SIDE_ROWS, T9SideSymbols.DEFAULT_ROWS))
+        set(value) = sp.edit { putInt(KEY_T9_SIDE_ROWS, T9SideSymbols.clampRows(value)) }
+
+    /** 成对符号输出时光标是否自动定位到中间（false = 末尾《》|，出厂默认；true = 中间《|》） */
+    var pairedSymbolCursorInside: Boolean
+        get() = boolOr(KEY_PAIRED_SYMBOL_CURSOR_INSIDE, false)
+        set(value) = sp.edit { putBoolean(KEY_PAIRED_SYMBOL_CURSOR_INSIDE, value) }
+
     /**
      * 键盘透明度（百分比；0 = 完全不透明，上界与两档 alpha 换算见 [KeyTransparency]）。
      *
@@ -2217,6 +2227,8 @@ class Prefs(private val appContext: Context) {
         // 字面量固化成用户值，将来调默认顺序对老用户永久失效
         if (sp.contains(KEY_NUMBER_ROW_LABELS)) put(KEY_NUMBER_ROW_LABELS, numberRowLabels)
         if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)
+        if (sp.contains(KEY_T9_SIDE_ROWS)) put(KEY_T9_SIDE_ROWS, t9SideRows)
+        put(KEY_PAIRED_SYMBOL_CURSOR_INSIDE, pairedSymbolCursorInside)
         put(KEY_KEY_TRANSPARENCY_PERCENT, keyTransparencyPercent)
         // 敲击音效反馈：音色选择与震动档位都是用户偏好，换机必须带走（见 KEY_TAP_* 注释）
         put(KEY_TAP_SOUND_ENABLED, tapSoundEnabled)
@@ -2496,6 +2508,8 @@ class Prefs(private val appContext: Context) {
                     if (normalized.length > MAX_NUMBER_ROW_LABELS_CHARS) bad(key)
                     else { t9SideSymbols = normalized; ok() }
                 } ?: bad(key)
+                KEY_T9_SIDE_ROWS -> asInt(v)?.let { t9SideRows = it; ok() } ?: bad(key)
+                KEY_PAIRED_SYMBOL_CURSOR_INSIDE -> asBool(v)?.let { pairedSymbolCursorInside = it; ok() } ?: bad(key)
                 KEY_CAPS_ONE_SHOT -> asBool(v)?.let { capsOneShot = it; ok() } ?: bad(key)
                 KEY_LONGPRESS_LOWER_UPPERCASE ->
                     asBool(v)?.let { longPressLowerUppercase = it; ok() } ?: bad(key)
@@ -2983,6 +2997,12 @@ class Prefs(private val appContext: Context) {
 
         /** 9 键拼音左右两列 9 个符号按钮的文本（JSON 数组恒 9 项，`""` = 默认；见 [T9SideSymbols]） */
         private const val KEY_T9_SIDE_SYMBOLS = "t9_side_symbols"
+
+        /** 9 键拼音左右两列按钮行数档位（3 / 4 / 5，默认 4） */
+        private const val KEY_T9_SIDE_ROWS = "t9_side_rows"
+
+        /** 成对符号输出时光标位置（false = 末尾，true = 中间） */
+        private const val KEY_PAIRED_SYMBOL_CURSOR_INSIDE = "paired_symbol_cursor_inside"
         private const val KEY_CAPS_ONE_SHOT = "caps_one_shot"
         private const val KEY_LONGPRESS_LOWER_UPPERCASE = "longpress_lower_uppercase"
         private const val KEY_CANDIDATE_SPACING_DP = "candidate_spacing_dp"

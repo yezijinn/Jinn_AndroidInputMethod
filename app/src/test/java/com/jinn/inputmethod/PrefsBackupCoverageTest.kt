@@ -131,7 +131,8 @@ class PrefsBackupCoverageTest {
         // 2026-12-21 起 147 → 145：全选 / 复制 / 粘贴迁入方向面板，移除对应 3 个开关，
         //                       新增工具栏「图库」显隐开关（toolbar_gallery_enabled）
         // 2026-12-21 起 145 → 146：新增底栏右移 1 键（bottom_shift_dp）
-        assertEquals("提取到的键常量应是 146 个（改键数请同步本断言）", 146, keyConstants.size)
+        // 2026-12-25 起 146 → 148：新增 9 键侧边布局行数（t9_side_rows）与成对符号光标位置（paired_symbol_cursor_inside）
+        assertEquals("提取到的键常量应是 148 个（改键数请同步本断言）", 148, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -174,6 +175,8 @@ class PrefsBackupCoverageTest {
             "KEY_COMPOSING" to "asBool(v)",
             "KEY_SHUANGPIN" to "asBool(v)",
             "KEY_T9_QUANPIN" to "asBool(v)",
+            "KEY_T9_SIDE_ROWS" to "asInt(v)",
+            "KEY_PAIRED_SYMBOL_CURSOR_INSIDE" to "asBool(v)",
             "KEY_SHUANGPIN_SCHEME" to "asInt(v)",
             "KEY_KB_ENGLISH" to "asBool(v)",
             "KEY_AUTO_SHOW_KB" to "asBool(v)",
@@ -681,6 +684,8 @@ class PrefsBackupCoverageTest {
             "KEY_SYMBOL_GRID_EVEN" to "symbol_grid_even",
             "KEY_NUMBER_ROW_LABELS" to "number_row_labels",
             "KEY_T9_SIDE_SYMBOLS" to "t9_side_symbols",
+            "KEY_T9_SIDE_ROWS" to "t9_side_rows",
+            "KEY_PAIRED_SYMBOL_CURSOR_INSIDE" to "paired_symbol_cursor_inside",
             "KEY_CAPS_ONE_SHOT" to "caps_one_shot",
             "KEY_LONGPRESS_LOWER_UPPERCASE" to "longpress_lower_uppercase",
             // 外观页的滑杆

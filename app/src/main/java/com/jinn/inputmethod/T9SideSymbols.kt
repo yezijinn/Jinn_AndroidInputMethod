@@ -26,6 +26,14 @@ object T9SideSymbols {
     /** 单槽上限（码点）：最长不超过 3 个中文字符的长度 */
     const val MAX_CHARS = 3
 
+    /** 9 键左右侧边按钮的行数档位（右列含首位固定删除键） */
+    const val ROWS_5 = 5
+    const val ROWS_4 = 4
+    const val ROWS_3 = 3
+
+    /** 出厂预设：左右各 4 键 */
+    const val DEFAULT_ROWS = ROWS_4
+
     /** 左列默认 5 个全角符号 */
     val DEFAULT_LEFT: List<String> = listOf("？", "！", "、", "：", "@")
 
@@ -34,6 +42,38 @@ object T9SideSymbols {
 
     /** 默认全部 9 项（左 5 + 右 4，永不为空） */
     val DEFAULT_SYMBOLS: List<String> = DEFAULT_LEFT + DEFAULT_RIGHT
+
+    /** 行数档位钳位：仅允许 3 / 4 / 5，其余一律回落 [DEFAULT_ROWS] */
+    fun clampRows(rows: Int): Int = when (rows) {
+        ROWS_3, ROWS_4, ROWS_5 -> rows
+        else -> DEFAULT_ROWS
+    }
+
+    /** 指定档位下左列生效的槽位下标（指向 [DEFAULT_SYMBOLS]） */
+    fun leftIndices(rows: Int): List<Int> = when (clampRows(rows)) {
+        ROWS_3 -> listOf(0, 1, 2)
+        ROWS_4 -> listOf(0, 1, 2, 3)
+        else -> listOf(0, 1, 2, 3, 4)
+    }
+
+    /** 指定档位下右列生效的槽位下标（不含固定删除键，指向 [DEFAULT_SYMBOLS]） */
+    fun rightIndices(rows: Int): List<Int> = when (clampRows(rows)) {
+        ROWS_3 -> listOf(6, 8)
+        ROWS_4 -> listOf(5, 6, 8)
+        else -> listOf(5, 6, 7, 8)
+    }
+
+    /** 指定档位下左列生效的符号文本 */
+    fun activeLeft(raw: String?, rows: Int): List<String> {
+        val eff = effective(raw)
+        return leftIndices(rows).map { eff[it] }
+    }
+
+    /** 指定档位下右列生效的符号文本（不含固定删除键） */
+    fun activeRight(raw: String?, rows: Int): List<String> {
+        val eff = effective(raw)
+        return rightIndices(rows).map { eff[it] }
+    }
 
     /**
      * 持久化串 → 9 个**原始槽位**（`""` = 该槽未自定义）。

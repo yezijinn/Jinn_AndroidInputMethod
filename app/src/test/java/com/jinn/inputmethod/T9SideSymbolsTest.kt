@@ -85,5 +85,50 @@ class T9SideSymbolsTest {
         assertEquals("\"\\", parsed[3])
         assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(listOf("……"))).size)
         assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(List(12) { "x" })).size)
+
+        // ── 9 键侧边行数档位（默认 4 键，支持 5 / 4 / 3 键）──
+        assertEquals(T9SideSymbols.ROWS_4, T9SideSymbols.DEFAULT_ROWS)
+        assertEquals(3, T9SideSymbols.clampRows(3))
+        assertEquals(4, T9SideSymbols.clampRows(4))
+        assertEquals(5, T9SideSymbols.clampRows(5))
+        assertEquals(4, T9SideSymbols.clampRows(0))
+        assertEquals(4, T9SideSymbols.clampRows(6))
+        assertEquals(listOf("？", "！", "、", "：", "@"), T9SideSymbols.activeLeft(null, T9SideSymbols.ROWS_5))
+        assertEquals(listOf("“”", "《》", "【】", "（）"), T9SideSymbols.activeRight(null, T9SideSymbols.ROWS_5))
+        assertEquals(listOf("？", "！", "、", "："), T9SideSymbols.activeLeft(null, T9SideSymbols.ROWS_4))
+        assertEquals(listOf("“”", "《》", "（）"), T9SideSymbols.activeRight(null, T9SideSymbols.ROWS_4))
+        assertEquals(listOf("？", "！", "、"), T9SideSymbols.activeLeft(null, T9SideSymbols.ROWS_3))
+        assertEquals(listOf("《》", "（）"), T9SideSymbols.activeRight(null, T9SideSymbols.ROWS_3))
+
+        // ── 成对符号光标中点定位 ──
+        for ((pair, expectedSplit) in listOf(
+            "《》" to 1,
+            "“”" to 1,
+            "（）" to 1,
+            "【】" to 1,
+            "()" to 1,
+            "[]" to 1,
+            "{}" to 1,
+            "<>" to 1,
+            "「」" to 1,
+            "『』" to 1,
+            "︵︶" to 1,
+            "\"\"" to 1,
+            "''" to 1,
+            "**" to 1,
+            "~~~~" to 2,
+            "/**/" to 2,
+            "{{}}" to 2,
+            "《《》》" to 2,
+        )) {
+            assertEquals("pair=$pair 应定位到中点", expectedSplit, PairedSymbols.centerSplitIndex(pair))
+        }
+        for (nonPair in listOf(
+            "", "？", "……", "——", "--", "..", "！！", "？？", "。。",
+            "哈哈", "aa", "11", "a()", "( )", "（） ", "([{",
+            "(]", "（】", "[}", "“’", "｢)",
+        )) {
+            assertEquals("nonPair=$nonPair 不应拆开光标", null, PairedSymbols.centerSplitIndex(nonPair))
+        }
     }
 }

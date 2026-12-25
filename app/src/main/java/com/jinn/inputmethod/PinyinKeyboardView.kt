@@ -5765,9 +5765,9 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
     }
 
-    /** 即时刷新 9 键拼音左右两列自定义符号（主线程）。 */
+    /** 即时刷新 9 键拼音左右两列自定义符号与行数档位（主线程）。 */
     fun applyT9SideSymbols() {
-        t9PinyinPad?.updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
+        t9PinyinPad?.updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols), prefs.t9SideRows)
     }
 
     /**
@@ -6607,7 +6607,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             onBackspaceClear = { onTripleBackspace() },
         ).apply {
             visibility = View.GONE
-            updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols))
+            updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols), prefs.t9SideRows)
         }
         contentArea.addView(
             pad,

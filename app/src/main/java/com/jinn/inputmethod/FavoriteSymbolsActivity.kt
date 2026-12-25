@@ -178,11 +178,18 @@ class FavoriteSymbolsActivity : Activity() {
         // ── 9 键拼音面板 · 左右符号 ──
         const val TEXT_T9_SIDE_SECTION = "9 键拼音面板 · 左右符号"
         const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘，留空恢复默认"
-        const val TEXT_T9_SIDE_LEFT = "左列（5 格）"
-        const val TEXT_T9_SIDE_RIGHT = "右列（首位固定 ⌫，下方 4 格可自定义）"
+        const val TEXT_T9_ROWS_5 = "左右各 5 键"
+        const val TEXT_T9_ROWS_4 = "左右各 4 键"
+        const val TEXT_T9_ROWS_3 = "左右各 3 键"
         const val TEXT_T9_SIDE_TITLE = "9 键符号输出"
         const val TEXT_T9_SIDE_DIALOG_HINT = "留空 = 恢复默认（最多 3 个字）"
         const val TEXT_T9_SIDE_TOO_LONG = "最多 3 个字符"
+
+        // ── 成对符号 · 光标位置 ──
+        const val TEXT_PAIRED_CURSOR_SECTION = "成对符号 · 光标位置"
+        const val TEXT_PAIRED_CURSOR_HINT = "自动识别常见与自定义成对符号"
+        const val TEXT_PAIRED_CURSOR_END = "末尾 《》|"
+        const val TEXT_PAIRED_CURSOR_INSIDE = "中间 《|》"
 
         // ── 符号面板 · 「收藏」分组 ──
         const val TEXT_FAVORITE_SECTION = "符号面板 · 「收藏」分组"
@@ -253,6 +260,7 @@ class FavoriteSymbolsActivity : Activity() {
         // 排在空态分支后面就会出现「收藏空了 ⇒ 数字行分区也跟着消失」。
         renderNumberRowSection()
         renderT9SideSection()
+        renderPairedCursorSection()
         addSectionHeader(TEXT_FAVORITE_SECTION, TEXT_FAVORITE_HINT)
         if (pages.isEmpty()) {
             listContainer.addView(TextView(this).apply {
@@ -425,23 +433,67 @@ class FavoriteSymbolsActivity : Activity() {
      */
     private fun renderT9SideSection() {
         val prefs = Prefs(this)
+        val rows = prefs.t9SideRows
         val symbols = T9SideSymbols.effective(prefs.t9SideSymbols)
 
         addSectionHeader(TEXT_T9_SIDE_SECTION, TEXT_T9_SIDE_HINT)
 
         val cell = PageStyle.dp(this, 44)
+        val gap = PageStyle.dp(this, 4)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        fun addRow(label: String, offset: Int, count: Int) {
+        // 布局切换开关：左右各 5 / 4 / 3 键（出厂预设 4 键）
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, PageStyle.dp(context, 6))
+        }
+        val modes = listOf(
+            T9SideSymbols.ROWS_5 to TEXT_T9_ROWS_5,
+            T9SideSymbols.ROWS_4 to TEXT_T9_ROWS_4,
+            T9SideSymbols.ROWS_3 to TEXT_T9_ROWS_3,
+        )
+        modes.forEachIndexed { idx, (mode, label) ->
+            val selected = mode == rows
+            modeRow.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                isAllCaps = false
+                maxLines = 1
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                background = getDrawable(
+                    if (selected) R.drawable.btn_aurora_primary else R.drawable.btn_aurora_secondary
+                )
+                setTextColor(getColor(if (selected) R.color.text_on_accent else R.color.text_primary))
+                stateListAnimator = null
+                elevation = 0f
+                layoutParams = LinearLayout.LayoutParams(0, PageStyle.dp(context, 36), 1f).apply {
+                    if (idx > 0) marginStart = gap
+                }
+                setOnClickListener {
+                    if (prefs.t9SideRows == mode) return@setOnClickListener
+                    prefs.t9SideRows = mode
+                    if (!prefs.flush()) Diagnostics.w(TAG, "9 键左右布局档位落盘失败（改动可能回退）")
+                    JinnIme.onT9SideSymbolsChanged()
+                    renderPages()
+                }
+            })
+        }
+        box.addView(modeRow)
+
+        fun addRow(label: String, slots: List<Int>, topPadDp: Int) {
             box.addView(TextView(this).apply {
                 text = label
                 textSize = 11f
                 setTextColor(getColor(R.color.text_secondary))
-                setPadding(0, if (offset == 0) 0 else PageStyle.dp(context, 6), 0, PageStyle.dp(context, 3))
+                setPadding(0, if (topPadDp == 0) 0 else PageStyle.dp(context, topPadDp), 0, PageStyle.dp(context, 3))
             })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in 0 until count) {
-                val slotIndex = offset + i
+            for (slotIndex in slots) {
                 val sym = symbols[slotIndex]
                 row.addView(Button(this).apply {
                     text = sym
@@ -465,9 +517,56 @@ class FavoriteSymbolsActivity : Activity() {
             box.addView(row)
         }
 
-        addRow(TEXT_T9_SIDE_LEFT, 0, T9SideSymbols.LEFT_COUNT)
-        addRow(TEXT_T9_SIDE_RIGHT, T9SideSymbols.LEFT_COUNT, T9SideSymbols.RIGHT_COUNT)
+        val leftSlots = T9SideSymbols.leftIndices(rows)
+        val rightSlots = T9SideSymbols.rightIndices(rows)
+        addRow("左列（${leftSlots.size} 格）", leftSlots, 0)
+        addRow("右列（首位固定 ⌫，下方 ${rightSlots.size} 格可自定义）", rightSlots, 6)
         PageStyle.addCard(listContainer, box)
+    }
+
+    /** 成对符号输出时光标位置切换：末尾《》|（默认） vs 中间《|》 */
+    private fun renderPairedCursorSection() {
+        val prefs = Prefs(this)
+        val inside = prefs.pairedSymbolCursorInside
+        addSectionHeader(TEXT_PAIRED_CURSOR_SECTION, TEXT_PAIRED_CURSOR_HINT)
+
+        val gap = PageStyle.dp(this, 4)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modes = listOf(
+            false to TEXT_PAIRED_CURSOR_END,
+            true to TEXT_PAIRED_CURSOR_INSIDE,
+        )
+        modes.forEachIndexed { idx, (mode, label) ->
+            val selected = mode == inside
+            row.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                isAllCaps = false
+                maxLines = 1
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                background = getDrawable(
+                    if (selected) R.drawable.btn_aurora_primary else R.drawable.btn_aurora_secondary
+                )
+                setTextColor(getColor(if (selected) R.color.text_on_accent else R.color.text_primary))
+                stateListAnimator = null
+                elevation = 0f
+                layoutParams = LinearLayout.LayoutParams(0, PageStyle.dp(context, 36), 1f).apply {
+                    if (idx > 0) marginStart = gap
+                }
+                setOnClickListener {
+                    if (prefs.pairedSymbolCursorInside == mode) return@setOnClickListener
+                    prefs.pairedSymbolCursorInside = mode
+                    if (!prefs.flush()) Diagnostics.w(TAG, "成对符号光标模式落盘失败（改动可能回退）")
+                    renderPages()
+                }
+            })
+        }
+        PageStyle.addCard(listContainer, row)
     }
 
     private fun showT9SideDialog(index: Int, initial: String? = null) {
