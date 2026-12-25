@@ -130,6 +130,16 @@ class KeyAppearanceTest {
         assertEquals(69, KeyAppearance.BOTTOM_HEIGHT_PROGRESS_MAX)
         assertEquals(50, KeyAppearance.BOTTOM_INSET_PROGRESS_MAX)
         assertEquals(120, KeyAppearance.BOTTOM_SHIFT_PROGRESS_MAX)
+        assertEquals(96, KeyAppearance.T9_COL_PROGRESS_MAX)
+        assertEquals(0f, KeyAppearance.clampT9ColDp(-5f), 0f)
+        assertEquals(0f, KeyAppearance.clampT9ColDp(0f), 0f)
+        assertEquals(96f, KeyAppearance.clampT9ColDp(999f), 0f)
+        assertEquals(48f, KeyAppearance.t9ColProgressToDp(48), 0f)
+        assertEquals(48, KeyAppearance.t9ColDpToProgress(48f))
+        assertEquals(360 to 360, KeyAppearance.clampT9SideWidthPx(400, 400, 1080, 24 * 3))
+        assertEquals(72 to 72, KeyAppearance.clampT9SideWidthPx(0, 0, 1080, 72))
+        assertEquals(400 to 400, KeyAppearance.clampT9SideWidthPx(400, 400, 0, 72))
+        assertEquals(72 to 72, KeyAppearance.clampT9SideWidthPx(96 * 3, 96 * 3, 216, 72))
         assertEquals(
             KeyAppearance.MAX_BOTTOM_SHIFT_DP,
             KeyAppearance.bottomShiftProgressToDp(KeyAppearance.BOTTOM_SHIFT_PROGRESS_MAX),

@@ -120,6 +120,19 @@ object KeyAppearance {
     /** 底栏文字与图标缩放下限（与悬浮模式同口径） */
     const val MIN_BOTTOM_SHIFT_SCALE = 0.72f
 
+    // ── 9 键拼音左右列宽（dp）：0 = 自动（沿用底栏宽），彼此独立 ──
+
+    const val MIN_T9_COL_DP = 0f
+    const val MAX_T9_COL_DP = 96f
+    const val T9_COL_STEP_DP = 1f
+    const val DEFAULT_T9_COL_DP = 0f
+
+    /** 侧列最小可用宽（dp）：低于此值符号与角标无法辨认 */
+    const val MIN_ACTIVE_T9_COL_DP = 24f
+
+    /** SeekBar 最大进度（9 键左/右列宽：0..96dp，步进 1dp） */
+    val T9_COL_PROGRESS_MAX: Int = progressSteps(MIN_T9_COL_DP, MAX_T9_COL_DP, T9_COL_STEP_DP)
+
     /** SeekBar 最大进度（高度：见 [MIN_KEY_HEIGHT_DP]~[MAX_KEY_HEIGHT_DP]，步进 [KEY_HEIGHT_STEP_DP]） */
     val KEY_HEIGHT_PROGRESS_MAX: Int = progressSteps(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP, KEY_HEIGHT_STEP_DP)
 
@@ -196,6 +209,35 @@ object KeyAppearance {
         if (effectiveShiftPx <= 0 || innerWidthPx <= 0) return 1f
         val remaining = (innerWidthPx - effectiveShiftPx).coerceAtLeast(1)
         return (remaining.toFloat() / innerWidthPx.toFloat()).coerceIn(MIN_BOTTOM_SHIFT_SCALE, 1f)
+    }
+
+    /** 把任意输入钳到 9 键侧列宽定义域内并对齐到 1dp */
+    fun clampT9ColDp(dp: Float): Float =
+        snap(dp, MIN_T9_COL_DP, MAX_T9_COL_DP, DEFAULT_T9_COL_DP, T9_COL_STEP_DP)
+
+    /** 9 键侧列宽 dp → SeekBar 进度 */
+    fun t9ColDpToProgress(dp: Float): Int =
+        ((clampT9ColDp(dp) - MIN_T9_COL_DP) / T9_COL_STEP_DP).roundToInt()
+            .coerceIn(0, T9_COL_PROGRESS_MAX)
+
+    /** SeekBar 进度 → 9 键侧列宽 dp */
+    fun t9ColProgressToDp(progress: Int): Float =
+        clampT9ColDp(MIN_T9_COL_DP + progress.coerceIn(0, T9_COL_PROGRESS_MAX) * T9_COL_STEP_DP)
+
+    /**
+     * 钳位左右侧列像素宽：各不超总宽 1/3（中列至少占 1/3 且不小于任一侧列），
+     * 且不小于 [minSidePx]（窄屏自动让位于 1/3 上限）。总宽非正时原样返回，等 layout 回调。
+     */
+    fun clampT9SideWidthPx(
+        reqLeftPx: Int,
+        reqRightPx: Int,
+        totalWidthPx: Int,
+        minSidePx: Int,
+    ): Pair<Int, Int> {
+        if (totalWidthPx <= 0) return reqLeftPx to reqRightPx
+        val cap = totalWidthPx / 3
+        val minSide = minSidePx.coerceAtMost(cap)
+        return reqLeftPx.coerceIn(minSide, cap) to reqRightPx.coerceIn(minSide, cap)
     }
 
     // ── 候选栏字距（dp）──

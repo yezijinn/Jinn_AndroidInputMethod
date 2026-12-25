@@ -847,9 +847,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private var digitNumpad: DigitNumpadView? = null
     private var t9PinyinPad: T9PinyinPadView? = null
     private var evenSymbolPad: EvenSymbolPadView? = null
-    private val syncT9ColumnsTask = Runnable {
-        t9PinyinPad?.applyColumnWidths(btnSymbol.width, btnEnter.width)
-    }
+    private val syncT9ColumnsTask = Runnable { applyT9ColumnWidths() }
     private val t9LockedSyllables = ArrayList<String>()
     private var t9KeySpanByCandidate: Map<String, Int> = emptyMap()
     private var t9PinyinByCandidate: Map<String, String> = emptyMap()
@@ -1344,6 +1342,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
         btnSymbol.addOnLayoutChangeListener(syncT9Columns)
         btnEnter.addOnLayoutChangeListener(syncT9Columns)
+        root.addOnLayoutChangeListener(syncT9Columns)
         btnShift = root.findViewById(R.id.key_shift)
         btnComma = root.findViewById(R.id.key_comma)
         btnPeriod = root.findViewById(R.id.key_period)
@@ -2130,6 +2129,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             // 键盘高度会突跳。构建那条路径只覆盖「展开之前就已改好」的情形
             directionPanel?.let { applyDirectionRowHeights(it) }
         }
+        applyT9ColumnWidths()
     }
 
     /**
@@ -5765,9 +5765,27 @@ class PinyinKeyboardView @JvmOverloads constructor(
         }
     }
 
-    /** 即时刷新 9 键拼音左右两列自定义符号与行数档位（主线程）。 */
+    /** 即时刷新 9 键拼音左右两列自定义符号、副符号与行数档位（主线程）。 */
     fun applyT9SideSymbols() {
-        t9PinyinPad?.updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols), prefs.t9SideRows)
+        t9PinyinPad?.updateSideSymbols(
+            T9SideSymbols.effective(prefs.t9SideSymbols),
+            prefs.t9SideRows,
+            T9SideSymbols.effectiveSub(prefs.t9SideSubSymbols),
+        )
+    }
+
+    /** 即时重算 9 键左右侧列像素宽：0dp 自动取底栏宽，自定义值钳到总宽 1/3 以内。 */
+    fun applyT9ColumnWidths() {
+        val pad = t9PinyinPad ?: return
+        val density = resources.displayMetrics.density
+        val minSidePx = (KeyAppearance.MIN_ACTIVE_T9_COL_DP * density).toInt()
+        val totalPx = if (width > 0) width else contentArea.width
+        val leftDp = prefs.t9LeftColDp
+        val rightDp = prefs.t9RightColDp
+        val reqLeftPx = if (leftDp > 0f) (leftDp * density).roundToInt() else btnSymbol.width
+        val reqRightPx = if (rightDp > 0f) (rightDp * density).roundToInt() else btnEnter.width
+        val (leftPx, rightPx) = KeyAppearance.clampT9SideWidthPx(reqLeftPx, reqRightPx, totalPx, minSidePx)
+        pad.applyColumnWidths(leftPx, rightPx)
     }
 
     /**
@@ -6498,8 +6516,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val insetPx = keyInsetPx.roundToInt()
         digitNumpad?.applyStyle(skin, rowPx * 3, keyCornerPx, insetPx, keyFaceAlpha)
         t9PinyinPad?.let { pad ->
-            pad.applyColumnWidths(btnSymbol.width, btnEnter.width)
             pad.applyStyle(skin, rowPx, keyCornerPx, insetPx, keyFaceAlpha)
+            applyT9ColumnWidths()
         }
         evenSymbolPad?.applyStyle(skin, rowPx * 3, keyCornerPx, insetPx, keyFaceAlpha)
     }
@@ -6607,7 +6625,11 @@ class PinyinKeyboardView @JvmOverloads constructor(
             onBackspaceClear = { onTripleBackspace() },
         ).apply {
             visibility = View.GONE
-            updateSideSymbols(T9SideSymbols.effective(prefs.t9SideSymbols), prefs.t9SideRows)
+            updateSideSymbols(
+                T9SideSymbols.effective(prefs.t9SideSymbols),
+                prefs.t9SideRows,
+                T9SideSymbols.effectiveSub(prefs.t9SideSubSymbols),
+            )
         }
         contentArea.addView(
             pad,
@@ -6618,6 +6640,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
         )
         t9PinyinPad = pad
         styleNineKeyPads()
+        post(syncT9ColumnsTask)
         return pad
     }
 

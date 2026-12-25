@@ -7236,10 +7236,16 @@ class JinnIme : InputMethodService() {
             ime.ui.post { ime.pinyinKeyboard?.applyNumberRowLabels() }
         }
 
-        /** 符号自定义页改了 9 键拼音左右两列符号后调用：只刷这 9 槽，不重建键盘视图。 */
+        /** 符号自定义页改了 9 键拼音左右两列符号（含右上角副符号）后调用：只刷这 9 槽，不重建键盘视图。 */
         fun onT9SideSymbolsChanged() {
             val ime = instance?.get() ?: return
             ime.ui.post { ime.pinyinKeyboard?.applyT9SideSymbols() }
+        }
+
+        /** 外观页拖动 9 键左/右列宽松手后调用：只重算侧列像素宽，不重建候选栏、不清 composing。 */
+        fun onT9ColumnsChanged() {
+            val ime = instance?.get() ?: return
+            ime.ui.post { ime.pinyinKeyboard?.applyT9ColumnWidths() }
         }
 
         /**

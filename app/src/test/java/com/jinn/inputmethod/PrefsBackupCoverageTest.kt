@@ -132,7 +132,9 @@ class PrefsBackupCoverageTest {
         //                       新增工具栏「图库」显隐开关（toolbar_gallery_enabled）
         // 2026-12-21 起 145 → 146：新增底栏右移 1 键（bottom_shift_dp）
         // 2026-12-25 起 146 → 148：新增 9 键侧边布局行数（t9_side_rows）与成对符号光标位置（paired_symbol_cursor_inside）
-        assertEquals("提取到的键常量应是 148 个（改键数请同步本断言）", 148, keyConstants.size)
+        // 2026-12-25 起 148 → 149：新增 9 键侧边右上角副符号（t9_side_sub_symbols）
+        // 2026-12-25 起 149 → 151：新增 9 键左右列宽（t9_left_col_dp / t9_right_col_dp）
+        assertEquals("提取到的键常量应是 151 个（改键数请同步本断言）", 151, keyConstants.size)
 
         val export = bodyOf("exportForBackup")
         val import = bodyOf("importFromBackup")
@@ -342,6 +344,11 @@ class PrefsBackupCoverageTest {
             "KEY_T9_SIDE_SYMBOLS 未做归一（脏 JSON 会绕过长度上限）",
             import.contains("T9SideSymbols.serialize(T9SideSymbols.parse("),
         )
+        assertTrue("KEY_T9_SIDE_SUB_SYMBOLS 分支丢失", import.contains("KEY_T9_SIDE_SUB_SYMBOLS ->"))
+        assertTrue(
+            "KEY_T9_SIDE_SUB_SYMBOLS 未做归一（脏 JSON 会绕过长度上限）",
+            import.contains("T9SideSymbols.serializeSub(T9SideSymbols.parseSub("),
+        )
         // 键集合必须覆盖导入侧：新增键时漏补这张表、或把类型写错，此前不会有任何断言报出来
         // （BUG.md L-1148）。例外只有三类 —— 退役键、单独钉住的收藏与数字行文本、凭据
         // （凭据不进备份，只在导入侧兼容旧包）。
@@ -366,7 +373,8 @@ class PrefsBackupCoverageTest {
             "KEY_DEEPGRAM_API_KEY",
         )
         val allowed = pairs.keys + "KEY_FAVORITE_SYMBOLS" + "KEY_NUMBER_ROW_LABELS" +
-            "KEY_T9_SIDE_SYMBOLS" + retiredKeys + credentialKeys
+            "KEY_T9_SIDE_SYMBOLS" + "KEY_T9_SIDE_SUB_SYMBOLS" +
+            "KEY_T9_LEFT_COL_DP" + "KEY_T9_RIGHT_COL_DP" + retiredKeys + credentialKeys
         assertEquals(
             "导入分支里有键没进配对表（新增键要在 pairs 里声明取值工具）",
             emptySet<String>(),
@@ -684,7 +692,10 @@ class PrefsBackupCoverageTest {
             "KEY_SYMBOL_GRID_EVEN" to "symbol_grid_even",
             "KEY_NUMBER_ROW_LABELS" to "number_row_labels",
             "KEY_T9_SIDE_SYMBOLS" to "t9_side_symbols",
+            "KEY_T9_SIDE_SUB_SYMBOLS" to "t9_side_sub_symbols",
             "KEY_T9_SIDE_ROWS" to "t9_side_rows",
+            "KEY_T9_LEFT_COL_DP" to "t9_left_col_dp",
+            "KEY_T9_RIGHT_COL_DP" to "t9_right_col_dp",
             "KEY_PAIRED_SYMBOL_CURSOR_INSIDE" to "paired_symbol_cursor_inside",
             "KEY_CAPS_ONE_SHOT" to "caps_one_shot",
             "KEY_LONGPRESS_LOWER_UPPERCASE" to "longpress_lower_uppercase",

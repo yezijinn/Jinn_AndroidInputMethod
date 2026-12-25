@@ -1376,8 +1376,8 @@ class RecentFixesRegressionTest {
             assertFalse("第二行说明必须整条删除：$gone", gone in layout)
         }
         assertEquals(
-            "十一个滑杆与标题的间距必须都是 0dp（2026-12-21 新增「底栏右移」滑杆，十 → 十一）",
-            11,
+            "十三个滑杆与标题的间距必须都是 0dp（2026-12-25 新增 9 键左/右列宽两滑杆，十一 → 十三）",
+            13,
             "android:layout_marginStart=\"0dp\"".toRegex().findAll(layout).count(),
         )
         assertFalse(
@@ -1398,6 +1398,8 @@ class RecentFixesRegressionTest {
             "const val TEXT_TEXT_SIZE_TITLE = \"候选字号\"",
             "const val TEXT_TRANSPARENCY_TITLE = \"面板透明\"",
             "const val TEXT_PINYIN_LINE_GAP_TITLE = \"拼音占高\"",
+            "const val TEXT_T9_LEFT_COL_TITLE = \"左列宽\"",
+            "const val TEXT_T9_RIGHT_COL_TITLE = \"右列宽\"",
             "const val TEXT_LETTER_UPPER_TITLE = \"拼音键盘大写\"",
             "const val TEXT_KEY_HINT_TITLE = \"键盘内显韵母\"",
             "const val TEXT_QUANPIN_TITLE = \"双拼候选全音\"",
@@ -4592,6 +4594,7 @@ class RecentFixesRegressionTest {
         val writeBackIds = listOf(
             "seek_key_corner", "seek_key_gap", "seek_key_height", "seek_bottom_height", "seek_bottom_inset", "seek_bottom_shift", "seek_candidate_spacing",
             "seek_candidate_text_size", "seek_pinyin_text_size", "seek_pinyin_line_gap", "seek_key_transparency",
+            "seek_t9_left_col", "seek_t9_right_col",
             "switch_letter_uppercase", "switch_key_hint", "switch_pinyin_quanpin",
             "switch_longpress_lower_uppercase", "switch_ignore_system_insets", "switch_symbol_grid_even",
             "switch_caps_oneshot", "switch_number_row",
@@ -9431,6 +9434,12 @@ class RecentFixesRegressionTest {
         val prefsCode = codeOf("Prefs.kt")
         assertTrue("导出必须带条件守卫 KEY_T9_SIDE_SYMBOLS", "if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)" in prefsCode)
         assertTrue("导入必须支持 KEY_T9_SIDE_SYMBOLS 的 KIND_NULL 删键", "KEY_T9_SIDE_SYMBOLS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL)" in prefsCode)
+        assertTrue("首键分词数字须为 1", "listOf('1' to (\"分词\" to \"1\")" in pads && "\"分词 1\"" in pads)
+        assertTrue("副符号长按须走可编译的 replaceAccessibilityAction", "ViewCompat.replaceAccessibilityAction(" in pads)
+        assertTrue("副符号导入须一次归一", "KEY_T9_SIDE_SUB_SYMBOLS ->" in prefsCode && "T9SideSymbols.serializeSub(T9SideSymbols.parseSub(" in prefsCode)
+        assertTrue("副符号与列宽键须纳入导出", "KEY_T9_SIDE_SUB_SYMBOLS" in prefsCode && "KEY_T9_LEFT_COL_DP" in prefsCode && "KEY_T9_RIGHT_COL_DP" in prefsCode)
+        assertTrue("列宽刷新链路须完整", "fun applyT9ColumnWidths()" in view && "fun onT9ColumnsChanged()" in ime && "post(syncT9ColumnsTask)" in view)
+        assertTrue("配置重建恢复不得截断输入", "containsKey(STATE_T9_INDEX)" in fav && "msgs.joinToString(\"；\")" in saveT9)
 
         // 面板下沉置底 & 符号面板均分（3×8 普通 / 4×5 变量）
         val varGroup = SYMBOL_GROUPS.first { it.label == "变量" }

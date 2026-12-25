@@ -46,15 +46,40 @@ class T9SideSymbolsTest {
         val threeEmoji = "\uD83D\uDE00".repeat(3)
         val fourEmoji = "\uD83D\uDE00".repeat(4)
         assertEquals(3, T9SideSymbols.MAX_CHARS)
+        assertEquals(1, T9SideSymbols.SUB_MAX_CHARS)
         assertTrue(FavoriteSymbols.withinLimit(threeEmoji, T9SideSymbols.MAX_CHARS))
         assertTrue(FavoriteSymbols.withinLimit("甲乙丙", T9SideSymbols.MAX_CHARS))
         assertFalse(FavoriteSymbols.withinLimit("甲乙丙丁", T9SideSymbols.MAX_CHARS))
         assertFalse(FavoriteSymbols.withinLimit(fourEmoji, T9SideSymbols.MAX_CHARS))
 
-        val ok = T9SideSymbols.effective(T9SideSymbols.serialize(listOf(threeEmoji) + List(8) { "" }))
+        // 旧用户 3 码点主符号无损兼容
+        val ok = T9SideSymbols.effective(T9SideSymbols.serialize(listOf(threeEmoji, "甲乙丙") + List(7) { "" }))
         assertEquals(threeEmoji, ok[0])
+        assertEquals("甲乙丙", ok[1])
         val tooLong = T9SideSymbols.effective(T9SideSymbols.serialize(listOf(fourEmoji) + List(8) { "" }))
         assertEquals("？", tooLong[0])
+
+        // ── 右上角副符号（出厂 `| / \`，仅限 1 码点；显式删除留空不回落）──
+        assertEquals(listOf("|", "/", "\\", "", "", "", "", "", ""), T9SideSymbols.DEFAULT_SUB_SYMBOLS)
+        assertEquals(T9SideSymbols.DEFAULT_SUB_SYMBOLS, T9SideSymbols.effectiveSub(null))
+        assertEquals(T9SideSymbols.DEFAULT_SUB_SYMBOLS, T9SideSymbols.effectiveSub(""))
+        assertEquals(T9SideSymbols.EMPTY_SUB_SYMBOLS, T9SideSymbols.parseSub(null))
+        assertEquals(T9SideSymbols.EMPTY_SUB_SYMBOLS, T9SideSymbols.parseSub("""["a"]"""))
+        val emptySlot0 = T9SideSymbols.serializeSub(listOf("") + List(8) { "" })
+        assertEquals("", T9SideSymbols.effectiveSub(emptySlot0)[0])
+        assertEquals("", T9SideSymbols.effectiveSub(emptySlot0)[1])
+        val oneEmoji = "\uD83D\uDE00"
+        val subRaw = T9SideSymbols.serializeSub(listOf("?", "ab", oneEmoji, fourEmoji, "!\u200B", "", "", "", "#"))
+        val subParsed = T9SideSymbols.parseSub(subRaw)
+        assertEquals(9, subParsed.size)
+        assertEquals("?", subParsed[0])
+        assertEquals("", subParsed[1])
+        assertEquals(oneEmoji, subParsed[2])
+        assertEquals("", subParsed[3])
+        assertEquals("!", subParsed[4])
+        assertEquals("#", subParsed[8])
+        assertEquals(subRaw, T9SideSymbols.serializeSub(subParsed))
+        assertFalse(T9SideSymbols.DEFAULT_SUB_SYMBOLS === T9SideSymbols.effectiveSub(null))
     }
 
     @Test
@@ -73,14 +98,14 @@ class T9SideSymbolsTest {
 
     @Test
     fun `序列化往返幂等`() {
-        val items = listOf("……", "甲乙丙", "", "\"\\", "“”", "「」", "", "()", "[]")
+        val items = listOf("……", "甲乙", "", "\"\\", "“”", "「」", "", "()", "[]")
         val once = T9SideSymbols.serialize(items)
         val twice = T9SideSymbols.serialize(T9SideSymbols.parse(once))
         assertEquals(once, twice)
         val parsed = T9SideSymbols.parse(once)
         assertEquals(9, parsed.size)
         assertEquals("……", parsed[0])
-        assertEquals("甲乙丙", parsed[1])
+        assertEquals("甲乙", parsed[1])
         assertEquals("", parsed[2])
         assertEquals("\"\\", parsed[3])
         assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(listOf("……"))).size)

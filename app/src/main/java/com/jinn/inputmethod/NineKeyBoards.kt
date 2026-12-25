@@ -23,6 +23,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -564,8 +566,23 @@ internal class T9PinyinPadView(
     private val rightCol: LinearLayout
     private val gridRows = ArrayList<LinearLayout>(3)
     private val cells = ArrayList<T9Cell>(9)
+    private data class SideKeyView(
+        val box: FrameLayout,
+        val main: TextView,
+        val sub: TextView,
+    )
+
+    companion object {
+        /** 右上角角标尺寸（与设置页预览格共用） */
+        const val SUB_TEXT_SIZE_DP = 9f
+        const val SUB_TOP_MARGIN_DP = 2f
+        const val SUB_END_MARGIN_DP = 3f
+        const val SUB_MAIN_END_PADDING_DP = 12f
+        const val SUB_MAIN_BOTTOM_PADDING_DP = 6f
+    }
+
     private val btnBackspace: TextView
-    private val rightButtons = ArrayList<TextView>(T9SideSymbols.RIGHT_COUNT)
+    private val rightButtons = ArrayList<SideKeyView>(T9SideSymbols.RIGHT_COUNT)
 
     private var curCornerPx = 0f
     private var curInsetPx = 0
@@ -583,6 +600,7 @@ internal class T9PinyinPadView(
     private var lastTotalHeightPx = 0
 
     private var sideSymbols: List<String> = T9SideSymbols.DEFAULT_SYMBOLS
+    private var sideSubSymbols: List<String> = T9SideSymbols.DEFAULT_SUB_SYMBOLS
     private var sideRows: Int = T9SideSymbols.DEFAULT_ROWS
     private var sideInitialized = false
     private var lastComposingEmpty = true
@@ -613,7 +631,7 @@ internal class T9PinyinPadView(
         // 中栏：3 × 3 九宫格
         centerCol = LinearLayout(context).apply { orientation = VERTICAL }
         val specs = listOf(
-            listOf('1' to ("分词" to "'"), '2' to ("ABC" to "2"), '3' to ("DEF" to "3")),
+            listOf('1' to ("分词" to "1"), '2' to ("ABC" to "2"), '3' to ("DEF" to "3")),
             listOf('4' to ("GHI" to "4"), '5' to ("JKL" to "5"), '6' to ("MNO" to "6")),
             listOf('7' to ("PQRS" to "7"), '8' to ("TUV" to "8"), '9' to ("WXYZ" to "9")),
         )
@@ -638,7 +656,7 @@ internal class T9PinyinPadView(
                     gravity = Gravity.CENTER
                     isClickable = true
                     isFocusable = true
-                    contentDescription = if (digit == '1') "分词" else "${labels.first} $digit"
+                    contentDescription = if (digit == '1') "分词 1" else "${labels.first} $digit"
                     addView(primaryTv)
                     addView(subTv)
                 }
@@ -673,22 +691,15 @@ internal class T9PinyinPadView(
         }
         rightCol.addView(btnBackspace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
-            val btn = TextView(context).apply {
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    val sym = sideSymbols.getOrElse(T9SideSymbols.LEFT_COUNT + i) {
-                        T9SideSymbols.DEFAULT_RIGHT[i]
-                    }
-                    KeyFeedback.fire(TapSound.G_TEXT)
-                    onQuickPunct(sym)
-                }
-            }
-            rightButtons.add(btn)
+            val slotIndex = T9SideSymbols.LEFT_COUNT + i
+            val keyView = buildSideKey(
+                mainText = sideSymbols.getOrElse(slotIndex) { T9SideSymbols.DEFAULT_RIGHT[i] },
+                subText = sideSubSymbols.getOrElse(slotIndex) { "" },
+                onClick = { onQuickPunct(sideSymbols.getOrElse(slotIndex) { T9SideSymbols.DEFAULT_RIGHT[i] }) },
+                onLongClick = subLongClick(slotIndex),
+            )
+            val btn = keyView.box
+            rightButtons.add(keyView)
             rightCol.addView(btn, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         applyRightButtonTexts()
@@ -716,16 +727,118 @@ internal class T9PinyinPadView(
         }
     }
 
-    fun updateSideSymbols(symbols: List<String>, rows: Int = sideRows) {
+    fun updateSideSymbols(
+        symbols: List<String>,
+        rows: Int = sideRows,
+        subSymbols: List<String> = sideSubSymbols,
+    ) {
         val normalized = if (symbols.size == T9SideSymbols.COUNT) symbols else T9SideSymbols.DEFAULT_SYMBOLS
+        val normalizedSub = if (subSymbols.size == T9SideSymbols.COUNT) subSymbols else T9SideSymbols.EMPTY_SUB_SYMBOLS
         val nextRows = T9SideSymbols.clampRows(rows)
-        if (sideInitialized && normalized == sideSymbols && nextRows == sideRows) return
+        if (sideInitialized && normalized == sideSymbols && nextRows == sideRows && normalizedSub == sideSubSymbols) return
         sideInitialized = true
         sideSymbols = normalized.toList()
+        sideSubSymbols = normalizedSub.toList()
         sideRows = nextRows
         applyRightButtonTexts()
         if (lastComposingEmpty) rebuildSidebar()
     }
+
+    private fun buildMainPadding(subText: String, density: Float): IntArray =
+        if (subText.isEmpty()) intArrayOf(0, 0, 0, 0)
+        else intArrayOf(
+            0,
+            0,
+            (SUB_MAIN_END_PADDING_DP * density).toInt(),
+            (SUB_MAIN_BOTTOM_PADDING_DP * density).toInt(),
+        )
+
+    private fun buildSideKey(
+        mainText: String,
+        subText: String,
+        onClick: () -> Unit,
+        onLongClick: () -> Boolean,
+    ): SideKeyView {
+        val density = resources.displayMetrics.density
+        val main = TextView(context).apply {
+            text = mainText
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(mainText))
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            val p = buildMainPadding(subText, density)
+            setPadding(p[0], p[1], p[2], p[3])
+            setTextColor(if (curFuncText != 0) curFuncText else context.getColor(R.color.text_primary))
+        }
+        val sub = TextView(context).apply {
+            text = subText
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, SUB_TEXT_SIZE_DP)
+            includeFontPadding = false
+            maxLines = 1
+            setTextColor(if (curHintText != 0) curHintText else context.getColor(R.color.text_secondary))
+            visibility = if (subText.isEmpty()) View.GONE else View.VISIBLE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val box = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            isLongClickable = true
+            contentDescription = sideContentDesc(mainText, subText)
+            background = if (curFuncFill != 0 || curRipple != 0) {
+                makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
+            } else null
+            addView(main, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            addView(sub, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END,
+            ).apply {
+                topMargin = (SUB_TOP_MARGIN_DP * density).toInt()
+                marginEnd = (SUB_END_MARGIN_DP * density).toInt()
+            })
+            setOnClickListener {
+                KeyFeedback.fire(TapSound.G_TEXT)
+                onClick()
+            }
+            setOnLongClickListener { onLongClick() }
+        }
+        bindSideSubAccessibility(box, subText, onLongClick)
+        return SideKeyView(box, main, sub)
+    }
+
+    private fun subLongClick(slotIndex: Int): () -> Boolean = {
+        val sub = sideSubSymbols.getOrElse(slotIndex) { "" }
+        if (sub.isNotEmpty()) {
+            KeyFeedback.fire(TapSound.G_TEXT)
+            onQuickPunct(sub)
+            true
+        } else {
+            false
+        }
+    }
+
+    /** 有副符号时给 TalkBack 提供可执行的 ACTION_LONG_CLICK；无副符号时移除自定义替换 */
+    private fun bindSideSubAccessibility(box: View, subText: String, onLongClick: () -> Boolean) {
+        if (subText.isEmpty()) {
+            ViewCompat.removeAccessibilityAction(box, AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
+        } else {
+            ViewCompat.replaceAccessibilityAction(
+                box,
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    AccessibilityNodeInfoCompat.ACTION_LONG_CLICK,
+                    null,
+                ),
+                "长按输出 $subText",
+            ) { _, _ -> onLongClick() }
+        }
+    }
+
+    private fun sideContentDesc(main: String, sub: String): String =
+        if (sub.isEmpty()) main else "$main，长按 $sub"
 
     private fun sideTextSizeDp(text: String): Float {
         val cp = text.codePointCount(0, text.length)
@@ -741,17 +854,26 @@ internal class T9PinyinPadView(
         for (i in 0 until T9SideSymbols.RIGHT_COUNT) {
             val slotIndex = T9SideSymbols.LEFT_COUNT + i
             val visible = slotIndex in activeRight
-            val btn = rightButtons[i]
-            btn.visibility = if (visible) View.VISIBLE else View.GONE
+            val key = rightButtons[i]
+            key.box.visibility = if (visible) View.VISIBLE else View.GONE
             if (visible) {
                 val sym = sideSymbols.getOrElse(slotIndex) {
                     T9SideSymbols.DEFAULT_RIGHT[i]
                 }
-                btn.apply {
+                val sub = sideSubSymbols.getOrElse(slotIndex) { "" }
+                val density = resources.displayMetrics.density
+                key.main.apply {
                     text = sym
-                    contentDescription = sym
                     setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
+                    val p = buildMainPadding(sub, density)
+                    setPadding(p[0], p[1], p[2], p[3])
                 }
+                key.sub.apply {
+                    text = sub
+                    visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+                }
+                key.box.contentDescription = sideContentDesc(sym, sub)
+                bindSideSubAccessibility(key.box, sub, subLongClick(slotIndex))
             }
         }
     }
@@ -769,8 +891,8 @@ internal class T9PinyinPadView(
             row.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
         }
         btnBackspace.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        for (v in rightButtons) {
-            v.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        for (k in rightButtons) {
+            k.box.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
         curCornerPx = cornerPx
@@ -789,9 +911,12 @@ internal class T9PinyinPadView(
             cell.primary.setTextColor(curKeyText)
             cell.sub.setTextColor(curHintText)
         }
-        for (v in listOf(btnBackspace) + rightButtons) {
-            v.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
-            v.setTextColor(curFuncText)
+        btnBackspace.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
+        btnBackspace.setTextColor(curFuncText)
+        for (k in rightButtons) {
+            k.box.background = makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
+            k.main.setTextColor(curFuncText)
+            k.sub.setTextColor(curHintText)
         }
         applyRightButtonTexts()
         rebuildSidebar()
@@ -829,26 +954,14 @@ internal class T9PinyinPadView(
             )
             for (slotIndex in T9SideSymbols.leftIndices(sideRows)) {
                 val sym = sideSymbols.getOrElse(slotIndex) { T9SideSymbols.DEFAULT_LEFT[slotIndex] }
-                val tv = TextView(context).apply {
-                    text = sym
-                    contentDescription = sym
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, sideTextSizeDp(sym))
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(if (curFuncText != 0) curFuncText else context.getColor(R.color.text_primary))
-                    isClickable = true
-                    isFocusable = true
-                    background = if (curFuncFill != 0 || curRipple != 0) {
-                        makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
-                    } else null
-                    setOnClickListener {
-                        KeyFeedback.fire(TapSound.G_TEXT)
-                        onQuickPunct(sym)
-                    }
-                }
-                sidebarList.addView(tv, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                val sub = sideSubSymbols.getOrElse(slotIndex) { "" }
+                val keyView = buildSideKey(
+                    mainText = sym,
+                    subText = sub,
+                    onClick = { onQuickPunct(sym) },
+                    onLongClick = subLongClick(slotIndex),
+                )
+                sidebarList.addView(keyView.box, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             }
             return
         }

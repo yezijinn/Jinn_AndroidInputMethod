@@ -800,6 +800,27 @@ class Prefs(private val appContext: Context) {
         get() = T9SideSymbols.clampRows(intOr(KEY_T9_SIDE_ROWS, T9SideSymbols.DEFAULT_ROWS))
         set(value) = sp.edit { putInt(KEY_T9_SIDE_ROWS, T9SideSymbols.clampRows(value)) }
 
+    /** 9 键拼音左右两列 9 个符号按钮右上角副符号（长按输出，最多 1 码点；出厂 `| / \`） */
+    var t9SideSubSymbols: String?
+        get() = strOr(KEY_T9_SIDE_SUB_SYMBOLS, null)
+        set(value) = sp.edit {
+            when {
+                value == null -> putString(KEY_T9_SIDE_SUB_SYMBOLS, null)
+                value.length <= MAX_NUMBER_ROW_LABELS_CHARS ->
+                    putString(KEY_T9_SIDE_SUB_SYMBOLS, T9SideSymbols.serializeSub(T9SideSymbols.parseSub(value)))
+            }
+        }
+
+    /** 9 键拼音左列宽（dp，0 = 自动；定义域见 [KeyAppearance.clampT9ColDp]） */
+    var t9LeftColDp: Float
+        get() = floatOr(KEY_T9_LEFT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP)
+        set(value) = sp.edit { putFloat(KEY_T9_LEFT_COL_DP, KeyAppearance.clampT9ColDp(value)) }
+
+    /** 9 键拼音右列宽（dp，0 = 自动；与左列独立） */
+    var t9RightColDp: Float
+        get() = floatOr(KEY_T9_RIGHT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP)
+        set(value) = sp.edit { putFloat(KEY_T9_RIGHT_COL_DP, KeyAppearance.clampT9ColDp(value)) }
+
     /** 成对符号输出时光标是否自动定位到中间（false = 末尾《》|，出厂默认；true = 中间《|》） */
     var pairedSymbolCursorInside: Boolean
         get() = boolOr(KEY_PAIRED_SYMBOL_CURSOR_INSIDE, false)
@@ -2227,7 +2248,10 @@ class Prefs(private val appContext: Context) {
         // 字面量固化成用户值，将来调默认顺序对老用户永久失效
         if (sp.contains(KEY_NUMBER_ROW_LABELS)) put(KEY_NUMBER_ROW_LABELS, numberRowLabels)
         if (sp.contains(KEY_T9_SIDE_SYMBOLS)) put(KEY_T9_SIDE_SYMBOLS, t9SideSymbols)
+        if (sp.contains(KEY_T9_SIDE_SUB_SYMBOLS)) put(KEY_T9_SIDE_SUB_SYMBOLS, t9SideSubSymbols)
         if (sp.contains(KEY_T9_SIDE_ROWS)) put(KEY_T9_SIDE_ROWS, t9SideRows)
+        if (sp.contains(KEY_T9_LEFT_COL_DP)) put(KEY_T9_LEFT_COL_DP, t9LeftColDp)
+        if (sp.contains(KEY_T9_RIGHT_COL_DP)) put(KEY_T9_RIGHT_COL_DP, t9RightColDp)
         put(KEY_PAIRED_SYMBOL_CURSOR_INSIDE, pairedSymbolCursorInside)
         put(KEY_KEY_TRANSPARENCY_PERCENT, keyTransparencyPercent)
         // 敲击音效反馈：音色选择与震动档位都是用户偏好，换机必须带走（见 KEY_TAP_* 注释）
@@ -2504,11 +2528,22 @@ class Prefs(private val appContext: Context) {
                     sp.edit { remove(KEY_T9_SIDE_SYMBOLS) }
                     ok()
                 } else asString(v)?.let { raw ->
+                    // 导入只归一一次并直接落盘；setter 的二次归一为幂等保底，避免 3 码点被清零
                     val normalized = T9SideSymbols.serialize(T9SideSymbols.parse(raw))
                     if (normalized.length > MAX_NUMBER_ROW_LABELS_CHARS) bad(key)
-                    else { t9SideSymbols = normalized; ok() }
+                    else { sp.edit { putString(KEY_T9_SIDE_SYMBOLS, normalized) }; ok() }
+                } ?: bad(key)
+                KEY_T9_SIDE_SUB_SYMBOLS -> if (v.kind == ConfigBackup.BackupValue.KIND_NULL) {
+                    sp.edit { remove(KEY_T9_SIDE_SUB_SYMBOLS) }
+                    ok()
+                } else asString(v)?.let { raw ->
+                    val normalized = T9SideSymbols.serializeSub(T9SideSymbols.parseSub(raw))
+                    if (normalized.length > MAX_NUMBER_ROW_LABELS_CHARS) bad(key)
+                    else { sp.edit { putString(KEY_T9_SIDE_SUB_SYMBOLS, normalized) }; ok() }
                 } ?: bad(key)
                 KEY_T9_SIDE_ROWS -> asInt(v)?.let { t9SideRows = it; ok() } ?: bad(key)
+                KEY_T9_LEFT_COL_DP -> asFloat(v)?.let { t9LeftColDp = it; ok() } ?: bad(key)
+                KEY_T9_RIGHT_COL_DP -> asFloat(v)?.let { t9RightColDp = it; ok() } ?: bad(key)
                 KEY_PAIRED_SYMBOL_CURSOR_INSIDE -> asBool(v)?.let { pairedSymbolCursorInside = it; ok() } ?: bad(key)
                 KEY_CAPS_ONE_SHOT -> asBool(v)?.let { capsOneShot = it; ok() } ?: bad(key)
                 KEY_LONGPRESS_LOWER_UPPERCASE ->
@@ -2998,8 +3033,17 @@ class Prefs(private val appContext: Context) {
         /** 9 键拼音左右两列 9 个符号按钮的文本（JSON 数组恒 9 项，`""` = 默认；见 [T9SideSymbols]） */
         private const val KEY_T9_SIDE_SYMBOLS = "t9_side_symbols"
 
+        /** 9 键拼音左右两列 9 个符号按钮右上角副符号（JSON 数组恒 9 项，`""` = 未设置） */
+        private const val KEY_T9_SIDE_SUB_SYMBOLS = "t9_side_sub_symbols"
+
         /** 9 键拼音左右两列按钮行数档位（3 / 4 / 5，默认 4） */
         private const val KEY_T9_SIDE_ROWS = "t9_side_rows"
+
+        /** 9 键拼音左列宽（dp，0 = 自动） */
+        private const val KEY_T9_LEFT_COL_DP = "t9_left_col_dp"
+
+        /** 9 键拼音右列宽（dp，0 = 自动） */
+        private const val KEY_T9_RIGHT_COL_DP = "t9_right_col_dp"
 
         /** 成对符号输出时光标位置（false = 末尾，true = 中间） */
         private const val KEY_PAIRED_SYMBOL_CURSOR_INSIDE = "paired_symbol_cursor_inside"

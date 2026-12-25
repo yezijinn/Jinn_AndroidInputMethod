@@ -450,6 +450,80 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <!-- 9 键拼音左列宽（0~96dp，0 = 自动），标题与数值代码下发 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/label_t9_left_col"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="48dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seek_t9_left_col"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="0dp"
+                    android:layout_weight="1"
+                    android:progressBackgroundTint="@color/card_stroke"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent"
+                    android:saveEnabled="false" />
+
+                <TextView
+                    android:id="@+id/text_t9_left_col"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:minWidth="52dp"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 9 键拼音右列宽（0~96dp，0 = 自动），与左列彼此独立 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/label_t9_right_col"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="48dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seek_t9_right_col"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="0dp"
+                    android:layout_weight="1"
+                    android:progressBackgroundTint="@color/card_stroke"
+                    android:progressTint="@color/accent"
+                    android:thumbTint="@color/accent"
+                    android:saveEnabled="false" />
+
+                <TextView
+                    android:id="@+id/text_t9_right_col"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:minWidth="52dp"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!-- 透明：只淡「面」不淡文字；双拼提示等文字保持原色，版式同「圆角」行 -->
             <LinearLayout
                 android:layout_width="match_parent"

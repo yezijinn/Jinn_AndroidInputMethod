@@ -56,8 +56,11 @@ class FavoriteSymbolsActivity : Activity() {
     /** 9 键拼音左右符号单槽编辑对话框 */
     private var t9Dialog: AlertDialog? = null
 
-    /** 9 键拼音左右符号单槽编辑输入框 */
+    /** 9 键拼音左右符号单槽编辑输入框（主符号） */
     private var t9Input: EditText? = null
+
+    /** 9 键拼音左右符号单槽编辑输入框（右上角副符号） */
+    private var t9SubInput: EditText? = null
 
     /** 正在编辑的 9 键左右符号槽位下标（-1 = 无） */
     private var t9DialogIndex = -1
@@ -105,13 +108,9 @@ class FavoriteSymbolsActivity : Activity() {
         }
         if (t9DialogIndex >= 0) {
             outState.putInt(STATE_T9_INDEX, t9DialogIndex)
-            outState.putString(
-                STATE_T9_TEXT,
-                FavoriteSymbols.takeCodePoints(
-                    t9Input?.text?.toString() ?: "",
-                    T9SideSymbols.MAX_CHARS,
-                ),
-            )
+            // 存原文，不截断：主/副超限须由保存时汇总提示，重建不得吞掉用户输入
+            outState.putString(STATE_T9_TEXT, t9Input?.text?.toString() ?: "")
+            outState.putString(STATE_T9_SUB_TEXT, t9SubInput?.text?.toString() ?: "")
         }
     }
 
@@ -140,9 +139,15 @@ class FavoriteSymbolsActivity : Activity() {
         if (li in 0 until NumberRowLabels.COUNT) {
             showLabelDialog(li, savedInstanceState?.getString(STATE_LABEL_TEXT) ?: "")
         }
-        val ti = savedInstanceState?.getInt(STATE_T9_INDEX, -1) ?: -1
-        if (ti in 0 until T9SideSymbols.COUNT) {
-            showT9SideDialog(ti, savedInstanceState?.getString(STATE_T9_TEXT) ?: "")
+        if (savedInstanceState?.containsKey(STATE_T9_INDEX) == true) {
+            val ti = savedInstanceState.getInt(STATE_T9_INDEX, -1)
+            if (ti in 0 until T9SideSymbols.COUNT) {
+                showT9SideDialog(
+                    ti,
+                    savedInstanceState.getString(STATE_T9_TEXT),
+                    savedInstanceState.getString(STATE_T9_SUB_TEXT),
+                )
+            }
         }
     }
 
@@ -177,13 +182,18 @@ class FavoriteSymbolsActivity : Activity() {
 
         // ── 9 键拼音面板 · 左右符号 ──
         const val TEXT_T9_SIDE_SECTION = "9 键拼音面板 · 左右符号"
-        const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘，留空恢复默认"
+        const val TEXT_T9_SIDE_HINT = "仅用于 9 键拼音键盘；主符号单击、右上角副符号长按输出"
         const val TEXT_T9_ROWS_5 = "左右各 5 键"
         const val TEXT_T9_ROWS_4 = "左右各 4 键"
         const val TEXT_T9_ROWS_3 = "左右各 3 键"
         const val TEXT_T9_SIDE_TITLE = "9 键符号输出"
-        const val TEXT_T9_SIDE_DIALOG_HINT = "留空 = 恢复默认（最多 3 个字）"
-        const val TEXT_T9_SIDE_TOO_LONG = "最多 3 个字符"
+        const val TEXT_T9_SIDE_MAIN_LABEL = "主符号（单击）"
+        const val TEXT_T9_SIDE_DIALOG_HINT = "留空 = 恢复默认（最多 3 个符号）"
+        const val TEXT_T9_SIDE_TOO_LONG = "主符号最多 3 个"
+        const val TEXT_T9_SIDE_SUB_LABEL = "右上角副符号（长按）"
+        const val TEXT_T9_SIDE_SUB_HINT = "留空 = 不设置（仅限 1 个符号）"
+        const val TEXT_T9_SIDE_SUB_TOO_LONG = "副符号仅限 1 个"
+        const val TEXT_T9_SIDE_SUB_RESET = "恢复默认副符号"
 
         // ── 成对符号 · 光标位置 ──
         const val TEXT_PAIRED_CURSOR_SECTION = "成对符号 · 光标位置"
@@ -209,6 +219,9 @@ class FavoriteSymbolsActivity : Activity() {
 
         /** 跨重建保存的 9 键左右符号单槽编辑：已输入文本 */
         private const val STATE_T9_TEXT = "t9_side_symbol_text"
+
+        /** 跨重建保存的 9 键左右符号单槽编辑：右上角副符号文本 */
+        private const val STATE_T9_SUB_TEXT = "t9_side_sub_symbol_text"
 
         /** 日志标签：收藏落盘失败要留痕（BUG-34） */
         private const val TAG = "FavoriteSymbols"
@@ -435,6 +448,7 @@ class FavoriteSymbolsActivity : Activity() {
         val prefs = Prefs(this)
         val rows = prefs.t9SideRows
         val symbols = T9SideSymbols.effective(prefs.t9SideSymbols)
+        val subSymbols = T9SideSymbols.effectiveSub(prefs.t9SideSubSymbols)
 
         addSectionHeader(TEXT_T9_SIDE_SECTION, TEXT_T9_SIDE_HINT)
 
@@ -495,7 +509,11 @@ class FavoriteSymbolsActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (slotIndex in slots) {
                 val sym = symbols[slotIndex]
-                row.addView(Button(this).apply {
+                val subSym = subSymbols.getOrElse(slotIndex) { "" }
+                val cellBox = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, cell, 1f)
+                }
+                cellBox.addView(Button(this).apply {
                     text = sym
                     textSize = if (sym.codePointCount(0, sym.length) >= 3) 13f else 15f
                     isAllCaps = false
@@ -504,15 +522,38 @@ class FavoriteSymbolsActivity : Activity() {
                     minimumWidth = 0
                     minHeight = 0
                     minimumHeight = 0
-                    setPadding(0, 0, 0, 0)
+                    setPadding(0, 0, if (subSym.isEmpty()) 0 else PageStyle.dp(context, T9PinyinPadView.SUB_MAIN_END_PADDING_DP.toInt()), 0)
                     background = getDrawable(R.drawable.btn_aurora_secondary)
                     setTextColor(getColor(R.color.text_primary))
                     stateListAnimator = null
                     elevation = 0f
-                    contentDescription = sym
-                    layoutParams = LinearLayout.LayoutParams(0, cell, 1f)
+                    contentDescription = "$sym，点击编辑主符号与副符号"
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     setOnClickListener { showT9SideDialog(slotIndex) }
                 })
+                if (subSym.isNotEmpty()) {
+                    cellBox.addView(TextView(this).apply {
+                        text = subSym
+                        textSize = T9PinyinPadView.SUB_TEXT_SIZE_DP
+                        setTextColor(getColor(R.color.text_secondary))
+                        includeFontPadding = false
+                        isClickable = false
+                        isFocusable = false
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP or Gravity.END,
+                        ).apply {
+                            topMargin = PageStyle.dp(context, T9PinyinPadView.SUB_TOP_MARGIN_DP.toInt())
+                            marginEnd = PageStyle.dp(context, T9PinyinPadView.SUB_END_MARGIN_DP.toInt() + 2)
+                        }
+                    })
+                }
+                row.addView(cellBox)
             }
             box.addView(row)
         }
@@ -569,53 +610,107 @@ class FavoriteSymbolsActivity : Activity() {
         PageStyle.addCard(listContainer, row)
     }
 
-    private fun showT9SideDialog(index: Int, initial: String? = null) {
+    private fun showT9SideDialog(index: Int, initial: String? = null, initialSub: String? = null) {
         val prefs = Prefs(this)
         val effective = T9SideSymbols.effective(prefs.t9SideSymbols)
+        val subEffective = T9SideSymbols.effectiveSub(prefs.t9SideSubSymbols)
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT
             hint = TEXT_T9_SIDE_DIALOG_HINT
             setSingleLine(true)
             setText(initial ?: effective.getOrElse(index) { "" })
         }
+        val subInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = TEXT_T9_SIDE_SUB_HINT
+            setSingleLine(true)
+            setText(initialSub ?: subEffective.getOrElse(index) { "" })
+        }
         val pad = PageStyle.dp(this, 16)
-        val box = FrameLayout(this).apply {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(input, FrameLayout.LayoutParams(
+            addView(TextView(context).apply {
+                text = TEXT_T9_SIDE_MAIN_LABEL
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+            })
+            addView(input, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(TextView(context).apply {
+                text = TEXT_T9_SIDE_SUB_LABEL
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, PageStyle.dp(context, 8), 0, 0)
+            })
+            addView(subInput, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(Button(context).apply {
+                text = TEXT_T9_SIDE_SUB_RESET
+                textSize = 11f
+                isAllCaps = false
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, PageStyle.dp(context, 4), 0, 0)
+                setTextColor(getColor(R.color.text_secondary))
+                stateListAnimator = null
+                elevation = 0f
+                setOnClickListener { subInput.setText(T9SideSymbols.DEFAULT_SUB_SYMBOLS.getOrElse(index) { "" }) }
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(TEXT_T9_SIDE_TITLE)
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ -> saveT9SideSymbol(index, input.text.toString()) }
-            .setNeutralButton(TEXT_LABEL_RESET) { _, _ -> saveT9SideSymbol(index, "") }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                saveT9SideSymbol(index, input.text.toString(), subInput.text.toString())
+            }
+            .setNeutralButton(TEXT_LABEL_RESET) { _, _ ->
+                saveT9SideSymbol(index, "", subInput.text.toString())
+            }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         t9Dialog?.dismiss()
         t9Dialog = dialog
         t9Input = input
+        t9SubInput = subInput
         t9DialogIndex = index
         dialog.setOnDismissListener {
             if (t9Dialog === dialog) {
                 t9Dialog = null
                 t9Input = null
+                t9SubInput = null
                 t9DialogIndex = -1
             }
         }
         dialog.show()
     }
 
-    private fun saveT9SideSymbol(index: Int, raw: String) {
+    private fun saveT9SideSymbol(index: Int, raw: String, rawSub: String) {
         if (index !in 0 until T9SideSymbols.COUNT) return
         val item = FavoriteSymbols.clean(raw)
+        val subItem = FavoriteSymbols.clean(rawSub)
+        // 主/副同时校验，汇总提示并原子拒绝，避免只提示主而静默丢副
+        val msgs = mutableListOf<String>()
         if (item.isNotEmpty() && !FavoriteSymbols.withinLimit(item, T9SideSymbols.MAX_CHARS)) {
-            Toast.makeText(this, TEXT_T9_SIDE_TOO_LONG, Toast.LENGTH_SHORT).show()
+            msgs += TEXT_T9_SIDE_TOO_LONG
+        }
+        if (subItem.isNotEmpty() && !FavoriteSymbols.withinLimit(subItem, T9SideSymbols.SUB_MAX_CHARS)) {
+            msgs += TEXT_T9_SIDE_SUB_TOO_LONG
+        }
+        if (msgs.isNotEmpty()) {
+            Toast.makeText(this, msgs.joinToString("；"), Toast.LENGTH_SHORT).show()
             return
         }
         val prefs = Prefs(this)
-        val symbols = T9SideSymbols.parse(prefs.t9SideSymbols).toMutableList()
+        val symbols = T9SideSymbols.effective(prefs.t9SideSymbols).toMutableList()
         symbols[index] = item
         prefs.t9SideSymbols = T9SideSymbols.serialize(symbols)
+        val subs = T9SideSymbols.effectiveSub(prefs.t9SideSubSymbols).toMutableList()
+        subs[index] = subItem
+        prefs.t9SideSubSymbols = T9SideSymbols.serializeSub(subs)
         if (!prefs.flush()) Diagnostics.w(TAG, "9 键左右符号落盘失败（改动可能回退）")
         JinnIme.onT9SideSymbolsChanged()
         renderPages()
