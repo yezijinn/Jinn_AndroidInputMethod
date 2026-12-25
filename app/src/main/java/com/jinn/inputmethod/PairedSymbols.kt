@@ -78,6 +78,16 @@ object PairedSymbols {
         return text.offsetByCodePoints(0, half)
     }
 
+    /**
+     * 整对上屏后的光标目标下标：提交后光标位于全文 [cursorEnd]，左半结束于 [split]，
+     * 返回中点位置；入参越界（长度不足、[split] 不在内部、光标不在提交文本末端）返回 `null`。
+     */
+    fun cursorInsideTarget(cursorEnd: Int, textLength: Int, split: Int): Int? {
+        if (textLength < 2 || split !in 1 until textLength) return null
+        if (cursorEnd < textLength) return null
+        return cursorEnd - (textLength - split)
+    }
+
     private fun isMatchingPair(openCp: Int, closeCp: Int): Boolean {
         if (openCp in KNOWN_PAIRS) return KNOWN_PAIRS[openCp] == closeCp
         if (closeCp in KNOWN_CLOSES) return false

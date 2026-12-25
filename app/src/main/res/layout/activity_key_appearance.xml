@@ -450,7 +450,7 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- 9 键拼音左列宽（0~96dp，0 = 自动），标题与数值代码下发 -->
+            <!-- 9 键拼音左列宽（0 = 自动，或 24~96dp），标题与数值代码下发 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -487,7 +487,7 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- 9 键拼音右列宽（0~96dp，0 = 自动），与左列彼此独立 -->
+            <!-- 9 键拼音右列宽（0 = 自动，或 24~96dp），与左列彼此独立 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

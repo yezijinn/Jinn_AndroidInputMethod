@@ -18,7 +18,7 @@ import android.widget.TextView
 /**
  * 「键盘外观」页（设置页入口按钮的文案见 `SettingsActivity.TEXT_KEY_APPEARANCE_ENTRY`）：
  * 26 键区（3 行 28 键）的外观参数总台 —— 圆角 / 间隙 / 键高 / 候选字距 / 候选字号 / 拼音字号 /
- * 拼音占高 / 9 键左列宽 / 9 键右列宽 / 面板透明十个滑杆，输入与显示六个开关，外加候选词行数、界面明暗切换（含定时两个时刻）
+ * 拼音占高 / 九键左列 / 九键右列 / 面板透明等十三个滑杆，输入与显示六个开关，外加候选词行数、界面明暗切换（含定时两个时刻）
  * 与键盘皮肤；全部控件见 activity_key_appearance.xml（2026-10-09 由设置页迁入）。
  *
  * 入口：设置页那一行按钮；拖动即落盘（[Prefs.keyCornerDp] / [Prefs.keyGapDp] /
@@ -354,7 +354,7 @@ class KeyAppearanceActivity : Activity() {
             }
         })
 
-        // 9 键拼音左/右列宽（0~96dp，0 = 自动；两列彼此独立，中列自适应三等分）
+        // 9 键拼音左/右列宽（0 = 自动，或 24~96dp；两列彼此独立，中列自适应剩余宽度）
         bindT9ColumnSlider(
             R.id.label_t9_left_col, R.id.seek_t9_left_col, R.id.text_t9_left_col,
             TEXT_T9_LEFT_COL_TITLE, { prefs.t9LeftColDp }, { prefs.t9LeftColDp = it },
@@ -830,7 +830,7 @@ class KeyAppearanceActivity : Activity() {
         val text = findViewById<TextView>(textId)
         label.text = title
         seek.max = KeyAppearance.T9_COL_PROGRESS_MAX
-        fun format(dp: Float): String = if (dp <= 0f) "0 dp（自动）" else "${dp.toInt()} dp"
+        fun format(dp: Float): String = "${dp.toInt()} dp"
         val initial = KeyAppearance.clampT9ColDp(read())
         seek.progress = KeyAppearance.t9ColDpToProgress(initial)
         text.text = format(initial)
@@ -878,11 +878,11 @@ class KeyAppearanceActivity : Activity() {
         /** 「拼音占高」项的标题文案（拼音行底部到候选行之间的空隙，计入候选栏总高） */
         const val TEXT_PINYIN_LINE_GAP_TITLE = "拼音占高"
 
-        /** 「左列宽」项的标题文案（9 键拼音左列列宽，0 = 自动） */
-        const val TEXT_T9_LEFT_COL_TITLE = "左列宽"
+        /** 「九键左列」项的标题文案（9 键拼音左列列宽，0 = 自动） */
+        const val TEXT_T9_LEFT_COL_TITLE = "九键左列"
 
-        /** 「右列宽」项的标题文案（9 键拼音右列列宽，0 = 自动） */
-        const val TEXT_T9_RIGHT_COL_TITLE = "右列宽"
+        /** 「九键右列」项的标题文案（9 键拼音右列列宽，0 = 自动） */
+        const val TEXT_T9_RIGHT_COL_TITLE = "九键右列"
 
         /**
          * 「加一行数字键」开关的标题文案（26 键第一行字母之上那排 `1234567890`）。

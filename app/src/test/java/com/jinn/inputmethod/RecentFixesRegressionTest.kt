@@ -1398,8 +1398,8 @@ class RecentFixesRegressionTest {
             "const val TEXT_TEXT_SIZE_TITLE = \"候选字号\"",
             "const val TEXT_TRANSPARENCY_TITLE = \"面板透明\"",
             "const val TEXT_PINYIN_LINE_GAP_TITLE = \"拼音占高\"",
-            "const val TEXT_T9_LEFT_COL_TITLE = \"左列宽\"",
-            "const val TEXT_T9_RIGHT_COL_TITLE = \"右列宽\"",
+            "const val TEXT_T9_LEFT_COL_TITLE = \"九键左列\"",
+            "const val TEXT_T9_RIGHT_COL_TITLE = \"九键右列\"",
             "const val TEXT_LETTER_UPPER_TITLE = \"拼音键盘大写\"",
             "const val TEXT_KEY_HINT_TITLE = \"键盘内显韵母\"",
             "const val TEXT_QUANPIN_TITLE = \"双拼候选全音\"",
@@ -9440,6 +9440,12 @@ class RecentFixesRegressionTest {
         assertTrue("副符号与列宽键须纳入导出", "KEY_T9_SIDE_SUB_SYMBOLS" in prefsCode && "KEY_T9_LEFT_COL_DP" in prefsCode && "KEY_T9_RIGHT_COL_DP" in prefsCode)
         assertTrue("列宽刷新链路须完整", "fun applyT9ColumnWidths()" in view && "fun onT9ColumnsChanged()" in ime && "post(syncT9ColumnsTask)" in view)
         assertTrue("配置重建恢复不得截断输入", "containsKey(STATE_T9_INDEX)" in fav && "msgs.joinToString(\"；\")" in saveT9)
+        val commitBody = blockAfter(ime, "private fun commit(text: String)")
+        val pairedCommit = blockAfter(ime, "private fun commitPairedWithCursorInside(")
+        assertTrue("成对符号上屏必须走回退光标助手", "commitPairedWithCursorInside(" in commitBody)
+        assertFalse("成对符号光标不得依赖 commitText(right, 0)（API 26–33 会落在闭符号之后）", "commitText(right" in commitBody || "commitText(right" in pairedCommit)
+        assertTrue("成对符号须整对上屏后 setSelection 回退到中点", "PairedSymbols.cursorInsideTarget(" in pairedCommit && "setSelection(" in pairedCommit)
+        assertTrue("无提取文本的宿主须以左方向键兜底", "KEYCODE_DPAD_LEFT" in pairedCommit)
 
         // 面板下沉置底 & 符号面板均分（3×8 普通 / 4×5 变量）
         val varGroup = SYMBOL_GROUPS.first { it.label == "变量" }

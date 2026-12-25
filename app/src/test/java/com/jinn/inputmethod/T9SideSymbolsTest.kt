@@ -98,14 +98,14 @@ class T9SideSymbolsTest {
 
     @Test
     fun `序列化往返幂等`() {
-        val items = listOf("……", "甲乙", "", "\"\\", "“”", "「」", "", "()", "[]")
+        val items = listOf("……", "甲乙丙", "", "\"\\", "“”", "「」", "", "()", "[]")
         val once = T9SideSymbols.serialize(items)
         val twice = T9SideSymbols.serialize(T9SideSymbols.parse(once))
         assertEquals(once, twice)
         val parsed = T9SideSymbols.parse(once)
         assertEquals(9, parsed.size)
         assertEquals("……", parsed[0])
-        assertEquals("甲乙", parsed[1])
+        assertEquals("甲乙丙", parsed[1])
         assertEquals("", parsed[2])
         assertEquals("\"\\", parsed[3])
         assertEquals(9, T9SideSymbols.parse(T9SideSymbols.serialize(listOf("……"))).size)
@@ -154,6 +154,13 @@ class T9SideSymbolsTest {
             "(]", "（】", "[}", "“’", "｢)",
         )) {
             assertEquals("nonPair=$nonPair 不应拆开光标", null, PairedSymbols.centerSplitIndex(nonPair))
+        }
+
+        // ── 整对上屏后的光标回退目标（右半长度按 UTF-16 计；必须在正确光标处）──
+        assertEquals(1, PairedSymbols.cursorInsideTarget(2, 2, 1))
+        assertEquals(12, PairedSymbols.cursorInsideTarget(14, 4, 2))
+        for ((end, len, split) in listOf(Triple(0, 2, 1), Triple(1, 2, 1), Triple(2, 2, 0), Triple(2, 2, 2), Triple(2, 1, 0))) {
+            assertEquals("非法参数 end=$end len=$len split=$split 应返回 null", null, PairedSymbols.cursorInsideTarget(end, len, split))
         }
     }
 }

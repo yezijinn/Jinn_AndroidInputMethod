@@ -6553,19 +6553,57 @@ class JinnIme : InputMethodService() {
         runCatching {
             val conn = currentInputConnection
             if (split != null && conn != null) {
-                val left = text.substring(0, split)
-                val right = text.substring(split)
-                conn.beginBatchEdit()
-                try {
-                    conn.commitText(left, 1)
-                    conn.commitText(right, 0)
-                } finally {
-                    conn.endBatchEdit()
-                }
+                commitPairedWithCursorInside(conn, text, split)
             } else {
                 conn?.commitText(text, 1)
             }
         }.onFailure { Diagnostics.w(TAG, "commit: 上屏失败 ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * 成对符号上屏并把光标落在中点（`《|》`）。
+     *
+     * 不再把右半交给 `commitText(right, 0)`：API 26–33 的 BaseInputConnection 在插入点插入文本后
+     * 会把光标推到新文本末尾（`newCursorPosition == 0` 的回退修正到 API 34 才补上），
+     * 结果仍是 `《》|`。这里整对一次上屏，再把光标左移右半长度：
+     * 1. 原生编辑框：经 [currentSelectionRange] 取绝对选区后 `setSelection`；
+     * 2. 不提供提取文本的宿主（WebView 类）：按右半码点数发送左方向键。
+     * 宿主改写上屏文本（输入过滤）时放弃挪动，保持宿主给定的光标位置。
+     */
+    private fun commitPairedWithCursorInside(
+        conn: android.view.inputmethod.InputConnection,
+        text: String,
+        split: Int,
+    ) {
+        val right = text.substring(split)
+        val rightCodePoints = right.codePointCount(0, right.length)
+        if (rightCodePoints <= 0) {
+            conn.commitText(text, 1)
+            return
+        }
+        var placed = false
+        conn.beginBatchEdit()
+        try {
+            if (!conn.commitText(text, 1)) return
+            // 宿主可能过滤/替换上屏文本：只有光标前确实是我们提交的整对才继续挪
+            val before = runCatching { conn.getTextBeforeCursor(text.length, 0)?.toString() }.getOrNull()
+            if (before != null && before != text) return
+            val range = currentSelectionRange(conn)
+            if (range != null && range.start == range.end) {
+                val target = PairedSymbols.cursorInsideTarget(range.start, text.length, split)
+                if (target != null && runCatching { conn.setSelection(target, target) }.getOrDefault(false)) {
+                    val after = runCatching { conn.getTextAfterCursor(right.length, 0)?.toString() }.getOrNull()
+                    placed = after == null || after.startsWith(right)
+                }
+            }
+        } finally {
+            conn.endBatchEdit()
+        }
+        if (!placed) {
+            repeat(rightCodePoints) {
+                runCatching { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
+            }
+        }
     }
 
     /**

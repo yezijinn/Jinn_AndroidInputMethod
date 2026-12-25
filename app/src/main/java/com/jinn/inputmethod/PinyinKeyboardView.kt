@@ -410,10 +410,10 @@ class PinyinKeyboardView @JvmOverloads constructor(
     /**
      * 参与悬浮拉伸的行数：字母三行（开着数字行就是四行）。
      *
-     * 方向面板顶替字母区：它在场上时字母行全 GONE，但它一样会被拉伸
+     * 方向面板顶替字母区：它在场上时字母行全 GONE，4 行均分字母区总高
      * （[directionRowHeightPx] 读 [letterRowPx]，[applyDirectionRowHeights] 逐键落高），
-     * 所以必须按它的 3 行计数 —— 否则「拉高后开方向」会让窗口判定成「没有可伸缩块」，
-     * 高度突然回到自然档（一次明显的跳变）。
+     * 总高仍等于 [LETTER_ROW_COUNT] 行字母，按 3 行计数 —— 否则「拉高后开方向」会让窗口
+     * 判定成「没有可伸缩块」，高度突然回到自然档（一次明显的跳变）。
      */
     fun floatingLetterRowCount(): Int {
         if (directionPanelVisible) return LETTER_ROW_COUNT
@@ -1164,12 +1164,12 @@ class PinyinKeyboardView @JvmOverloads constructor(
     private val LETTER_ROW_COUNT = 3
 
     /**
-     * 方向面板的行数（见 `ensureDirectionPanel` 的三行九宫格）。
+     * 方向面板的行数（第 1 行 全选/复制/粘贴/删除 + 下方 3×3 九宫格，共 4 行）。
      *
-     * 面板在场上时它顶替字母区参与悬浮拉伸，行容器自带上下各 2dp 内边距、键高按
-     * 「[letterRowPx] − 4dp」落（[directionRowHeightPx]）⇒ 一行的总高恰好等于 [letterRowPx]。
+     * 面板在场上时它顶替字母区参与悬浮拉伸：行容器自带上下各 2dp 内边距、键高按
+     * 「[letterRowPx] × 3 / 4 − 4dp」落（[directionRowHeightPx]），4 行总高仍等于
+     * 3 行字母区（[LETTER_ROW_COUNT] × [letterRowPx]）。
      */
-    /** 方向面板的行数（第 1 行 全选/复制/粘贴 + 下方 3×3 九宫格） */
     private val DIRECTION_PANEL_ROWS = 4
 
     private val backspaceRepeatRunnable = object : Runnable {
@@ -2133,7 +2133,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
     }
 
     /**
-     * 方向面板的每行键高：3 行均分字母区总高（每行再扣掉 2dp × 2 的行内边距）。
+     * 方向面板的每行键高：4 行均分字母区总高（每行再扣掉 2dp × 2 的行内边距）。
      *
      * 抽成函数是因为**展开期间**也要能按新键高重算（[applyDirectionRowHeights]，BUG.md L-1290）——
      * 原先这条算式只写在构建处，改键高时面板停在旧行高。
@@ -5784,6 +5784,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val rightDp = prefs.t9RightColDp
         val reqLeftPx = if (leftDp > 0f) (leftDp * density).roundToInt() else btnSymbol.width
         val reqRightPx = if (rightDp > 0f) (rightDp * density).roundToInt() else btnEnter.width
+        // 自动档要等底栏按钮量出宽度：未量到（0）时先不动，避免被钳位成最小值
+        if ((leftDp <= 0f && reqLeftPx <= 0) || (rightDp <= 0f && reqRightPx <= 0)) return
         val (leftPx, rightPx) = KeyAppearance.clampT9SideWidthPx(reqLeftPx, reqRightPx, totalPx, minSidePx)
         pad.applyColumnWidths(leftPx, rightPx)
     }
@@ -6983,8 +6985,8 @@ class PinyinKeyboardView @JvmOverloads constructor(
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
-        // 3 行均分字母区总高：跟随「键高」拖动条 —— 九宫格顶替字母区，高度不一致的话
-        // 切到方向面板时键盘会突然变矮或变高（原为固定的 3 × 54dp = 162dp）。
+        // 4 行均分字母区总高（第 1 行工具栏 + 3×3 九宫格）：跟随「键高」拖动条 ——
+        // 面板顶替字母区，总高与字母区一致，切进切出键盘高度不跳。
         // 算式见 [directionRowHeightPx]；展开期间键高变了由 [applyDirectionRowHeights] 补
         val rowH = directionRowHeightPx()
         if (Diagnostics.KEY_TRACE) Diagnostics.v(TAG, "ensureDirectionPanel: rowH=$rowH")
@@ -7052,11 +7054,7 @@ class PinyinKeyboardView @JvmOverloads constructor(
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             background = xmlKeyBackground()
             imageTintList = ColorStateList.valueOf(skinToken(skin.functionGlyph, R.color.text_primary))
-            setOnTouchListener { view, event ->
-                val consumed = handleBackspaceTouch(event, view)
-                if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
-                consumed
-            }
+            setOnTouchListener { view, event -> handleBackspaceTouch(event, view) }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
