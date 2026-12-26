@@ -60,6 +60,10 @@ class ClipboardController(context: Context) {
     @Volatile
     private var lastSeenTimestamp = 0L
 
+    /** 是否已建立当前进程内的剪贴板基线时间戳；未建立前首次弹键盘只记录 timestamp，不读取或补录旧内容 */
+    @Volatile
+    private var baselineCaptured = false
+
     /** 监听回调两次重试仍读空（典型场景：非编辑区系统复制时 IME 不在前台），下次弹键盘允许正常置顶补采 */
     @Volatile
     private var missedClipPending = false
@@ -95,6 +99,12 @@ class ClipboardController(context: Context) {
         if (listenerRegistered) return
         clipboard.addPrimaryClipChangedListener(listener)
         listenerRegistered = true
+        val desc = runCatching { clipboard.primaryClipDescription }.getOrNull()
+        if (desc != null) {
+            val ts = desc.timestamp
+            if (ts > 0L) recordTimestampValue(ts)
+            baselineCaptured = true
+        }
         Diagnostics.i(TAG, "start: 剪贴板监听已注册")
         reclassifyIfNeeded()
     }
@@ -158,6 +168,8 @@ class ClipboardController(context: Context) {
         // 放在 early-return 之后会让「关→开」窗口里的旧回调继续投递。
         retryHandler.removeCallbacksAndMessages(null)
         missedClipPending = false
+        baselineCaptured = false
+        lastSeenTimestamp = 0L
         if (!listenerRegistered) return
         clipboard.removePrimaryClipChangedListener(listener)
         listenerRegistered = false
@@ -204,18 +216,21 @@ class ClipboardController(context: Context) {
                             return@postDelayed
                         }
                         recordTimestamp(last)
+                        baselineCaptured = true
                         missedClipPending = false
                         BackgroundIo.run { extractAndSave(last) }
                     }, RETRY_DELAY_2_MS)
                     return@postDelayed
                 }
                 recordTimestamp(retryClip)
+                baselineCaptured = true
                 missedClipPending = false
                 BackgroundIo.run { extractAndSave(retryClip) }
             }, RETRY_DELAY_MS)
             return
         }
         recordTimestamp(clip)
+        baselineCaptured = true
         missedClipPending = false
         // 取文本一律放后台：URI 型条目要打开 content:// 流（**带预算**读，见
         // `ClipboardStore.itemTextResult` 与 BUG.md L-171），在主线程上就是一次文件读，
@@ -236,8 +251,14 @@ class ClipboardController(context: Context) {
         val ts = desc.timestamp
         if (desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) {
             if (ts > 0L) recordTimestampValue(ts)
+            baselineCaptured = true
             missedClipPending = false
             return
+        }
+        if (!baselineCaptured) {
+            baselineCaptured = true
+            if (ts > 0L) recordTimestampValue(ts)
+            if (!missedClipPending) return
         }
         if (!missedClipPending && (ts <= 0L || ts <= lastSeenTimestamp)) return
         val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return

@@ -100,6 +100,32 @@ object TextSelection {
     }
 
     /**
+     * 长文档窗口左边界未包含换行时，根据 `getTextBeforeCursor` 返回的 [before] 片段推算真实行首绝对下标。
+     */
+    fun lineStartFromBefore(cursorAbs: Int, before: CharSequence): Int {
+        if (cursorAbs <= 0 || before.isEmpty()) return cursorAbs.coerceAtLeast(0)
+        val idx = before.lastIndexOf('\n')
+        return if (idx >= 0) {
+            (cursorAbs - (before.length - (idx + 1))).coerceAtLeast(0)
+        } else {
+            (cursorAbs - before.length).coerceAtLeast(0)
+        }
+    }
+
+    /**
+     * 长文档窗口右边界未包含换行时，根据 `getTextAfterCursor` 返回的 [after] 片段推算真实行末绝对下标。
+     */
+    fun lineEndFromAfter(cursorAbs: Int, after: CharSequence): Int {
+        if (after.isEmpty()) return cursorAbs.coerceAtLeast(0)
+        val idx = after.indexOf('\n')
+        return if (idx >= 0) {
+            cursorAbs + idx
+        } else {
+            cursorAbs + after.length
+        }
+    }
+
+    /**
      * 把 `getExtractedText` 的全文绝对下标换算成窗口内下标（纯函数，便于单测）。
      *
      * `ExtractedText.selectionStart/End` 是全文绝对下标，而 `text` 在长文档下可能只是光标

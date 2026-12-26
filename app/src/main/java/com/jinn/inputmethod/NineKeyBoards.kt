@@ -783,7 +783,6 @@ internal class T9PinyinPadView(
         val box = FrameLayout(context).apply {
             isClickable = true
             isFocusable = true
-            isLongClickable = true
             contentDescription = sideContentDesc(mainText, subText)
             background = if (curFuncFill != 0 || curRipple != 0) {
                 makeNineKeyBg(curFuncFill, curRipple, curCornerPx, curInsetPx)
@@ -804,8 +803,8 @@ internal class T9PinyinPadView(
                 KeyFeedback.fire(TapSound.G_TEXT)
                 onClick()
             }
-            setOnLongClickListener { onLongClick() }
         }
+        bindSideLongClick(box, subText, onLongClick)
         bindSideSubAccessibility(box, subText, onLongClick)
         return SideKeyView(box, main, sub)
     }
@@ -818,6 +817,16 @@ internal class T9PinyinPadView(
             true
         } else {
             false
+        }
+    }
+
+    /** 仅在有副符号时绑定长按监听；无副符号时先清监听再关 isLongClickable，避免无障碍节点暴露无效长按动作 */
+    private fun bindSideLongClick(box: FrameLayout, subText: String, onLongClick: () -> Boolean) {
+        if (subText.isNotEmpty()) {
+            box.setOnLongClickListener { onLongClick() }
+        } else {
+            box.setOnLongClickListener(null)
+            box.isLongClickable = false
         }
     }
 
@@ -873,7 +882,9 @@ internal class T9PinyinPadView(
                     visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
                 }
                 key.box.contentDescription = sideContentDesc(sym, sub)
-                bindSideSubAccessibility(key.box, sub, subLongClick(slotIndex))
+                val longClick = subLongClick(slotIndex)
+                bindSideLongClick(key.box, sub, longClick)
+                bindSideSubAccessibility(key.box, sub, longClick)
             }
         }
     }

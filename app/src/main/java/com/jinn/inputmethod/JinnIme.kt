@@ -997,7 +997,7 @@ class JinnIme : InputMethodService() {
         selectionExpectations.note(start, end)
         val ok = runCatching { connection.setSelection(start, end) }
             .onFailure { Diagnostics.w(TAG, "选区/光标移动调用失败 ${it.javaClass.simpleName}") }
-            .isSuccess
+            .getOrDefault(false)
         if (!ok) selectionExpectations.dropLast(start, end)
         return ok
     }
@@ -1090,6 +1090,21 @@ class JinnIme : InputMethodService() {
         // 全程按窗口内下标算，最后再加回 startOffset 交给宿主：selectionStart/End 是全文
         // 绝对下标，而 range.text 可能只是光标附近的窗口（见 [currentSelectionRange]）。
         val cursor = range.start - range.startOffset
+        if (action == PinyinKeyboardView.DirectionAction.LINE_START ||
+            action == PinyinKeyboardView.DirectionAction.LINE_END
+        ) {
+            val anchorAbs = if (action == PinyinKeyboardView.DirectionAction.LINE_START) range.start else range.end
+            val anchorRel = (anchorAbs - range.startOffset).coerceIn(0, range.textLength)
+            val newPos = resolveLineBoundary(connection, action, anchorAbs, anchorRel, range)
+            if (newPos != anchorAbs) {
+                if (applySelection(connection, newPos, newPos)) {
+                    Diagnostics.i(TAG, "光标移动: 行端点 $anchorAbs → $newPos（offset=${range.startOffset}）")
+                } else {
+                    Diagnostics.w(TAG, "光标移动: 宿主未接受（目标 $newPos）")
+                }
+            }
+            return
+        }
         val newRel = when (action) {
             // 与拖选同一套口径（L-120）：左右必须按**码点**走。此前这里另抄了一份 `±1`，
             // 遇 emoji（代理对）会停在字符中间，光标处输入就把一个 emoji 撕成两半。
@@ -1097,8 +1112,6 @@ class JinnIme : InputMethodService() {
             PinyinKeyboardView.DirectionAction.RIGHT -> TextSelection.stepByCodePoint(range.text, cursor, +1)
             PinyinKeyboardView.DirectionAction.UP -> TextSelection.moveLine(range.text, cursor, up = true)
             PinyinKeyboardView.DirectionAction.DOWN -> TextSelection.moveLine(range.text, cursor, up = false)
-            PinyinKeyboardView.DirectionAction.LINE_START -> TextSelection.lineStart(range.text, cursor)
-            PinyinKeyboardView.DirectionAction.LINE_END -> TextSelection.lineEnd(range.text, cursor)
             else -> cursor
         }
         if (newRel != cursor) {
@@ -1110,6 +1123,54 @@ class JinnIme : InputMethodService() {
                 Diagnostics.w(TAG, "光标移动: 宿主未接受（目标 $newPos）")
             }
         }
+    }
+
+    /**
+     * 计算行首/行末绝对下标：短文档及换行落在窗口内时零额外 IPC；
+     * 命中窗口边缘时补读光标前/后文本以定位真实行端点（受 [DOC_JUMP_MAX_CHARS] 保护）。
+     */
+    private fun resolveLineBoundary(
+        connection: android.view.inputmethod.InputConnection,
+        action: PinyinKeyboardView.DirectionAction,
+        cursorAbs: Int,
+        windowRel: Int,
+        range: SelectionRange,
+    ): Int = when (action) {
+        PinyinKeyboardView.DirectionAction.LINE_START -> {
+            val rel = TextSelection.lineStart(range.text, windowRel)
+            if (rel > 0 || range.startOffset <= 0) {
+                rel + range.startOffset
+            } else {
+                val before = runCatching { connection.getTextBeforeCursor(DOC_JUMP_MAX_CHARS, 0) }.getOrNull()
+                if (before == null) {
+                    Diagnostics.w(TAG, "行首: 读不到光标之前的文本，停在窗口起点")
+                    range.startOffset
+                } else {
+                    if (before.length >= DOC_JUMP_MAX_CHARS && before.lastIndexOf('\n') < 0) {
+                        Diagnostics.w(TAG, "行首: 当前行前方超过单次读取上限 $DOC_JUMP_MAX_CHARS 字符，停在可确认的位置")
+                    }
+                    TextSelection.lineStartFromBefore(cursorAbs, before)
+                }
+            }
+        }
+        PinyinKeyboardView.DirectionAction.LINE_END -> {
+            val rel = TextSelection.lineEnd(range.text, windowRel)
+            if (rel < range.textLength) {
+                rel + range.startOffset
+            } else {
+                val after = runCatching { connection.getTextAfterCursor(DOC_JUMP_MAX_CHARS, 0) }.getOrNull()
+                if (after == null) {
+                    Diagnostics.w(TAG, "行末: 读不到光标之后的文本，停在窗口末尾")
+                    rel + range.startOffset
+                } else {
+                    if (after.length >= DOC_JUMP_MAX_CHARS && after.indexOf('\n') < 0) {
+                        Diagnostics.w(TAG, "行末: 当前行后方超过单次读取上限 $DOC_JUMP_MAX_CHARS 字符，停在可确认的位置")
+                    }
+                    TextSelection.lineEndFromAfter(cursorAbs, after)
+                }
+            }
+        }
+        else -> cursorAbs
     }
 
     /**
@@ -1150,7 +1211,15 @@ class JinnIme : InputMethodService() {
         }
         val textRange = TextSelection.Range(anchorRel, focusRel, range.textLength, range.text)
         val newFocusRel = TextSelection.nextFocus(textRange, focusRel, action)
-        selectionFocus = newFocusRel + range.startOffset
+        selectionFocus = when {
+            action == PinyinKeyboardView.DirectionAction.LINE_START &&
+                newFocusRel == 0 && range.startOffset > 0 && selectionFocus <= selectionAnchor ->
+                resolveLineBoundary(connection, action, selectionFocus, focusRel, range)
+            action == PinyinKeyboardView.DirectionAction.LINE_END &&
+                newFocusRel == range.textLength && selectionFocus >= selectionAnchor ->
+                resolveLineBoundary(connection, action, selectionFocus, focusRel, range)
+            else -> newFocusRel + range.startOffset
+        }
         // Anchor 固定，Focus 可移动：选区两端取 min/max
         val (start, end) = TextSelection.normalizedSelection(selectionAnchor, selectionFocus)
         if (applySelection(connection, start, end)) {

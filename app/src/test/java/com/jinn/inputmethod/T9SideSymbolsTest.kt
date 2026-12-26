@@ -80,6 +80,20 @@ class T9SideSymbolsTest {
         assertEquals("#", subParsed[8])
         assertEquals(subRaw, T9SideSymbols.serializeSub(subParsed))
         assertFalse(T9SideSymbols.DEFAULT_SUB_SYMBOLS === T9SideSymbols.effectiveSub(null))
+
+        // 无副符号键必须清监听并关闭 isLongClickable（L-1563）
+        val bindBody = TestSources.blockAfter(TestSources.codeSource("NineKeyBoards.kt"), "private fun bindSideLongClick(")
+        assertTrue("无副符号时须置空长按监听", "box.setOnLongClickListener(null)" in bindBody)
+        assertTrue("无副符号时须关闭 isLongClickable", "box.isLongClickable = false" in bindBody)
+
+        // Prefs.floatOr 拒非有限值，9 键列宽 getter 须与 setter 同口径钳位（L-843）
+        val prefsSrc = TestSources.codeSource("Prefs.kt")
+        val floatOrBody = TestSources.window(prefsSrc, "private fun floatOr(", "var host: String")
+        assertTrue("floatOr 须过滤 NaN / Infinite", "isFinite()" in floatOrBody)
+        val leftColBody = TestSources.window(prefsSrc, "var t9LeftColDp: Float", "var t9RightColDp: Float")
+        val rightColBody = TestSources.window(prefsSrc, "var t9RightColDp: Float", "var pairedSymbolCursorInside: Boolean")
+        assertTrue("t9LeftColDp getter 须钳位", "KeyAppearance.clampT9ColDp(floatOr(" in leftColBody)
+        assertTrue("t9RightColDp getter 须钳位", "KeyAppearance.clampT9ColDp(floatOr(" in rightColBody)
     }
 
     @Test

@@ -108,6 +108,28 @@ class ReviewFixClipboardTest {
             "聚合快筛要单独汇总图片字节",
             "SUM(CASE WHEN content_type = ? THEN image_bytes ELSE 0 END)" in body,
         )
+
+        // L-1564：冷启动首见只记 timestamp 基线，不读取或补录旧剪贴板内容
+        val ctrlSrc = TestSources.codeSource("ClipboardController.kt")
+        assertTrue(
+            "ClipboardController 须维护 baselineCaptured 标记",
+            "private var baselineCaptured = false" in ctrlSrc,
+        )
+        val startBody = TestSources.blockAfter(ctrlSrc, "fun start()")
+        assertTrue(
+            "start() 须尝试记录 primaryClipDescription 基线时间戳",
+            "clipboard.primaryClipDescription" in startBody && "baselineCaptured = true" in startBody,
+        )
+        val stopBody = TestSources.blockAfter(ctrlSrc, "fun stop()")
+        assertTrue(
+            "stop() 须重置 baselineCaptured 与 lastSeenTimestamp",
+            "baselineCaptured = false" in stopBody && "lastSeenTimestamp = 0L" in stopBody,
+        )
+        val catchUpBody = TestSources.blockAfter(ctrlSrc, "fun catchUpIfMissed()")
+        assertTrue(
+            "catchUpIfMissed() 未建基线且无漏采标记时只记录 timestamp 并提前返回",
+            "if (!baselineCaptured)" in catchUpBody && "if (!missedClipPending) return" in catchUpBody,
+        )
     }
 
     // ── 3. 共用目录树的授权 ─────────────────────────────────────────────────

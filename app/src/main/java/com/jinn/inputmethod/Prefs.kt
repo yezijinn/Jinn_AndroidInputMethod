@@ -109,7 +109,7 @@ class Prefs(private val appContext: Context) {
         runCatching { sp.getLong(key, def) }.getOrDefault(def)
 
     private fun floatOr(key: String, def: Float): Float =
-        runCatching { sp.getFloat(key, def) }.getOrDefault(def)
+        runCatching { sp.getFloat(key, def) }.getOrDefault(def).takeIf { it.isFinite() } ?: def
 
     /**
      * 飞牛 NAS 的局域网地址。
@@ -813,12 +813,12 @@ class Prefs(private val appContext: Context) {
 
     /** 9 键拼音左列宽（dp，0 = 自动；定义域见 [KeyAppearance.clampT9ColDp]） */
     var t9LeftColDp: Float
-        get() = floatOr(KEY_T9_LEFT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP)
+        get() = KeyAppearance.clampT9ColDp(floatOr(KEY_T9_LEFT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP))
         set(value) = sp.edit { putFloat(KEY_T9_LEFT_COL_DP, KeyAppearance.clampT9ColDp(value)) }
 
     /** 9 键拼音右列宽（dp，0 = 自动；与左列独立） */
     var t9RightColDp: Float
-        get() = floatOr(KEY_T9_RIGHT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP)
+        get() = KeyAppearance.clampT9ColDp(floatOr(KEY_T9_RIGHT_COL_DP, KeyAppearance.DEFAULT_T9_COL_DP))
         set(value) = sp.edit { putFloat(KEY_T9_RIGHT_COL_DP, KeyAppearance.clampT9ColDp(value)) }
 
     /** 成对符号输出时光标是否自动定位到中间（false = 末尾《》|，出厂默认；true = 中间《|》） */

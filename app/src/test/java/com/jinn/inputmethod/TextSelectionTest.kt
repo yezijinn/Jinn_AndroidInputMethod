@@ -451,5 +451,19 @@ class TextSelectionTest {
         val body = TestSources.blockAfter(TestSources.codeSource("SearchPanelView.kt"), "fun backspaceSearch()")
         assertTrue("必须复用 TextSelection.stepByCodePoint: $body", body.contains("stepByCodePoint("))
         assertFalse("不得按 UTF-16 码元删（length - 1）", body.contains("length - 1"))
+
+        // 长文档行首/行末跨窗口补算（L-1109）
+        assertEquals(12, TextSelection.lineStartFromBefore(15, "ab\ncde"))
+        assertEquals(10, TextSelection.lineStartFromBefore(15, "abcde"))
+        assertEquals(0, TextSelection.lineStartFromBefore(2, "abcde"))
+        assertEquals(15, TextSelection.lineStartFromBefore(15, ""))
+        assertEquals(18, TextSelection.lineEndFromAfter(15, "abc\ndef"))
+        assertEquals(20, TextSelection.lineEndFromAfter(15, "abcde"))
+        assertEquals(15, TextSelection.lineEndFromAfter(15, ""))
+
+        // applySelection 必须按返回值判成败（L-1565）
+        val applyBody = TestSources.blockAfter(TestSources.codeSource("JinnIme.kt"), "private fun applySelection(")
+        assertTrue("setSelection 返回 false 时必须判失败并回滚期望", ".getOrDefault(false)" in applyBody)
+        assertFalse("不得再用 .isSuccess 忽略 setSelection 返回 false", ".isSuccess" in applyBody)
     }
 }
