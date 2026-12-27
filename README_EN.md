@@ -26,7 +26,7 @@ English ｜ [中文](README.md)
 - Light/dark switching: follow system / light / dark / scheduled; each of the two slots keeps its own chosen skin, and the keyboard skin follows the switch
 - Fuzzy pinyin (off by default): 11 optional accent equivalence groups (zh⇄z, n⇄l, en⇄eng, …); when a sound misses, its alternative readings are added as extra candidates (precise candidates stay untouched and in their original order)
 - Backspace: tap deletes one char, hold keeps deleting, double-tap-then-hold also clears committed text; the ✕ on the candidate bar clears the current input
-- Floating keyboard (off by default): tick hosts on the "Floating keyboard" page — only those get a draggable floating keyboard, every other app keeps the full-width bottom keyboard. Drag the top handle to move, long-press it to switch between 62% / 78% / 92% sizes, drag any corner to resize each axis independently, and "back to bottom" returns to full width; portrait and landscape keep separate positions and sizes, and the host view is no longer pushed up
+- Floating keyboard (off by default): tick hosts on the "Floating keyboard" page — only those get a draggable floating keyboard, every other app keeps the full-width bottom keyboard. Drag the top handle to move, long-press it to switch between 62% / 78% / 92% sizes, drag any corner to scale proportionally with the normal keyboard aspect ratio while keeping the full seven-key bottom row, and "back to bottom" returns to full width; portrait and landscape keep separate positions and sizes, and the host view is no longer pushed up
 
 **Clipboard history** (embedded panel)
 - Copies are auto-saved, AES-256-GCM encrypted into a private local DB readable only by this IME

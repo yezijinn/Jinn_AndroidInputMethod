@@ -10258,6 +10258,16 @@ class RecentFixesRegressionTest {
             hiddenVis.contains("if (injectedHwActive && !hwModeActive()) return View.GONE") &&
                 hiddenVis.contains("super.getCandidatesHiddenVisibility()"),
         )
+        assertTrue(
+            "悬浮键盘态下隐藏的候选条帧必须 GONE，避免顶掉底栏",
+            hiddenVis.contains("if (floatingActive) return View.GONE"),
+        )
+        val applyFloating = TestSources.blockAfter(ime, "private fun applyFloatingWindow() {")
+        assertTrue(
+            "进出悬浮态时必须同步刷新候选帧可见性",
+            applyFloating.contains("setCandidatesViewShown(false)") &&
+                applyFloating.contains("refreshCandidatesPanelVisibility()"),
+        )
         val insets = TestSources.window(ime, "override fun onComputeInsets", "override fun onConfigurationChanged")
         val injectedInsets = insets.indexOf("} else if (injectedHwActive && !hwModeActive()) {")
         val floatingReturn = insets.indexOf("if (!floatingActive) return")

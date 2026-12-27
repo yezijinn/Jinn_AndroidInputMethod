@@ -336,8 +336,8 @@ class FloatingKeyboardTest {
             "insets.contentTopInsets = fullHeight" in insets && "insets.visibleTopInsets = fullHeight" in insets,
         )
         assertTrue(
-            "可触区必须是窗口内局部坐标（真机实证：填绝对坐标会被框架再加一遍，按键全部点不中）",
-            "insets.touchableRegion.set(0, 0, floatingWinW, floatingWinH)" in insets,
+            "可触区必须按 floatingWrapper 在窗口内的实际位置设置（全屏透明舞台模式）",
+            "insets.touchableRegion.set(loc[0], loc[1], loc[0] + floatingWinW, loc[1] + floatingWinH)" in insets,
         )
     }
 
@@ -368,8 +368,7 @@ class FloatingKeyboardTest {
         // `(x,y)(fillxwrap)` —— x/y 还是上次的、宽高参数丢了（真机实证：1080x922 → fillxwrap）。
         // 不识别这一项的后果是键盘内容按自然宽高撑开，用户看到「悬浮键盘位移 / 变形」。
         val drift = TestSources.blockAfter(ime, "private fun floatingWindowDrifted(")
-        assertTrue("漂移判据必须比宽高（fillxwrap 的宽高与悬浮态不同）", "lp.width != floatingWinW" in drift)
-        assertTrue("漂移判据必须比 gravity", "lp.gravity" in drift)
+        assertTrue("漂移判据必须校验全屏舞台 MATCH_PARENT", "MATCH_PARENT" in drift)
         assertTrue(
             "漂移判据必须真的参与判定（只在正文里提到不算，必须进 if 条件）",
             "if (floatingApplied && floatingActive && floatingWindowDrifted(lp))" in
@@ -466,24 +465,25 @@ class FloatingKeyboardTest {
 
     @Test
     fun 四角拉伸宽高独立且对角固定() {
-        val origin = FloatingKeyboard.Geometry(200, 800, 92, 92)
+        val origin = FloatingKeyboard.Geometry(200, 800, 80, 80)
         val naturalW = 1440
         val naturalH = 945
-        val oldW = FloatingKeyboard.windowWidthPx(naturalW, 92)
-        val oldH = FloatingKeyboard.contentHeightPx(naturalH, 92)
-        // 右下角：往右下拖 ⇒ 宽高一起长，左上角不动
+        val oldW = FloatingKeyboard.windowWidthPx(naturalW, 80)
+        val oldH = FloatingKeyboard.contentHeightPx(naturalH, 80)
+        // 右下角：往右下拖 ⇒ 等比放大（锁定普通键盘宽高比），左上角不动
         val br = FloatingKeyboard.resizeTo(
-            origin, FloatingKeyboard.Corner.BOTTOM_END, 60, 40, oldW, oldH, naturalW, naturalH,
+            origin, FloatingKeyboard.Corner.BOTTOM_END, 120, 40, oldW, oldH, naturalW, naturalH,
         )
-        assertTrue("往右拖必须变宽", br.widthPercent > 92)
-        assertTrue("往下拖必须变高", br.heightPercent > 92)
+        assertTrue("往右拖必须等比变大", br.widthPercent > 80)
+        assertEquals("宽高比必须锁定普通键盘比例（widthPercent == heightPercent）", br.widthPercent, br.heightPercent)
         assertEquals("拖右下角时左上角不动", 200, br.x)
         assertEquals("拖右下角时左上角不动", 800, br.y)
         // 左上角：往左上拖 ⇒ 右边缘 / 下边缘固定（x / y 反向补偿，否则整块往右下缩）
         val tl = FloatingKeyboard.resizeTo(
-            origin, FloatingKeyboard.Corner.TOP_START, -60, -40, oldW, oldH, naturalW, naturalH,
+            origin, FloatingKeyboard.Corner.TOP_START, -120, -40, oldW, oldH, naturalW, naturalH,
         )
-        assertTrue("往左上拖要变大", tl.widthPercent > 92 && tl.heightPercent > 92)
+        assertTrue("往左上拖要变大", tl.widthPercent > 80)
+        assertEquals("宽高比必须锁定", tl.widthPercent, tl.heightPercent)
         assertEquals(
             "拖左上角时右边缘必须固定",
             200 + oldW,
@@ -503,15 +503,15 @@ class FloatingKeyboardTest {
             800 + oldH - 7,
             drifted.y + FloatingKeyboard.contentHeightPx(naturalH, drifted.heightPercent),
         )
-        // 两条轴互不串味：只拖横边不动高度、只拖竖边不动宽度
+        // 单轴拖动同样保持等比缩放
         val onlyWide = FloatingKeyboard.resizeTo(
-            origin, FloatingKeyboard.Corner.BOTTOM_END, 80, 0, oldW, oldH, naturalW, naturalH,
+            origin, FloatingKeyboard.Corner.BOTTOM_END, 120, 0, oldW, oldH, naturalW, naturalH,
         )
-        assertEquals("只拖横边不许改高度", 92, onlyWide.heightPercent)
+        assertEquals("只拖横边也必须锁定宽高比", onlyWide.widthPercent, onlyWide.heightPercent)
         val onlyTall = FloatingKeyboard.resizeTo(
-            origin, FloatingKeyboard.Corner.BOTTOM_END, 0, 40, oldW, oldH, naturalW, naturalH,
+            origin, FloatingKeyboard.Corner.BOTTOM_END, 0, 80, oldW, oldH, naturalW, naturalH,
         )
-        assertEquals("只拖竖边不许改宽度", 92, onlyTall.widthPercent)
+        assertEquals("只拖竖边也必须锁定宽高比", onlyTall.widthPercent, onlyTall.heightPercent)
         // 零位移必须完全不动（否则抬手那一刻会自己跳一格）
         val still = FloatingKeyboard.resizeTo(
             origin, FloatingKeyboard.Corner.TOP_END, 0, 0, oldW, oldH, naturalW, naturalH,
@@ -563,12 +563,20 @@ class FloatingKeyboardTest {
             FloatingKeyboard.MAX_WIDTH_PERCENT,
             huge.widthPercent,
         )
-        assertEquals("高度上限", FloatingKeyboard.MAX_HEIGHT_PERCENT, huge.heightPercent)
+        assertEquals("等比缩放高度与宽度同上限", FloatingKeyboard.MAX_WIDTH_PERCENT, huge.heightPercent)
         val tiny = FloatingKeyboard.resizeTo(
             origin, FloatingKeyboard.Corner.TOP_START, 5000, 5000, oldW, oldH, naturalW, naturalH,
         )
         assertEquals("宽度下限", FloatingKeyboard.MIN_PERCENT, tiny.widthPercent)
         assertEquals("高度下限", FloatingKeyboard.MIN_PERCENT, tiny.heightPercent)
+        val imeSrc = TestSources.codeSource("JinnIme.kt")
+        val moveFn = TestSources.blockAfter(imeSrc, "private fun moveFloatingWindow(")
+        assertTrue(
+            "拖动时必须更新 floatingWrapper margin（规避 ROM 改写 lp.gravity）",
+            "wlp.leftMargin = geometry.x" in moveFn && "wlp.topMargin = geometry.y" in moveFn,
+        )
+        val shownFn = TestSources.blockAfter(imeSrc, "override fun onWindowShown()")
+        assertTrue("窗口显示后必须强制校验悬浮参数", "enforceFloatingWindowParams()" in shownFn)
         // 拉到最大后再夹位置：窗口仍要完整落在可用区内
         val winW = FloatingKeyboard.windowWidthPx(naturalW, huge.widthPercent)
         val winH = handleH + FloatingKeyboard.contentHeightPx(naturalH, huge.heightPercent)
@@ -676,9 +684,14 @@ class FloatingKeyboardTest {
         assertTrue("非悬浮态四角要收起", "floatingCorners.forEach { it.visibility = View.GONE }" in apply)
         assertTrue("悬浮态四角才出现", "floatingCorners.forEach { it.visibility = View.VISIBLE }" in apply)
         assertTrue("离开悬浮必须撤销行高拉伸（否则全宽键盘顶着悬浮时的键高）", "setFloatingStretch(null)" in apply)
+        val geometryFn = TestSources.blockAfter(ime, "private fun applyGeometryToWindow(")
         assertTrue(
-            "拉伸必须真的改布局尺寸，不许用 scaleX/scaleY 假冒（会把字拉变形）",
-            "container.scaleX = scaleX" !in apply && "applyFloatingResize(" in ime,
+            "悬浮键盘必须整块等比缩放（scaleX = scaleY = scale，pivot 固定左上角）",
+            "container.scaleX = scale" in geometryFn &&
+                "container.scaleY = scale" in geometryFn &&
+                "container.pivotX = 0f" in geometryFn &&
+                "container.pivotY = 0f" in geometryFn &&
+                "applyFloatingResize(" in ime,
         )
     }
 

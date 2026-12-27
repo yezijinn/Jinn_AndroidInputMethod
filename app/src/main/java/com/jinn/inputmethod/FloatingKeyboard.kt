@@ -307,17 +307,22 @@ object FloatingKeyboard {
         naturalW: Int,
         naturalH: Int,
     ): Geometry {
-        val widthPx = originWinW + if (corner.movesLeftEdge) -dx else dx
-        val contentPx = originContentH + if (corner.movesTopEdge) -dy else dy
-        val widthPercent = widthPercentOf(widthPx, naturalW)
-        val heightPercent = heightPercentOf(contentPx, naturalH)
-        val newWinW = windowWidthPx(naturalW, widthPercent)
-        val newContentH = contentHeightPx(naturalH, heightPercent)
+        val baseUniform = origin.uniformPercent
+        if (dx == 0 && dy == 0) {
+            return origin.copy(widthPercent = baseUniform, heightPercent = baseUniform)
+        }
+        val wDelta = if (naturalW > 0) (if (corner.movesLeftEdge) -dx else dx).toFloat() / naturalW else 0f
+        val hDelta = if (naturalH > 0) (if (corner.movesTopEdge) -dy else dy).toFloat() / naturalH else 0f
+        val delta = if (kotlin.math.abs(wDelta) >= kotlin.math.abs(hDelta)) wDelta else hDelta
+        val baseScale = if (naturalW > 0) originWinW.toFloat() / naturalW else baseUniform / 100f
+        val newPercent = clampWidthPercent(((baseScale + delta) * 100f).roundToInt())
+        val newWinW = windowWidthPx(naturalW, newPercent)
+        val newContentH = contentHeightPx(naturalH, newPercent)
         return Geometry(
             x = origin.x + if (corner.movesLeftEdge) originWinW - newWinW else 0,
             y = origin.y + if (corner.movesTopEdge) originContentH - newContentH else 0,
-            widthPercent = widthPercent,
-            heightPercent = heightPercent,
+            widthPercent = newPercent,
+            heightPercent = newPercent,
         )
     }
 

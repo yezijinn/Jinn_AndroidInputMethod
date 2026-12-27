@@ -242,6 +242,9 @@ class JinnIme : InputMethodService() {
     /** 窗口根：悬浮时它装「把手 + 内容容器」；普通形态下与历史逐像素等价（把手 GONE 不占高） */
     private var floatingWrapper: FrameLayout? = null
 
+    /** 全屏透明舞台：悬浮态时铺满可用区，floatingWrapper 用 leftMargin/topMargin 定位（规避 ROM 改写 lp.gravity） */
+    private var floatingStage: FrameLayout? = null
+
     /** 拖动把手（仅悬浮时可见；独立一条，不与按键 / 长按 / 横滑候选栏抢手势） */
     private var floatingHandle: View? = null
 
@@ -2491,6 +2494,8 @@ class JinnIme : InputMethodService() {
      * WRAP_CONTENT ⇒ 根高度 = 内容高度，与套壳前一致。
      */
     private fun buildFloatingRoot(container: FrameLayout): View {
+        val stage = FrameLayout(this)
+        floatingStage = stage
         val wrapper = FloatingRootView(this)
         floatingWrapper = wrapper
         floatingTouchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
@@ -2508,9 +2513,13 @@ class JinnIme : InputMethodService() {
         // 缩放手势由 [FloatingRootView.onInterceptTouchEvent] 接管，见该类的说明。
         floatingCorners = buildFloatingCorners(wrapper)
         handle.visibility = View.GONE
+        stage.addView(
+            wrapper,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         // 视图重建（换肤 / 改外观 / 旋转后框架重建）后窗口形态要重放：此刻容器已就位，直接套一次
         container.post { if (floatingActive) applyFloatingWindow() }
-        return wrapper
+        return stage
     }
 
     /** 把手高度（dp→px；触摸目标，不随 fontScale 变） */
@@ -2687,6 +2696,17 @@ class JinnIme : InputMethodService() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
+            floatingWrapper?.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            floatingStage?.layoutParams = (floatingStage?.layoutParams ?: FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )).apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
             floatingGeometry = null
             floatingWinW = 0
             floatingWinH = 0
@@ -2696,6 +2716,10 @@ class JinnIme : InputMethodService() {
             lp.x = defaultX
             lp.y = defaultY
             floatingApplied = false
+            if (!hwCandidateShown) {
+                setCandidatesViewShown(false)
+                refreshCandidatesPanelVisibility()
+            }
             updateFloatingWindow(win, lp)
             // 面板开着时窗口从「固定内容高」变回 wrap_content ⇒ 面板可用高重新变成「不受限」，
             // 要收回首选高度，否则回到底部后仍是一块矮面板
@@ -2780,9 +2804,13 @@ class JinnIme : InputMethodService() {
         handle?.visibility = View.VISIBLE
         floatingCorners.forEach { it.visibility = View.VISIBLE }
         floatingApplied = true
+        if (!hwCandidateShown) {
+            setCandidatesViewShown(false)
+            refreshCandidatesPanelVisibility()
+        }
         applyNavBarTransparency()
         // 百分比 → 行高倍率 → 窗口参数：与四角拖动共用同一条落地路径（见 [applyGeometryToWindow]）
-        val geometry = applyGeometryToWindow(source, Gravity.TOP or Gravity.START)
+        val geometry = applyGeometryToWindow(source, FLOATING_GRAVITY)
         // 面板（若开着）按**新窗口**的可用高摆回去：这里才轮到它，因为可用高要到容器定高之后才知道
         if (panelSuspended) pinyinKeyboard?.resumePanelAfterMeasure()
         Diagnostics.i(
@@ -2823,64 +2851,48 @@ class JinnIme : InputMethodService() {
         val naturalH = floatingNaturalH
         if (naturalH <= 0 || floatingNaturalW <= 0) return source
         val handleH = floatingHandleHeightPx()
-        val contentH = stretchContentHeightPx(source.heightPercent, source.widthPercent, naturalH)
-        val reqWinW = FloatingKeyboard.windowWidthPx(floatingNaturalW, source.widthPercent)
-        val reqWinH = handleH + contentH
-        val appliedPercent = FloatingKeyboard.heightPercentOf(contentH, naturalH)
-        // 只在真的改了尺寸时才改写百分比：1% 以内的量化误差不该把等比几何写成四段
-        val heightPercent = if (kotlin.math.abs(appliedPercent - source.heightPercent) > 1) {
-            appliedPercent
-        } else {
-            source.heightPercent
-        }
-        // 顶部留出把手：可用高度与位置都按「把手之下才是键盘」算
-        // 四角拖动：位置以起点那一刻的对边为准（见 [FloatingKeyboard.pinToEdges]）——
-        // 高度会过倍率夹取与逐行取整，按模型值补位置会让面板在上下限附近整块平移
-        val positioned = if (corner != null) {
-            FloatingKeyboard.pinToEdges(
-                source.copy(heightPercent = heightPercent),
-                corner, anchorRight, anchorBottom, reqWinW, reqWinH,
-            )
-        } else {
-            source.copy(heightPercent = heightPercent)
-        }
         val screenW = resources.displayMetrics.widthPixels
         val areaH = floatingAreaHeight()
-        // 尺寸兜底：窗口宽/高一旦超过可用区（脏存档、方向读数错、极端长宽比），
-        // 先把百分比缩回合法值再落地。只夹位置不够 —— 位置夹到 0 而宽仍是 2240 时，
-        // 窗口右边缘会超出 1440 的屏宽，用户看到的就是「键盘一半在屏幕外」。
-        // 真机实证：杀掉横屏锁定的第三方 APP 后，displayMetrics 仍是它的 3200x1440，
-        // 于是横屏几何（2240 宽）被算出来并落到 1440 宽的物理屏上，右边缘到 3104px。
-        // 硬闸：窗口宽超过**当前屏幕宽**时不悬浮。
-        //
-        // 硬闸只看当前 screenW（displayMetrics 单源，见 [floatingIsPortrait]）；几何归一化
-        // 与 clamp 已按同源的 screenW / areaH 收过一遍，这里只是最后一道「请求宽 > 当前屏宽」兜底。
-        // ⚠ 早期版本曾用 min(displayMetrics, physical 短边) 作硬闸，会把正常的横屏悬浮
-        // （2240 > 1440）一起打掉，已移除；判据统一到 displayMetrics，别照旧注释复原那段逻辑。
-        val hardW = screenW
-        val reqW = reqWinW
-        if (reqW > hardW) {
-            Diagnostics.w(
-                TAG,
-                "悬浮键盘: 窗口宽超过当前屏幕宽（请求 $reqW > $hardW），本次不悬浮",
-            )
-            floatingActive = false
-            return source
-        }
         val maxWPercent = FloatingKeyboard.widthPercentOf(screenW, floatingNaturalW)
         val maxHPercent = FloatingKeyboard.heightPercentOf(
             (areaH - handleH).coerceAtLeast(1), naturalH,
         )
-        val safeWPercent = source.widthPercent.coerceAtMost(maxWPercent)
-        val safeHPercent = heightPercent.coerceAtMost(maxHPercent)
-        val winW = FloatingKeyboard.windowWidthPx(floatingNaturalW, safeWPercent)
-        val winH = handleH + stretchContentHeightPx(safeHPercent, safeWPercent, naturalH)
+        // 宽高比锁定与普通底部键盘一致：整块面板等比 GPU 缩放（候选栏/字母区/底栏字体同步缩放不裁剪）
+        val requestedScale = source.uniformPercent
+        val safeWPercent = minOf(
+            requestedScale,
+            maxWPercent,
+            maxHPercent,
+            FloatingKeyboard.MAX_WIDTH_PERCENT,
+        ).coerceAtLeast(FloatingKeyboard.MIN_PERCENT)
+        val finalScale = safeWPercent
+        val scale = finalScale / 100f
+        val reqWinW = FloatingKeyboard.windowWidthPx(floatingNaturalW, finalScale)
+        val contentH = FloatingKeyboard.contentHeightPx(naturalH, finalScale)
+        val reqWinH = handleH + contentH
+        // 四角拖动：位置以起点那一刻的对边为准（见 [FloatingKeyboard.pinToEdges]）——
+        // 高度会过夹取与取整，按模型值补位置会让面板在上下限附近整块平移
+        val positioned = if (corner != null) {
+            FloatingKeyboard.pinToEdges(
+                source.copy(widthPercent = finalScale, heightPercent = finalScale),
+                corner, anchorRight, anchorBottom, reqWinW, reqWinH,
+            )
+        } else {
+            source.copy(widthPercent = finalScale, heightPercent = finalScale)
+        }
+        val hardW = screenW
+        if (reqWinW > hardW) {
+            Diagnostics.w(
+                TAG,
+                "悬浮键盘: 窗口宽超过当前屏幕宽（请求 $reqWinW > $hardW），本次不悬浮",
+            )
+            floatingActive = false
+            return source
+        }
+        val winW = reqWinW
+        val winH = reqWinH
         val effective = FloatingKeyboard.clamp(
-            if (safeWPercent != source.widthPercent || safeHPercent != heightPercent) {
-                positioned.copy(widthPercent = safeWPercent, heightPercent = safeHPercent)
-            } else {
-                positioned
-            },
+            positioned.copy(widthPercent = finalScale, heightPercent = finalScale),
             screenW,
             areaH,
             winW, winH,
@@ -2889,15 +2901,40 @@ class JinnIme : InputMethodService() {
         floatingWinH = winH
         floatingLastPortrait = floatingIsPortrait()
         floatingGeometry = effective
-        container.layoutParams = FrameLayout.LayoutParams(winW, winH - handleH)
+        container.layoutParams = FrameLayout.LayoutParams(floatingNaturalW, naturalH)
             .apply { topMargin = handleH }
+        container.pivotX = 0f
+        container.pivotY = 0f
+        container.scaleX = scale
+        container.scaleY = scale
+        floatingStage?.let { st ->
+            val slp = st.layoutParams ?: FrameLayout.LayoutParams(screenW, areaH)
+            if (slp.width != screenW || slp.height != areaH) {
+                slp.width = screenW
+                slp.height = areaH
+                st.layoutParams = slp
+            }
+        }
+        floatingWrapper?.layoutParams = FrameLayout.LayoutParams(
+            winW,
+            winH,
+            android.view.Gravity.TOP or android.view.Gravity.LEFT,
+        ).apply {
+            leftMargin = effective.x
+            topMargin = effective.y
+        }
         val lp = win.attributes
-        if (gravity != null) lp.gravity = gravity
-        lp.width = winW
-        lp.height = winH
-        lp.x = effective.x
-        lp.y = effective.y
-        updateFloatingWindow(win, lp)
+        if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.height != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.x != 0 ||
+            lp.y != 0
+        ) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.x = 0
+            lp.y = 0
+            updateFloatingWindow(win, lp)
+        }
         // 窗口高变了 ⇒ 面板（若开着）跟着重算高度：不重算不是被窗口裁，就是留一条空白带。
         // 高度没变时它是零副作用的一次比较（拖动每帧都会走到这里）。
         pinyinKeyboard?.refitActivePanelHeight()
@@ -2983,9 +3020,26 @@ class JinnIme : InputMethodService() {
      * 在「同一个包内连续换框」的路径上是无谓开销，还可能把用户刚拖到的位置冲掉。
      */
     private fun floatingWindowDrifted(lp: android.view.WindowManager.LayoutParams): Boolean {
-        if (lp.width != floatingWinW || lp.height != floatingWinH) return true
-        val want = android.view.Gravity.TOP or android.view.Gravity.START
-        return (lp.gravity and want) != want
+        return lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+    }
+
+    /** 悬浮态下确保 IME 窗口维持全屏透明舞台尺寸，位置完全由 floatingWrapper margin 决定 */
+    private fun enforceFloatingWindowParams() {
+        if (!floatingActive || !floatingApplied) return
+        val win = window?.window ?: return
+        if (!win.decorView.isAttachedToWindow) return
+        val lp = win.attributes
+        if (lp.width == ViewGroup.LayoutParams.MATCH_PARENT &&
+            lp.height == ViewGroup.LayoutParams.MATCH_PARENT &&
+            lp.x == 0 &&
+            lp.y == 0
+        ) return
+        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+        lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+        lp.x = 0
+        lp.y = 0
+        updateFloatingWindow(win, lp)
     }
 
     /**
@@ -3140,16 +3194,15 @@ class JinnIme : InputMethodService() {
         return false
     }
 
-    /** 只挪窗口（不重量尺寸），拖动过程每帧走这里 */
+    /** 只挪 floatingWrapper（不重量尺寸、不走 updateViewLayout IPC），规避 ROM 改写 lp.gravity */
     private fun moveFloatingWindow(geometry: FloatingKeyboard.Geometry) {
-        val dialog = window ?: return
-        val win = dialog.window ?: return
-        val lp = win.attributes
-        if (lp.x == geometry.x && lp.y == geometry.y) return
+        val wrapper = floatingWrapper ?: return
+        val wlp = wrapper.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (wlp.leftMargin == geometry.x && wlp.topMargin == geometry.y) return
         floatingGeometry = geometry
-        lp.x = geometry.x
-        lp.y = geometry.y
-        updateFloatingWindow(win, lp)
+        wlp.leftMargin = geometry.x
+        wlp.topMargin = geometry.y
+        wrapper.layoutParams = wlp
     }
 
     /**
@@ -4016,6 +4069,7 @@ class JinnIme : InputMethodService() {
      * 退出注入会话后恢复框架默认值。
      */
     override fun getCandidatesHiddenVisibility(): Int {
+        if (floatingActive) return View.GONE
         if (injectedHwActive && !hwModeActive()) return View.GONE
         return super.getCandidatesHiddenVisibility()
     }
@@ -4524,11 +4578,12 @@ class JinnIme : InputMethodService() {
         if (!floatingActive) return
         insets.contentTopInsets = fullHeight
         insets.visibleTopInsets = fullHeight
-        if (floatingWinW > 0 && floatingWinH > 0) {
+        val w = floatingWrapper
+        if (w != null && floatingWinW > 0 && floatingWinH > 0) {
+            val loc = IntArray(2)
+            w.getLocationInWindow(loc)
             insets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-            // ⚠ 可触区是**窗口内局部坐标**：框架会自己加上窗口原点。实测填绝对坐标会被再加一遍，
-            // 可触区整体偏移到屏幕外，浮层上的按键一个都点不中（真机 `dumpsys` 实证）。
-            insets.touchableRegion.set(0, 0, floatingWinW, floatingWinH)
+            insets.touchableRegion.set(loc[0], loc[1], loc[0] + floatingWinW, loc[1] + floatingWinH)
         }
     }
 
@@ -4891,6 +4946,10 @@ class JinnIme : InputMethodService() {
     /** IME 窗口显示完成回调：用于确认面板打开后窗口状态 */
     override fun onWindowShown() {
         super.onWindowShown()
+        if (floatingActive) {
+            enforceFloatingWindowParams()
+            ui.post { enforceFloatingWindowParams() }
+        }
         Diagnostics.i(TAG, "onWindowShown: 窗口显示 clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} keyboardMode=$keyboardMode")
         Diagnostics.event("IME", "WindowShown", "clipboard=${pinyinKeyboard?.hasClipboardPanelOpen() == true} mode=$keyboardMode")
         // 面板在前台时 onStartInputView 不一定重发；窗口显示是第二个可靠的落地机会。
@@ -6955,6 +7014,7 @@ class JinnIme : InputMethodService() {
          * 热区不跟着缩 —— 整条 26dp × 全宽仍然可拖，这是「不加视觉体量又要好拖」的解法。
          */
         const val FLOATING_HANDLE_HEIGHT_DP = 26
+        private const val FLOATING_GRAVITY = android.view.Gravity.TOP or android.view.Gravity.LEFT
 
         /** 把手中间那条短条：宽度 / 粗细（dp）与不透明度（0~255，约 40%） */
         const val FLOATING_PILL_WIDTH_DP = 44
